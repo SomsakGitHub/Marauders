@@ -1767,18 +1767,104 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["publicProfile.clip"].exists, "a guest's tap reported nothing")
     }
 
-    // MARK: - Delete Account
+    // MARK: - Blocked accounts
 
-    /// Settings builds its rows as they come into view, and the Account section is its last: swipes up until the Delete
-    /// Account row can be tapped. Nil when the end of the list was reached without it.
+    /// Settings builds its rows as they come into view, and the Account section is its last: swipes up until `row` can
+    /// be tapped. Nil when the end of the list was reached without it.
     @MainActor
-    private func revealDeleteAccountRow(_ app: XCUIApplication) -> XCUIElement? {
-        let row = app.buttons["settings.deleteAccount"]
+    private func revealSettingsRow(_ app: XCUIApplication, _ row: XCUIElement) -> XCUIElement? {
         for _ in 0..<5 {
             if row.exists, row.isHittable { return row }
             app.swipeUp()
         }
         return row.exists && row.isHittable ? row : nil
+    }
+
+    /// Opens Settings › Account › Blocked accounts. The viewer of a default `UITEST` launch is signed in.
+    @MainActor
+    private func openBlockedAccounts(_ app: XCUIApplication) throws {
+        openSettings(app)
+        let link = app.descendants(matching: .any)["settings.blockedAccounts"]
+        let row = try XCTUnwrap(revealSettingsRow(app, link), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["blockedAccounts.root"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// A block made from the rail is listed in Settings › Account › Blocked accounts; Unblock takes the account off the
+    /// list, which then says nobody is blocked.
+    @MainActor
+    func testBlockedAccountsListsWhoWasBlockedAndUnblockingEmptiesIt() throws {
+        let app = launchApp()
+        chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
+
+        try openBlockedAccounts(app)
+        let rows = app.descendants(matching: .any).matching(identifier: "blockedAccounts.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(rows.count, 1, app.debugDescription)
+        XCTAssertTrue(rows.firstMatch.staticTexts["@traveler"].exists, app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["blockedAccounts.empty"].exists)
+        attachFeedScreenshot(app, name: "blocked-accounts")
+
+        let unblock = app.buttons["blockedAccounts.unblock"]
+        XCTAssertTrue(waitUntilHittable(unblock), app.debugDescription)
+        unblock.tap()
+
+        let empty = app.descendants(matching: .any)["blockedAccounts.empty"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(empty.label, "You haven't blocked anyone.")
+        XCTAssertTrue(waitUntilGone(rows.firstMatch), "the row is still listed: \(app.debugDescription)")
+        attachFeedScreenshot(app, name: "blocked-accounts-empty")
+    }
+
+    /// A guest has no account to block from: Settings has no Blocked accounts row.
+    @MainActor
+    func testAGuestHasNoBlockedAccountsRow() throws {
+        let guest = launchApp(extraArguments: ["UITEST_GUEST"])
+        openSettings(guest)
+        XCTAssertTrue(guest.descendants(matching: .any)["settings.root"].waitForExistence(timeout: 15))
+        // To the end of the list, so a row that is only not built yet cannot pass for one that is not there.
+        for _ in 0..<3 { guest.swipeUp() }
+        XCTAssertFalse(guest.descendants(matching: .any)["settings.blockedAccounts"].exists, guest.debugDescription)
+    }
+
+    /// Settings does not take the screen back when the viewer signs out from another tab, so the screen closes itself:
+    /// the next viewer to open Settings finds Settings, not the list of the one before, whose Unblock buttons would
+    /// send under their session.
+    @MainActor
+    func testSigningOutClosesTheBlockedAccountsScreen() throws {
+        let app = launchApp()
+        chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+        XCTAssertTrue(moderationBanner(app).waitForExistence(timeout: 10), app.debugDescription)
+        try openBlockedAccounts(app)
+        let rows = app.descendants(matching: .any).matching(identifier: "blockedAccounts.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+
+        app.tabBars.buttons["Profile"].tap()
+        let signOut = app.buttons["profile.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 15), app.debugDescription)
+        signOut.tap()
+        XCTAssertTrue(app.buttons["auth.openSignIn"].waitForExistence(timeout: 15), app.debugDescription)
+
+        openSettings(app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings.root"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["blockedAccounts.root"]),
+            "the screen of the viewer who signed out is still open: \(app.debugDescription)")
+    }
+
+    // MARK: - Delete Account
+
+    /// The Delete Account row, scrolled into view (see `revealSettingsRow`).
+    @MainActor
+    private func revealDeleteAccountRow(_ app: XCUIApplication) -> XCUIElement? {
+        revealSettingsRow(app, app.buttons["settings.deleteAccount"])
     }
 
     /// Opens the deletion sheet from Settings. The viewer of a default `UITEST` launch is signed in.

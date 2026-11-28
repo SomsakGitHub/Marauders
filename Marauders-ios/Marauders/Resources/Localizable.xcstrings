@@ -394,6 +394,16 @@
         }
       }
     },
+    "Blocked accounts" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บัญชีที่บล็อก"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "th" : {
@@ -1002,6 +1012,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แปลความคิดเห็นนี้ไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Couldn't unblock %@. Please try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลิกบล็อก %@ ไม่สำเร็จ โปรดลองอีกครั้ง"
           }
         }
       }
@@ -1999,6 +2019,16 @@
         }
       }
     },
+    "People you block can't see your clips, comments or location, and you can't see theirs. They aren't told." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คนที่คุณบล็อกจะไม่เห็นคลิป ความคิดเห็น หรือตำแหน่งของคุณ และคุณจะไม่เห็นของพวกเขา พวกเขาจะไม่ได้รับแจ้ง"
+          }
+        }
+      }
+    },
     "People you follow who follow you back and share their location too will see where you are, also while Marauders is closed, and you'll see where they are. You can turn it off any time." : {
       "localizations" : {
         "th" : {
@@ -2770,6 +2800,16 @@
         }
       }
     },
+    "This Apple ID can't be used with Marauders." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้ Apple ID นี้กับ Marauders ไม่ได้"
+          }
+        }
+      }
+    },
     "This build cannot run" : {
       "localizations" : {
         "th" : {
@@ -3140,6 +3180,16 @@
         }
       }
     },
+    "Unblock" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลิกบล็อก"
+          }
+        }
+      }
+    },
     "Unknown user" : {
       "localizations" : {
         "th" : {
@@ -3396,6 +3446,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "คุณมีคลิปมากกว่า %lld คลิป โปรดลบบางคลิปจากโปรไฟล์ก่อน แล้วลองอีกครั้ง"
+          }
+        }
+      }
+    },
+    "You haven't blocked anyone." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คุณยังไม่ได้บล็อกใคร"
           }
         }
       }

@@ -56,8 +56,9 @@ final class ModerationViewModel {
     /// Takes the banner down when its time is up. A newer banner ends it and starts its own.
     @ObservationIgnored private var bannerTimer: Task<Void, Never>?
     /// Counts the resets. A block or a report is asked for under one count: if `reset()` has moved it on by the time the
-    /// answer lands, the answer belongs to the viewer before and changes nothing.
-    @ObservationIgnored private var generation = 0
+    /// answer lands, the answer belongs to the viewer before and changes nothing. Observed, so that the screen made for
+    /// one viewer (Blocked accounts) is updated, and closes, when the count moves on.
+    private var generation = 0
 
     init(
         report: ReportContentUseCase,
@@ -81,6 +82,16 @@ final class ModerationViewModel {
             guard let self, generation == self.generation else { return }
             apply(outcome)
         }
+    }
+
+    /// The model of the Blocked accounts screen, made for the viewer there is now: after a `reset()` its answers change
+    /// nothing, as a report sheet's don't. Unblocking shows an account to the viewer again through `BlockedHandles`,
+    /// and takes no banner: the row just goes.
+    func makeBlockedAccountsViewModel() -> BlockedAccountsViewModel {
+        let generation = generation
+        return BlockedAccountsViewModel(
+            loadBlocked: loadBlocked, setBlock: setBlock, blocked: blocked,
+            isCurrent: { [weak self] in self?.generation == generation })
     }
 
     /// Blocks the account. The answer is what was done, or nil when the request failed and nothing was: the banner says so.
