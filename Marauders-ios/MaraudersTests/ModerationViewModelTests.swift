@@ -270,6 +270,8 @@ struct ModerationViewModelTests {
         #expect(rig.accountsBlocked.values.isEmpty)
         #expect(!rig.blocked.isHidden("@alice"))
         #expect(rig.viewModel.banner == nil)
+        // The sheet itself is told it is stale, not that it finished: it closes without handing its screen anything.
+        #expect(sheet.phase == .discarded)
 
         // A sheet made after the reset is the next viewer's, and what it reports is applied.
         let nextSheet = rig.viewModel.makeReportViewModel(for: route)
@@ -277,6 +279,9 @@ struct ModerationViewModelTests {
         await nextSheet.send()
         #expect(rig.clipsHidden.values == [clipID])
         #expect(rig.viewModel.banner == String(localized: "Thanks. We hid this for you and will review it."))
+        let hidClip = ModerationOutcome(
+            effects: [.clip(clipID)], banner: String(localized: "Thanks. We hid this for you and will review it."))
+        #expect(nextSheet.phase == .finished(hidClip))
     }
 
     // MARK: - The sheets it makes

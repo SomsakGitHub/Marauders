@@ -20,11 +20,16 @@ struct ClipPlayerView: View {
     var onDelete: (() -> Void)?
     /// When set, dubbing into this language starts as soon as the player opens.
     var requestDubbingTarget: ListeningLanguage?
+    /// Whether the viewer is signed in. Every host says so: a guest's tap on the "…" never opens its menu, and nothing is
+    /// sent. It is not read from whether `onRequireSignIn` is set, which a host that forgot it would have left a guest's
+    /// menu open by.
+    let isSignedIn: Bool
     /// When set, another person's clip has a "…" beside Close, with Report and, for a clip with an owner account, Block.
     /// It hears what a finished report or block took off the screen, for the screen that opened the player, and the
     /// player closes right after: the clip it shows is gone, or its author is.
     var onHidden: (([ModerationEffect]) -> Void)?
-    /// Set for a guest: their tap on the "…" calls this instead of opening its menu, and nothing is sent.
+    /// What a guest's tap on the "…" does instead of opening its menu, such as asking them to sign in. A guest's tap with
+    /// none set does nothing, and nothing is sent.
     var onRequireSignIn: (() -> Void)?
 
     @Environment(\.dubbingViewModelFactory) private var dubbingViewModelFactory
@@ -36,7 +41,7 @@ struct ClipPlayerView: View {
         ClipPlayerContent(
             clip: clip, userCoordinate: userCoordinate, onClose: onClose, onOpenInFeed: onOpenInFeed,
             onOpenAuthor: onOpenAuthor, onDelete: onDelete, requestDubbingTarget: requestDubbingTarget,
-            onHidden: onHidden, onRequireSignIn: onRequireSignIn, dubbing: makeDubbing())
+            isSignedIn: isSignedIn, onHidden: onHidden, onRequireSignIn: onRequireSignIn, dubbing: makeDubbing())
     }
 
     /// The view model the factory `AppRootView` installed builds. A Debug build stops without one, so a window or
@@ -61,6 +66,7 @@ private struct ClipPlayerContent: View {
     let onOpenAuthor: ((String) -> Void)?
     let onDelete: (() -> Void)?
     let requestDubbingTarget: ListeningLanguage?
+    let isSignedIn: Bool
     let onHidden: (([ModerationEffect]) -> Void)?
     let onRequireSignIn: (() -> Void)?
 
@@ -105,7 +111,7 @@ private struct ClipPlayerContent: View {
     init(
         clip: FeedVideo, userCoordinate: CLLocationCoordinate2D?, onClose: @escaping () -> Void,
         onOpenInFeed: (() -> Void)?, onOpenAuthor: ((String) -> Void)?, onDelete: (() -> Void)?,
-        requestDubbingTarget: ListeningLanguage?, onHidden: (([ModerationEffect]) -> Void)?,
+        requestDubbingTarget: ListeningLanguage?, isSignedIn: Bool, onHidden: (([ModerationEffect]) -> Void)?,
         onRequireSignIn: (() -> Void)?, dubbing: DubbingViewModel
     ) {
         self.clip = clip
@@ -115,6 +121,7 @@ private struct ClipPlayerContent: View {
         self.onOpenAuthor = onOpenAuthor
         self.onDelete = onDelete
         self.requestDubbingTarget = requestDubbingTarget
+        self.isSignedIn = isSignedIn
         self.onHidden = onHidden
         self.onRequireSignIn = onRequireSignIn
         _dubbing = State(initialValue: dubbing)
@@ -393,7 +400,7 @@ private struct ClipPlayerContent: View {
         ModerationMenu(
             reportTitle: LocalizedStringKey("Report this clip"),
             blockHandle: clip.ownerHandle,
-            isSignedIn: onRequireSignIn == nil,
+            isSignedIn: isSignedIn,
             onRequireSignIn: { onRequireSignIn?() },
             onReport: openReport,
             onBlock: openBlock

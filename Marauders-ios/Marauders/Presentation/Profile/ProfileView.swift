@@ -100,7 +100,8 @@ struct ProfileView: View {
                 onDelete: {
                     selectedClip = nil
                     pendingDeletion = clip
-                }
+                },
+                isSignedIn: navigation.authViewModel.isSignedIn
             )
         }
         .alert("Couldn't delete clip", isPresented: deleteErrorBinding) {

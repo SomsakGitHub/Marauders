@@ -29,15 +29,17 @@ struct ReportViewModelTests {
         let applied: AppliedOutcomes
     }
 
-    /// A sheet over a repository that answers as the test says, and a record of what it handed to `apply`.
+    /// A sheet over a repository that answers as the test says, and a record of what it handed to `apply`. The viewer who
+    /// opened it is the current one unless `isCurrent` says otherwise.
     private func makeRig(
         _ route: ReportRoute,
-        results: [Result<ReportReceipt, Error>] = [.success(ReportReceipt(blocked: false))]
+        results: [Result<ReportReceipt, Error>] = [.success(ReportReceipt(blocked: false))],
+        isCurrent: @escaping () -> Bool = { true }
     ) -> Rig {
         let repository = StubReportRepository(results: results)
         let applied = AppliedOutcomes()
         let viewModel = ReportViewModel(
-            route: route, report: ReportContentUseCase(repository: repository),
+            route: route, report: ReportContentUseCase(repository: repository), isCurrent: isCurrent,
             apply: { applied.outcomes.append($0) })
         return Rig(viewModel: viewModel, repository: repository, applied: applied)
     }
@@ -372,6 +374,50 @@ struct ReportViewModelTests {
         #expect(rig.applied.outcomes == [expected])
     }
 
+    // MARK: - A viewer who is gone
+
+    /// A report whose answer lands after the viewer who sent it was replaced (a sign-out, a sign-in) is that viewer's:
+    /// nothing is applied, and the sheet tells its screen nothing, which would drop a row or close a profile of the next
+    /// viewer. The sheet's own phase says so, and the sheet closes on it. A 404 is an answer like any other here.
+    @Test(.timeLimit(.minutes(1)))
+    func aReportAnsweredAfterTheViewerWasReplacedIsDiscardedAndAppliesNothing() async {
+        let answers: [Result<ReportReceipt, Error>] = [
+            .success(ReportReceipt(blocked: true)), .success(ReportReceipt(blocked: false)),
+            .failure(ModerationError.notFound),
+        ]
+        for answer in answers {
+            let viewer = ViewerOfTheSheet()
+            let rig = makeRig(Self.clipRoute, results: [answer], isCurrent: { viewer.isCurrent })
+            let request = Gate()
+            rig.repository.beforeReturn = { _ in await request.wait() }
+            rig.viewModel.reason = .spam
+
+            let sending = Task { await rig.viewModel.send() }
+            await waitUntil { rig.repository.submissions.count == 1 }
+            #expect(rig.viewModel.phase == .sending, "\(answer): the request is out")
+            viewer.isCurrent = false
+            await request.open()
+            await sending.value
+
+            #expect(rig.viewModel.phase == .discarded, "\(answer)")
+            #expect(rig.applied.outcomes.isEmpty, "\(answer): nothing is hidden for the viewer who is here now")
+            #expect(!rig.viewModel.canSend, "\(answer): a discarded report is not sent again")
+        }
+    }
+
+    /// The same sheet while its viewer is still the current one: the answer is applied and finishes it, as ever.
+    @Test func aReportAnsweredWhileTheViewerIsStillTheCurrentOneFinishesAsBefore() async {
+        let viewer = ViewerOfTheSheet()
+        let rig = makeRig(Self.commentRoute, isCurrent: { viewer.isCurrent })
+        rig.viewModel.reason = .spam
+
+        await rig.viewModel.send()
+
+        let expected = ModerationOutcome(effects: [.comment(Self.commentID)], banner: Self.hidThis)
+        #expect(rig.viewModel.phase == .finished(expected))
+        #expect(rig.applied.outcomes == [expected])
+    }
+
     // MARK: - The routes
 
     @Test func aRouteIsKnownByItsTargetOrItsNormalizedHandle() {
@@ -387,6 +433,13 @@ struct ReportViewModelTests {
 @MainActor
 private final class AppliedOutcomes {
     var outcomes: [ModerationOutcome] = []
+}
+
+/// What `ModerationViewModel` tells a sheet through `isCurrent`: false once a sign-in or a sign-out has made the sheet
+/// one of the viewer before.
+@MainActor
+private final class ViewerOfTheSheet {
+    var isCurrent = true
 }
 
 /// Holds a stubbed request in flight until the test lets it go.

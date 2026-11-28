@@ -12,6 +12,7 @@ struct ReportSheet: View {
     /// Kept for the sheet's whole life: the closure that presents the sheet runs again whenever the screen under it
     /// updates, and a new model would have forgotten the reason, the note and the request in flight.
     @State private var viewModel: ReportViewModel
+    /// Closes the sheet and tells the screen nothing: the Cancel button, and an answer that came for a viewer who is gone.
     let onCancel: () -> Void
     /// Called once, when the Worker has taken the report or what it was about turned out to be gone already.
     let onFinished: (ModerationOutcome) -> Void
@@ -84,7 +85,15 @@ struct ReportSheet: View {
         .interactiveDismissDisabled(isSending)
         .accessibilityIdentifier("report.sheet")
         .onChange(of: viewModel.phase) { _, phase in
-            if case .finished(let outcome) = phase { onFinished(outcome) }
+            switch phase {
+            case .finished(let outcome):
+                onFinished(outcome)
+            case .discarded:
+                // The answer is the viewer before's: the sheet goes, and its screen hears nothing of it.
+                onCancel()
+            case .editing, .sending, .failed:
+                break
+            }
         }
         .onChange(of: failureMessage) { _, message in
             // Focus stays where it was, so VoiceOver would otherwise never mention a failed report.

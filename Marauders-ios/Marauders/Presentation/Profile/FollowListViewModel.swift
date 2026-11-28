@@ -55,6 +55,24 @@ final class FollowListViewModel {
         return entries.filter { !blocked.isHidden($0.handle) }
     }
 
+    /// Whether the list has nothing to show and never will: no row the viewer can see, and no page left to ask for. A list
+    /// whose loaded rows are all blocked while the Worker holds more is not empty: the screen asks for the next page
+    /// (`loadMoreWhileNothingIsShown()`) instead of saying "No followers yet". Read it when `state` is `.loaded`.
+    var isEmpty: Bool { visibleEntries.isEmpty && !hasMore }
+
+    /// Asks for the next page when every row loaded is one the viewer blocked, and again for as long as what has loaded
+    /// stays hidden. With no row on screen none appears to ask, so `loadMoreIfNeeded(currentItem:)` is never called and
+    /// the list would stop. The screen calls this from a task of its own. It stops at the first page that shows a row, at
+    /// the end of the list, at a page that failed (the screen offers "Try Again") and once its task is cancelled, which
+    /// SwiftUI does when the viewer leaves the list.
+    func loadMoreWhileNothingIsShown() async {
+        while !Task.isCancelled, state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading,
+            visibleEntries.isEmpty
+        {
+            await loadMore()
+        }
+    }
+
     func loadIfNeeded() async {
         guard state == .idle else { return }
         await reload()

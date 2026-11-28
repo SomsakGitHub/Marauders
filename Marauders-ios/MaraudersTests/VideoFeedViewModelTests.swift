@@ -625,6 +625,77 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.mapFilteredClips.map(\.id) == [others.id])
     }
 
+    /// A clip reported from a profile grid is on neither list, but the saved copy may still hold it: its file goes too, or
+    /// the clip would be the first one of the next cold start. Nobody else's file goes.
+    @Test func removeClipAlsoForgetsASavedCopyThatNeitherListHolds() async {
+        let reported = clip("a1", by: "@alice")
+        let listed = clip("b1", by: "@bob")
+        let savedOfSomeoneElse = clip("c1", by: "@carol")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [listed], hasMore: false)))
+        let cache = SavedClipsCache(saved: [reported, savedOfSomeoneElse])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+
+        await viewModel.removeClip(id: reported.id)
+
+        #expect(cache.invalidated == [reported.streamURL])
+        #expect(viewModel.videos.map(\.id) == [listed.id])
+    }
+
+    /// The clip is often on the feed, on the map and in the saved copy at once: its file goes once.
+    @Test func removeClipForgetsAFileOnceThoughTheFeedTheMapAndTheSavedCopyAllHoldTheClip() async {
+        let reported = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reported], hasMore: false)))
+        let cache = SavedClipsCache(saved: [reported])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        await viewModel.removeClip(id: reported.id)
+
+        #expect(cache.invalidated == [reported.streamURL])
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.mapFilteredClips.isEmpty)
+    }
+
+    // MARK: - A clip taken off the feed under the comments that were open on it
+
+    /// The comments sheet of a clip closes when a report, a block or a delete takes the clip off the feed in the session
+    /// the sheet was opened under: the view asks this as the feed's clips change.
+    @Test func aClipTakenOffTheFeedHasLeftItForTheSessionTheCommentsOpenedUnder() async {
+        let reported = clip("a1", by: "@alice")
+        let others = clip("b1", by: "@bob")
+        let theirs = clip("a2", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reported, others, theirs], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        let session = viewModel.sessionGeneration
+        #expect(!viewModel.clipLeftTheFeed(reported.id, sinceSession: session), "still listed")
+
+        await viewModel.removeClip(id: reported.id)
+        #expect(viewModel.clipLeftTheFeed(reported.id, sinceSession: session), "reported")
+        #expect(!viewModel.clipLeftTheFeed(others.id, sinceSession: session), "another clip's comments stay")
+
+        await viewModel.removeClips(byAuthor: "@alice")
+        #expect(viewModel.clipLeftTheFeed(theirs.id, sinceSession: session), "its owner was blocked")
+        #expect(!viewModel.clipLeftTheFeed(others.id, sinceSession: session))
+    }
+
+    /// A session that ends empties the feed too, and a guest keeps reading the comments of the clip they were on: that is
+    /// no clip taken off.
+    @Test func aSessionChangeEmptiesTheFeedButTakesNoClipOffForTheSheetOpenedBefore() async {
+        let reading = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reading], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        let session = viewModel.sessionGeneration
+
+        viewModel.resetForSessionChange()
+
+        #expect(viewModel.videos.isEmpty)
+        #expect(!viewModel.clipLeftTheFeed(reading.id, sinceSession: session))
+    }
+
     @Test func removeClipsByAuthorWithNoClipOnScreenLeavesTheFeedAndTheCacheAlone() async {
         let bobs = clip("b1", by: "@bob")
         let noAuthor = clip("x1", by: nil)

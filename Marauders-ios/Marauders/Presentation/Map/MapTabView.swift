@@ -44,6 +44,7 @@ struct MapTabView: View {
                     MapView(
                         viewModel: mapViewModel,
                         feedViewModel: feedViewModel,
+                        isSignedIn: authViewModel.isSignedIn,
                         onOpenClipInFeed: { videoID in
                             Task { await onOpenClipInFeed(videoID) }
                         },

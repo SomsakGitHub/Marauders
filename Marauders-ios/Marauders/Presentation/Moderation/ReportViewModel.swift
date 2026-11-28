@@ -35,6 +35,9 @@ final class ReportViewModel {
         case failed(String)
         /// The report was taken (or what it was about is already gone): what it did, which was handed to `apply`.
         case finished(ModerationOutcome)
+        /// The Worker answered after the viewer who sent the report was gone (`isCurrent` said no): nothing was applied
+        /// and nothing is told to the screen, which belongs to the next viewer now. The sheet just closes.
+        case discarded
     }
 
     let route: ReportRoute
@@ -49,11 +52,18 @@ final class ReportViewModel {
     private(set) var phase: Phase = .editing
 
     private let report: ReportContentUseCase
+    /// Whether the viewer who opened the sheet is still the one there is. It has no default: a sheet made without an
+    /// answer would apply what it learned to whoever is there.
+    private let isCurrent: () -> Bool
     private let apply: (ModerationOutcome) -> Void
 
-    init(route: ReportRoute, report: ReportContentUseCase, apply: @escaping (ModerationOutcome) -> Void) {
+    init(
+        route: ReportRoute, report: ReportContentUseCase, isCurrent: @escaping () -> Bool,
+        apply: @escaping (ModerationOutcome) -> Void
+    ) {
         self.route = route
         self.report = report
+        self.isCurrent = isCurrent
         self.apply = apply
         if case .user = route.target {
             alsoBlock = true
@@ -77,7 +87,7 @@ final class ReportViewModel {
         guard reason != nil, !isOverLimit else { return false }
         switch phase {
         case .editing, .failed: return true
-        case .sending, .finished: return false
+        case .sending, .finished, .discarded: return false
         }
     }
 
@@ -99,7 +109,13 @@ final class ReportViewModel {
         }
     }
 
+    /// Hands the outcome to `apply` and finishes the sheet, unless the viewer who sent the report is gone: the answer is
+    /// theirs, and what it says to hide is not the next viewer's to lose, nor is the screen the sheet was opened from.
     private func finish(with outcome: ModerationOutcome) {
+        guard isCurrent() else {
+            phase = .discarded
+            return
+        }
         apply(outcome)
         phase = .finished(outcome)
     }

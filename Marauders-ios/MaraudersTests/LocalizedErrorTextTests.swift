@@ -91,12 +91,13 @@ struct LocalizedErrorTextTests {
         ),
 
         // Report and block: three of these read as the follows' do (the same catalog keys), `rateLimited` has the
-        // generic request text, and `notFound` and `refused` have texts of their own.
+        // generic request text, `notFound` has a text of its own, and `refused` (a 422, which no screen can reach) reads
+        // as any other status.
         ("ModerationError.signInRequired", ModerationError.signInRequired.errorDescription, "Sign in required"),
         ("ModerationError.notFound", ModerationError.notFound.errorDescription, "That's no longer available."),
         (
             "ModerationError.refused", ModerationError.refused.errorDescription,
-            "This can't be reported or blocked."
+            "Server responded with status 422"
         ),
         (
             "ModerationError.rateLimited", ModerationError.rateLimited.errorDescription,

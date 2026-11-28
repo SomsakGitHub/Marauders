@@ -2830,16 +2830,6 @@
         }
       }
     },
-    "This can't be reported or blocked." : {
-      "localizations" : {
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "รายงานหรือบล็อกรายการนี้ไม่ได้"
-          }
-        }
-      }
-    },
     "This cannot be undone." : {
       "localizations" : {
         "th" : {

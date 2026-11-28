@@ -75,6 +75,7 @@ struct PublicProfileScreen: View {
             ClipPlayerView(
                 clip: clip,
                 onClose: { selectedClip = nil },
+                isSignedIn: authViewModel.isSignedIn,
                 // The viewer's own profile has no Report and no Block, whatever its clips say.
                 onHidden: isViewersOwnProfile ? nil : { hidden($0) },
                 onRequireSignIn: authViewModel.isSignedIn ? nil : { closePlayerForSignIn() }

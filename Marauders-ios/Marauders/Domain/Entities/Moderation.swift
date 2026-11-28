@@ -78,7 +78,9 @@ nonisolated enum ModerationError: LocalizedError, Equatable {
     /// The clip, the comment or the account is gone, or a block hides it from the viewer (404). Not a failure to the
     /// person: what they tried to act on is dropped from the screen.
     case notFound
-    /// The Worker will not take it (422): the target is the viewer's own, or the note is too long.
+    /// The Worker will not take it (422): the target is the viewer's own, or the note is too long. No screen sends such a
+    /// request (a viewer's own content has no "…", and the report sheet stops a note that is too long), so it has no text
+    /// of its own: it reads as any other status.
     case refused
     case rateLimited
     case invalidResponse
@@ -91,7 +93,7 @@ nonisolated enum ModerationError: LocalizedError, Equatable {
         case .notFound:
             return String(localized: "That's no longer available.")
         case .refused:
-            return String(localized: "This can't be reported or blocked.")
+            return Self.serverError(422).errorDescription
         case .rateLimited:
             return String(localized: "Too many requests, try again shortly")
         case .invalidResponse:

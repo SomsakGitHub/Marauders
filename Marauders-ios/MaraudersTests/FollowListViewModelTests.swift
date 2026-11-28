@@ -524,6 +524,131 @@ struct FollowListViewModelTests {
         #expect(viewModel.visibleEntries == shown + nextPage)
         #expect(!viewModel.hasMore)
     }
+
+    // MARK: - Every row loaded is one the viewer blocked
+
+    /// `count` rows whose accounts the viewer has blocked.
+    private func blockedRows(_ count: Int, prefix: String, in blocked: BlockedHandles) -> [FollowListEntry] {
+        let rows = entries(count: count, prefix: prefix)
+        for row in rows { blocked.hide(row.handle) }
+        return rows
+    }
+
+    /// With every row loaded blocked no row is on screen, so none appears to ask for the next page, and the list would
+    /// say "No followers yet" while the Worker holds more. The screen asks for the page itself.
+    @Test func aListWhoseLoadedRowsAreAllBlockedAsksForTheNextPageWithTheWorkersCursor() async {
+        let blocked = BlockedHandles()
+        let hidden = blockedRows(3, prefix: "hidden", in: blocked)
+        let shown = entries(count: 2, prefix: "shown")
+        let (viewModel, repository) = await loadedSUT(
+            hidden, blocked: blocked, hasMore: true, then: [.success(page(shown))])
+        #expect(viewModel.visibleEntries.isEmpty)
+        #expect(viewModel.hasMore)
+        #expect(!viewModel.isEmpty, "the Worker holds more: this is not the end of an empty list")
+
+        await viewModel.loadMoreWhileNothingIsShown()
+
+        #expect(repository.fetches.count == 2)
+        #expect(repository.fetches.last?.cursor == "c1")
+        #expect(viewModel.visibleEntries == shown)
+        #expect(!viewModel.isEmpty)
+    }
+
+    /// Page after page can be all blocked: it asks again with each new cursor, and stops at the first page that shows a row.
+    @Test func itKeepsAskingWhilePageAfterPageIsBlockedAndStopsAtTheFirstThatShowsARow() async {
+        let blocked = BlockedHandles()
+        let first = blockedRows(2, prefix: "first", in: blocked)
+        let second = blockedRows(2, prefix: "second", in: blocked)
+        let third = blockedRows(2, prefix: "third", in: blocked)
+        let shown = entries(count: 2, prefix: "shown")
+        let (viewModel, repository) = await loadedSUT(
+            first, blocked: blocked, hasMore: true,
+            then: [
+                .success(page(second, nextCursor: "c2")),
+                .success(page(third, nextCursor: "c3")),
+                .success(page(shown, nextCursor: "c4")),
+            ])
+
+        await viewModel.loadMoreWhileNothingIsShown()
+
+        #expect(repository.fetches.map(\.cursor) == [nil, "c1", "c2", "c3"])
+        #expect(viewModel.visibleEntries == shown)
+        #expect(viewModel.hasMore, "the Worker still holds a page after the one that showed a row")
+    }
+
+    /// The list that really ends, with nothing the viewer can see, is the empty list: nothing more is asked for.
+    @Test func aListThatEndsWithEveryRowBlockedIsEmptyAndAsksForNothing() async {
+        let blocked = BlockedHandles()
+        let hidden = blockedRows(2, prefix: "hidden", in: blocked)
+        let (viewModel, repository) = await loadedSUT(hidden, blocked: blocked, hasMore: false)
+        #expect(viewModel.isEmpty)
+
+        await viewModel.loadMoreWhileNothingIsShown()
+
+        #expect(repository.fetches.count == 1)
+        #expect(viewModel.isEmpty)
+    }
+
+    @Test func aListThatShowsARowIsNotEmptyAndAsksForNothingItself() async {
+        let blocked = BlockedHandles()
+        let hidden = blockedRows(1, prefix: "hidden", in: blocked)
+        let shown = entries(count: 1, prefix: "shown")
+        let (viewModel, repository) = await loadedSUT(hidden + shown, blocked: blocked, hasMore: true)
+        #expect(!viewModel.isEmpty)
+
+        await viewModel.loadMoreWhileNothingIsShown()
+
+        #expect(repository.fetches.count == 1, "the rows on screen ask for the next page as they appear")
+    }
+
+    /// A page that failed stops it: scrolling does not retry, and neither does this. The screen offers "Try Again", which
+    /// asks for the page again and shows what comes back.
+    @Test func aFailedPageStopsItUntilTheViewerTriesAgain() async {
+        let blocked = BlockedHandles()
+        let hidden = blockedRows(2, prefix: "hidden", in: blocked)
+        let shown = entries(count: 1, prefix: "shown")
+        let (viewModel, repository) = await loadedSUT(
+            hidden, blocked: blocked, hasMore: true,
+            then: [.failure(URLError(.notConnectedToInternet)), .success(page(shown))])
+
+        await viewModel.loadMoreWhileNothingIsShown()
+
+        #expect(repository.fetches.count == 2)
+        #expect(viewModel.loadMoreFailed)
+        #expect(!viewModel.isEmpty, "the failure and its button are shown, not \"No followers yet\"")
+
+        await viewModel.loadMoreWhileNothingIsShown()
+        #expect(repository.fetches.count == 2, "it does not retry on its own")
+
+        await viewModel.retryLoadMore()
+
+        #expect(repository.fetches.count == 3)
+        #expect(repository.fetches.last?.cursor == "c1")
+        #expect(viewModel.visibleEntries == shown)
+    }
+
+    /// SwiftUI cancels the task that calls it when the viewer leaves the list, and a request that was cancelled has not
+    /// failed: asking again at once would go on for as long as the pages stay blocked.
+    @Test func itStopsAskingOnceItsTaskIsCancelled() async {
+        let blocked = BlockedHandles()
+        let first = blockedRows(1, prefix: "first", in: blocked)
+        var later: [Result<FollowListPage, Error>] = []
+        for number in 2...30 {
+            later.append(
+                .success(
+                    page(blockedRows(1, prefix: "page\(number)", in: blocked), nextCursor: "c\(number)")))
+        }
+        let (viewModel, repository) = await loadedSUT(first, blocked: blocked, hasMore: true, then: later)
+        let load = LoadTask()
+        repository.beforeFetchReturns = { count in
+            if count == 2 { load.task?.cancel() }
+        }
+
+        load.task = Task { await viewModel.loadMoreWhileNothingIsShown() }
+        await load.task?.value
+
+        #expect(repository.fetches.count == 2, "the page that was out when it was cancelled is the last one asked for")
+    }
 }
 
 /// Holds the task a test starts, so the stub's "in flight" hook can cancel it the way SwiftUI cancels a view's task.

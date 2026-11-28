@@ -409,6 +409,24 @@ struct FriendLocationsViewModelTests {
 
         #expect(sut.viewModel.friends == [Self.alice])
     }
+
+    /// The map refreshes every minute: an answer that left the Worker before the viewer blocked someone still lists that
+    /// person, and must not bring the pin back until the next refresh.
+    @Test func aRefreshAnsweredAfterARemovalDoesNotBringThePinBack() async {
+        let sut = makeSUT(showing: [Self.alice, Self.bob])
+        await sut.viewModel.refresh()
+        let gate = SharingGate()
+        sut.repository.beforeFriends = { await gate.wait() }
+
+        let olderRefresh = Task { await sut.viewModel.refresh() }
+        await waitUntil { sut.repository.friendRequests == 2 }
+        sut.viewModel.removeFriend(handle: "@alice")
+        await gate.open()
+        await olderRefresh.value
+
+        #expect(sut.viewModel.friends == [Self.bob])
+        #expect(sut.viewModel.sharing == true, "the dropped answer changes only the pins: the viewer still shares")
+    }
 }
 
 final class StubLocationSharingRepository: LocationSharingRepository, @unchecked Sendable {

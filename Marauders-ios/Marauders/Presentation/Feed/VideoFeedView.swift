@@ -38,6 +38,9 @@ struct VideoFeedView: View {
     private struct CommentsRoute: Identifiable {
         let clip: FeedVideo
         let viewModel: CommentsViewModel
+        /// The feed's `sessionGeneration` when the sheet opened: a clip taken off the feed closes the sheet in that
+        /// session only, so a session that ends under it leaves a guest reading.
+        let session: Int
         var id: UUID { clip.id }
     }
     @State private var commentsRoute: CommentsRoute?
@@ -132,7 +135,8 @@ struct VideoFeedView: View {
         ) { route in
             if isSignedIn {
                 ClipPlayerView(
-                    clip: route.clip, onClose: { audioRoute = nil }, requestDubbingTarget: route.requestDubbingTarget)
+                    clip: route.clip, onClose: { audioRoute = nil }, requestDubbingTarget: route.requestDubbingTarget,
+                    isSignedIn: isSignedIn)
             }
         }
         .sheet(item: $commentsRoute, onDismiss: handleCommentsDismissed) { route in
@@ -197,8 +201,12 @@ struct VideoFeedView: View {
             // A report or a block took a clip off the feed while its sheet or alert was up, and the guard of
             // `applyPlayback` kept the clip that took its place from starting: it plays once they are gone.
             if reportRoute != nil || blockRoute != nil { resumeAfterModeration = true }
-            guard isFeedTabSelected else { return }
-            applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
+            if isFeedTabSelected {
+                applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
+            }
+            // After the playback call: the open sheet still holds playback back, and the clip that took the place of the
+            // one that left starts once the sheet is gone.
+            closeCommentsOfAClipThatLeftTheFeed()
         }
         .onChange(of: viewModel.focusVideoID) { _, _ in
             applyFocusRequestIfNeeded()
@@ -493,7 +501,17 @@ struct VideoFeedView: View {
             guard let current = viewModel.videos.first(where: { $0.id == clip.id }) else { return }
             commentCounts.record(change, on: current)
         }
-        commentsRoute = CommentsRoute(clip: clip, viewModel: comments)
+        commentsRoute = CommentsRoute(clip: clip, viewModel: comments, session: viewModel.sessionGeneration)
+    }
+
+    /// Closes the comments sheet when a report, a block or a delete has taken its clip off the feed, as the player and the
+    /// profile close when the clip or the person they show is gone: the sheet would go on listing other people's comments
+    /// on a clip nobody can reach, and a comment sent there answers 404.
+    private func closeCommentsOfAClipThatLeftTheFeed() {
+        guard let route = commentsRoute,
+            viewModel.clipLeftTheFeed(route.clip.id, sinceSession: route.session)
+        else { return }
+        commentsRoute = nil
     }
 
     private func handleCommentsDismissed() {
@@ -538,10 +556,12 @@ struct VideoFeedView: View {
     }
 
     private func resumeAfterModerationIfNeeded() {
-        guard resumeAfterModeration, reportRoute == nil, blockRoute == nil, !isWaitingForSignIn,
-            isFeedTabSelected, scenePhase == .active
-        else { return }
-        resumeAfterModeration = false
+        // Called as either route changes, and a route that has just opened keeps the flag it was opened with.
+        guard reportRoute == nil, blockRoute == nil else { return }
+        // This sheet or alert is over, whatever the guards below say; the next one decides afresh. Left set, it would make
+        // a later one resume a clip the viewer had paused by hand.
+        defer { resumeAfterModeration = false }
+        guard resumeAfterModeration, !isWaitingForSignIn, isFeedTabSelected, scenePhase == .active else { return }
         applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
     }
 

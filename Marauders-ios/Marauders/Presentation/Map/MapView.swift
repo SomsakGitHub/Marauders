@@ -10,6 +10,8 @@ import UIKit
 struct MapView: View {
     @Bindable var viewModel: MapViewModel
     @Bindable var feedViewModel: VideoFeedViewModel
+    /// Whether the viewer is signed in, for the player's "…".
+    let isSignedIn: Bool
     var onOpenClipInFeed: (UUID) -> Void
     var onOpenProfile: (String) -> Void = { _ in }
     /// The viewer's location sharing and the mutual followers it shows. Without it the map has no sharing switch.
@@ -140,6 +142,7 @@ struct MapView: View {
                     profileHandleAfterDismiss = handle
                     selectedClip = nil
                 },
+                isSignedIn: isSignedIn,
                 // The map needs nothing from a finished report or block: the container's callbacks already take the clip,
                 // or its author, off the pins. The player closes itself.
                 onHidden: { _ in }
@@ -348,6 +351,7 @@ struct MapView: View {
     MapView(
         viewModel: MapViewModel(),
         feedViewModel: container.feedViewModel,
+        isSignedIn: true,
         onOpenClipInFeed: { _ in }
     )
 }

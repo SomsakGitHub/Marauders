@@ -280,10 +280,13 @@ final class CommentsViewModel {
             case .comment(let id):
                 // Kept out even when it is not listed (yet): a page that was out meanwhile may still bring it.
                 deletedIDs.insert(id)
-                droppedRows = hide { $0.id == id } || droppedRows
+                // Hidden first: a `||` with `droppedRows` on its left would skip the hide once an earlier effect dropped rows.
+                let dropped = hide { $0.id == id }
+                droppedRows = droppedRows || dropped
             case .account(let handle):
                 let person = UserHandle.normalized(handle)
-                droppedRows = hide { $0.authorName.map(UserHandle.normalized) == person } || droppedRows
+                let dropped = hide { $0.authorName.map(UserHandle.normalized) == person }
+                droppedRows = droppedRows || dropped
             case .clip:
                 break
             }

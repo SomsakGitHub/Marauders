@@ -75,13 +75,13 @@ final class ModerationViewModel {
     }
 
     /// A report sheet for `route`, whose outcome comes back here, unless a `reset()` came first: the sheet was made for the
-    /// viewer before.
+    /// viewer before, so its answer is neither applied here nor told to the screen that opened it (the sheet's phase
+    /// becomes `.discarded` and it closes). The count is taken now, when the sheet is made, not when it sends.
     func makeReportViewModel(for route: ReportRoute) -> ReportViewModel {
         let generation = generation
-        return ReportViewModel(route: route, report: report) { [weak self] outcome in
-            guard let self, generation == self.generation else { return }
-            apply(outcome)
-        }
+        return ReportViewModel(
+            route: route, report: report, isCurrent: { [weak self] in self?.generation == generation },
+            apply: { [weak self] outcome in self?.apply(outcome) })
     }
 
     /// The model of the Blocked accounts screen, made for the viewer there is now: after a `reset()` its answers change

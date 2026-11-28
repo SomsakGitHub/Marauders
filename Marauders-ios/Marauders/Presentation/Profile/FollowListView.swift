@@ -107,7 +107,8 @@ private struct FollowListPane: View {
                 case .failed(let message):
                     errorState(message)
                 case .loaded:
-                    if model.visibleEntries.isEmpty {
+                    // A list that shows nothing while the Worker holds more is not empty: its next page is asked for.
+                    if model.isEmpty {
                         emptyState
                     } else {
                         rows
@@ -131,7 +132,20 @@ private struct FollowListPane: View {
         }
         .refreshable {
             await model.reload()
+            await model.loadMoreWhileNothingIsShown()
         }
+        // With every row blocked none is on screen to ask for the next page as it appears, so it is asked for here: when
+        // the rows are all hidden (a block, or the first page), and again when a page lands that is all hidden too.
+        .task(id: PagingKey(nothingShown: model.visibleEntries.isEmpty, loaded: model.entries.count)) {
+            await model.loadMoreWhileNothingIsShown()
+        }
+    }
+
+    /// What the paging task of `rows` runs again for. It leaves out whether a page is being loaded: that changes as the
+    /// task itself asks, and a task that restarted for it would cancel its own request.
+    private struct PagingKey: Equatable {
+        let nothingShown: Bool
+        let loaded: Int
     }
 
     private func row(_ entry: FollowListEntry) -> some View {
