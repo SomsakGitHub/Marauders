@@ -17,6 +17,7 @@ import { handleLikeChange, likedVideoIDs } from "./routes/likes";
 import { parseDubbingLanguage } from "./audio/cache";
 import { handleMediaGet } from "./routes/media";
 import { handlePublicProfileGet } from "./routes/publicProfile";
+import { handleReportCreate } from "./routes/reports";
 import { handleUserLocationUpdate } from "./routes/userLocation";
 import { handleUserProfileGet, handleUserProfileUpdate } from "./routes/userProfile";
 import { handleVideoDelete } from "./routes/deleteVideo";
@@ -375,6 +376,15 @@ export default {
       let rawHandle: string;
       try { rawHandle = decodeURIComponent(followMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
       return withCors(await handleFollowChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
+    }
+
+    if (url.pathname === "/v1/reports" && request.method === "POST") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "report", limit: 30, windowSeconds: 3600 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      return withCors(await handleReportCreate(request, env, auth.userId), request);
     }
 
     const blockMatch = url.pathname.match(/^\/v1\/users\/([^/]+)\/block$/);

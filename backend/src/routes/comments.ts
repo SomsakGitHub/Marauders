@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import type { Env } from "../index";
 import { DUBBING_LANGUAGES } from "../audio/cache";
+import { readBoundedText, RequestTooLarge } from "../requestBody";
 import { parseVideoId } from "../validation";
 
 export const COMMENT_MAX_CHARS = 500;
@@ -112,31 +113,6 @@ export async function handleCommentsList(request: Request, env: Env, rawVideoID:
     logDatabaseFailure("list", error);
     return json({ error: "failed to load comments" }, 500);
   }
-}
-
-class RequestTooLarge extends Error {}
-
-/** The request body as text; throws `RequestTooLarge` as soon as Content-Length, or the bytes read so far, pass `maxBytes`. */
-async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
-  if (Number(request.headers.get("content-length")) > maxBytes) throw new RequestTooLarge();
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) { await reader.cancel().catch(() => {}); throw new RequestTooLarge(); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  // Decoded once, like request.json(): a character split across two chunks survives, a BOM is dropped.
-  return new TextDecoder().decode(bytes);
 }
 
 /** What `wrangler tail` shows of a failed statement: the SQLSTATE and the database's message, never the request. */
