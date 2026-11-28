@@ -6,7 +6,8 @@
 import SwiftUI
 @preconcurrency import Translation
 
-/// One comment: the author's avatar and handle, how long ago it was posted, and the text.
+/// One comment: the author's avatar and handle, how long ago it was posted, and the text. A comment of someone else has
+/// a "…" at its trailing end, to report it or to block its author.
 struct CommentRow: View {
     let comment: Comment
     var isDeleting = false
@@ -14,6 +15,14 @@ struct CommentRow: View {
     var translationTarget: ListeningLanguage?
     /// The page is translated: show this comment in the viewer's language, translating it the first time.
     var translatesAutomatically = false
+    /// A guest's tap on the "…" goes to `onRequireSignIn` instead of opening its menu.
+    var isSignedIn = true
+    var onRequireSignIn: () -> Void = {}
+    /// Opens the report sheet for the comment. Without it the row has no "…": the comment is the viewer's own.
+    var onReport: (() -> Void)?
+    /// Asks to block the comment's author, through an alert. Without it the "…" offers Report only: the comment has no
+    /// author handle.
+    var onBlock: (() -> Void)?
 
     @State private var configuration: TranslationSession.Configuration?
     @State private var translatedText: String?
@@ -39,7 +48,11 @@ struct CommentRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            commentContent
+            // The menu sits beside the combined element, not inside it, so it stays a button of its own.
+            HStack(alignment: .top, spacing: 0) {
+                commentContent
+                moreMenu
+            }
             translationControls
         }
         .padding(.vertical, 4)
@@ -92,6 +105,32 @@ struct CommentRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("comments.row")
+    }
+
+    /// "…" with Report and, when the author has a handle, Block. Beside the comment and at least 44 × 44, so a thumb finds
+    /// it; a viewer's own comment has none.
+    @ViewBuilder
+    private var moreMenu: some View {
+        if let onReport {
+            ModerationMenu(
+                reportTitle: LocalizedStringKey("Report this comment"),
+                blockHandle: onBlock == nil ? nil : comment.authorName,
+                isSignedIn: isSignedIn,
+                onRequireSignIn: onRequireSignIn,
+                onReport: onReport,
+                onBlock: { onBlock?() }
+            ) {
+                Image(systemName: "ellipsis")
+                    // The label colour at 60%, as the time beside it: the system's `.secondary` is too faint on the sheet.
+                    .foregroundStyle(Color.primary.opacity(0.6))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            // A button in a list row would otherwise answer a tap anywhere on the row.
+            .buttonStyle(.borderless)
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("comments.more")
+        }
     }
 
     /// Lines up with the comment text, to the right of the avatar.

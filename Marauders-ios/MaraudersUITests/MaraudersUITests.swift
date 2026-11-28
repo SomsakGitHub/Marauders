@@ -1240,11 +1240,13 @@ final class MaraudersUITests: XCTestCase {
         app.staticTexts.matching(identifier: "moderation.banner").firstMatch
     }
 
-    /// Opens the rail's More menu and picks one item: by its identifier, or by its English label where XCUITest does not
-    /// expose the identifier of a menu item.
+    /// Opens a More menu (the rail's, unless `button` names another) and picks one item: by its identifier, or by its
+    /// English label where XCUITest does not expose the identifier of a menu item.
     @MainActor
-    private func chooseFromMore(_ app: XCUIApplication, identifier: String, label: String) {
-        let more = app.buttons["feed.more"]
+    private func chooseFromMore(
+        _ app: XCUIApplication, button: String = "feed.more", identifier: String, label: String
+    ) {
+        let more = app.buttons[button]
         XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
         more.tap()
         let item = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", identifier, label))
@@ -1410,6 +1412,237 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(avatar.label.hasPrefix("Open @stream"), avatar.label)
         XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
         XCTAssertTrue(app.buttons["feed.more"].exists, "the next clip has its rail: \(app.debugDescription)")
+    }
+
+    // MARK: - Report and block: comments, profiles and the clip player
+
+    /// Opens the comments of the fixture clip and waits for its two rows: the viewer's own and a friend's. Answers the
+    /// friend's row.
+    @MainActor
+    private func openFixtureComments(_ app: XCUIApplication) -> XCUIElement {
+        let open = app.buttons["feed.comments"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15), app.debugDescription)
+        open.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["comments.root"].waitForExistence(timeout: 10), app.debugDescription)
+        let friendsRow = commentRow(app, containing: "UI test comment from a friend")
+        XCTAssertTrue(friendsRow.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(commentRow(app, containing: "UI test comment from me").exists, app.debugDescription)
+        return friendsRow
+    }
+
+    /// Opens the public profile of the fixture clip's author (`@traveler`) from the feed's avatar.
+    @MainActor
+    private func openTravelersProfile(_ app: XCUIApplication) {
+        let avatar = app.buttons["feed.avatar"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 15), app.debugDescription)
+        avatar.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    /// The player may offer the audio choice as it opens, and the dialog covers its buttons.
+    @MainActor
+    private func skipTheAudioChoice(_ app: XCUIApplication) {
+        let originalAudio = app.buttons["Original audio"]
+        if originalAudio.waitForExistence(timeout: 3) { originalAudio.tap() }
+    }
+
+    /// Opens the player of the profile grid's one clip.
+    @MainActor
+    private func openProfileGridPlayer(_ app: XCUIApplication) {
+        let clip = app.buttons["publicProfile.clip"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 15), app.debugDescription)
+        clip.tap()
+        skipTheAudioChoice(app)
+    }
+
+    /// Opens the player of the map's one clip, from its pin.
+    @MainActor
+    private func openMapPlayer(_ app: XCUIApplication) {
+        let mapTab = app.tabBars.buttons["Map"]
+        XCTAssertTrue(mapTab.waitForExistence(timeout: 15), app.debugDescription)
+        mapTab.tap()
+        let pin = app.buttons["map.clipPin"].firstMatch
+        XCTAssertTrue(pin.waitForExistence(timeout: 15), app.debugDescription)
+        pin.tap()
+        skipTheAudioChoice(app)
+    }
+
+    /// The full-screen player is gone: its Close button is.
+    @MainActor
+    private func playerClosed(_ app: XCUIApplication) -> Bool {
+        waitUntilGone(app.buttons["clip.closeVideo"])
+    }
+
+    /// Picks `reason` in the open report sheet and sends it: Send waits for a reason.
+    @MainActor
+    private func sendReport(_ app: XCUIApplication, reason: String) {
+        let send = app.buttons["report.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["report.reason.\(reason)"].tap()
+        XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
+        send.tap()
+    }
+
+    /// Answers the block alert of `handle` with Block.
+    @MainActor
+    private func confirmBlock(_ app: XCUIApplication, handle: String) {
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(alert.staticTexts["Block \(handle)?"].exists, app.debugDescription)
+        let confirm = app.alerts.buttons["Block"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), app.debugDescription)
+        confirm.tap()
+    }
+
+    /// A comment of someone else has a More and the viewer's own has none. Reporting the friend's comment takes that row
+    /// off the list and leaves the viewer's.
+    @MainActor
+    func testACommentCanBeReported() throws {
+        let app = launchApp()
+        let friendsRow = openFixtureComments(app)
+        let more = app.buttons.matching(identifier: "comments.more")
+        XCTAssertTrue(more.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(more.count, 1, "the viewer's own comment has no More: \(app.debugDescription)")
+
+        chooseFromMore(app, button: "comments.more", identifier: "moderation.report", label: "Report this comment")
+        sendReport(app, reason: "harassment")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
+        XCTAssertTrue(waitUntilGone(app.buttons["report.send"]), "the sheet is still up: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilGone(friendsRow), "the reported comment is still listed: \(app.debugDescription)")
+        XCTAssertTrue(commentRow(app, containing: "UI test comment from me").exists, "the viewer's own comment stays")
+        XCTAssertTrue(waitUntilGone(app.buttons["comments.more"]), "no one else's comment is left to report")
+        attachFeedScreenshot(app, name: "comment-reported")
+    }
+
+    /// Blocking the author of a comment asks first, and takes every comment of theirs off the list.
+    @MainActor
+    func testBlockingACommentsAuthorDropsTheirRows() throws {
+        let app = launchApp()
+        let friendsRow = openFixtureComments(app)
+
+        chooseFromMore(app, button: "comments.more", identifier: "moderation.block", label: "Block @friend")
+        confirmBlock(app, handle: "@friend")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @friend. You can undo this in Settings.")
+        XCTAssertTrue(waitUntilGone(friendsRow), "the blocked comment is still listed: \(app.debugDescription)")
+        XCTAssertTrue(commentRow(app, containing: "UI test comment from me").exists, "the viewer's own comment stays")
+        attachFeedScreenshot(app, name: "comment-author-blocked")
+    }
+
+    /// Reporting a person blocks them by default (the switch is on), so the profile closes, the banner says so and the
+    /// person's clip leaves the feed under it.
+    @MainActor
+    func testAPersonReportBlocksByDefaultAndTheProfileCloses() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+
+        chooseFromMore(app, button: "publicProfile.more", identifier: "moderation.report", label: "Report @traveler")
+        let alsoBlock = app.switches["report.alsoBlock"]
+        XCTAssertTrue(alsoBlock.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(alsoBlock.value as? String, "1", "a person report blocks by default")
+        sendReport(app, reason: "spam")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We blocked @traveler and will review it.")
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["publicProfile.root"]),
+            "the blocked person's profile is still open: \(app.debugDescription)")
+        XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
+    }
+
+    /// Block asks first from a profile's menu too; Block closes the profile and says so.
+    @MainActor
+    func testAProfileCanBeBlockedFromItsMenu() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+
+        chooseFromMore(app, button: "publicProfile.more", identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["publicProfile.root"]),
+            "the blocked person's profile is still open: \(app.debugDescription)")
+        XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
+    }
+
+    /// A clip opened from a map pin has a "…" beside Close: reporting it closes the player and takes the pin off.
+    @MainActor
+    func testAClipOfTheMapCanBeReportedFromThePlayer() throws {
+        let app = launchApp()
+        openMapPlayer(app)
+
+        chooseFromMore(app, button: "clip.more", identifier: "moderation.report", label: "Report this clip")
+        sendReport(app, reason: "spam")
+
+        XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilGone(app.buttons["map.clipPin"]), "the reported clip's pin is still there")
+    }
+
+    /// The same "…" blocks the clip's author, which also closes the player and takes the pin off.
+    @MainActor
+    func testAClipOfTheMapCanBeBlockedFromThePlayer() throws {
+        let app = launchApp()
+        openMapPlayer(app)
+
+        chooseFromMore(app, button: "clip.more", identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+
+        XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilGone(app.buttons["map.clipPin"]), "the blocked person's pin is still there")
+    }
+
+    /// A clip opened from another person's profile grid has the same "…": reporting it closes the player and takes the
+    /// clip off the grid.
+    @MainActor
+    func testAClipOfAProfileGridCanBeReportedFromThePlayer() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+        openProfileGridPlayer(app)
+
+        chooseFromMore(app, button: "clip.more", identifier: "moderation.report", label: "Report this clip")
+        sendReport(app, reason: "spam")
+
+        XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilGone(app.buttons["publicProfile.clip"]), "the reported clip is still in the grid")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].exists, "reporting a clip leaves the profile open")
+    }
+
+    /// A guest who taps "…" in a profile grid's player opens no menu: the player closes and, once it has, the sign-in
+    /// screen opens (a screen presented while the player is still leaving would be dropped). (RF 4)
+    @MainActor
+    func testAGuestWhoTapsMoreInAProfileGridPlayerIsAskedToSignIn() throws {
+        let app = launchApp(extraArguments: ["UITEST_GUEST"])
+        openTravelersProfile(app)
+        openProfileGridPlayer(app)
+
+        let more = app.buttons["clip.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
+        more.tap()
+
+        let signIn = app.descendants(matching: .any)["auth.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["clip.closeVideo"].exists, "the player has closed: \(app.debugDescription)")
+        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
+        XCTAssertFalse(app.buttons["report.send"].exists)
+        XCTAssertFalse(moderationBanner(app).exists)
+
+        app.buttons["auth.closeSignIn"].tap()
+        XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].exists, "the viewer is still on the profile")
+        XCTAssertTrue(app.buttons["publicProfile.clip"].exists, "a guest's tap reported nothing")
     }
 
     // MARK: - Delete Account

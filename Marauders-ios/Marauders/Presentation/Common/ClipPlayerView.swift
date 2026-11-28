@@ -20,6 +20,12 @@ struct ClipPlayerView: View {
     var onDelete: (() -> Void)?
     /// When set, dubbing into this language starts as soon as the player opens.
     var requestDubbingTarget: ListeningLanguage?
+    /// When set, another person's clip has a "…" beside Close, with Report and, for a clip with an owner account, Block.
+    /// It hears what a finished report or block took off the screen, for the screen that opened the player, and the
+    /// player closes right after: the clip it shows is gone, or its author is.
+    var onHidden: (([ModerationEffect]) -> Void)?
+    /// Set for a guest: their tap on the "…" calls this instead of opening its menu, and nothing is sent.
+    var onRequireSignIn: (() -> Void)?
 
     @Environment(\.dubbingViewModelFactory) private var dubbingViewModelFactory
 
@@ -30,7 +36,7 @@ struct ClipPlayerView: View {
         ClipPlayerContent(
             clip: clip, userCoordinate: userCoordinate, onClose: onClose, onOpenInFeed: onOpenInFeed,
             onOpenAuthor: onOpenAuthor, onDelete: onDelete, requestDubbingTarget: requestDubbingTarget,
-            dubbing: makeDubbing())
+            onHidden: onHidden, onRequireSignIn: onRequireSignIn, dubbing: makeDubbing())
     }
 
     /// The view model the factory `AppRootView` installed builds. A Debug build stops without one, so a window or
@@ -55,6 +61,8 @@ private struct ClipPlayerContent: View {
     let onOpenAuthor: ((String) -> Void)?
     let onDelete: (() -> Void)?
     let requestDubbingTarget: ListeningLanguage?
+    let onHidden: (([ModerationEffect]) -> Void)?
+    let onRequireSignIn: (() -> Void)?
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var translationConfiguration: TranslationSession.Configuration?
@@ -75,6 +83,11 @@ private struct ClipPlayerContent: View {
     @State private var hasDubbedTrack = false
     @State private var reportNotice: String?
     @State private var resumeAfterInterruption = false
+    /// The report sheet and the block alert of the "…": the clip stops while either is up.
+    @State private var reportRoute: ReportRoute?
+    @State private var blockRoute: BlockRoute?
+    /// Set when the report sheet or the block alert stopped a clip that was playing: it plays again once both are gone.
+    @State private var resumeAfterModeration = false
     @State private var player: AVPlayer?
     @Environment(\.listeningLanguageStore) private var installedListening
     @Environment(\.listeningLanguagePicker) private var installedLanguagePicker
@@ -92,7 +105,8 @@ private struct ClipPlayerContent: View {
     init(
         clip: FeedVideo, userCoordinate: CLLocationCoordinate2D?, onClose: @escaping () -> Void,
         onOpenInFeed: (() -> Void)?, onOpenAuthor: ((String) -> Void)?, onDelete: (() -> Void)?,
-        requestDubbingTarget: ListeningLanguage?, dubbing: DubbingViewModel
+        requestDubbingTarget: ListeningLanguage?, onHidden: (([ModerationEffect]) -> Void)?,
+        onRequireSignIn: (() -> Void)?, dubbing: DubbingViewModel
     ) {
         self.clip = clip
         self.userCoordinate = userCoordinate
@@ -101,6 +115,8 @@ private struct ClipPlayerContent: View {
         self.onOpenAuthor = onOpenAuthor
         self.onDelete = onDelete
         self.requestDubbingTarget = requestDubbingTarget
+        self.onHidden = onHidden
+        self.onRequireSignIn = onRequireSignIn
         _dubbing = State(initialValue: dubbing)
     }
 
@@ -194,6 +210,27 @@ private struct ClipPlayerContent: View {
             Text(
                 "To dub this clip, your iPhone needs a \(language.displayName()) speech model of about \(LanguageDetectionModel.approximateMegabytes) MB from Hugging Face (use Wi-Fi if you can). It runs on your iPhone and your audio is not uploaded. It is the same model that tells which language a clip speaks."
             )
+        }
+        // A finished report or block took the clip, or its author, off the screen: the screen that opened the player hears
+        // what, and the player closes.
+        .moderationPresentations(
+            report: $reportRoute, block: $blockRoute,
+            onHidden: { effects in
+                // The sheet is gone, but the clip it was about is too: it must not start again while the player closes.
+                resumeAfterModeration = false
+                onHidden?(effects)
+                onClose()
+            }
+        )
+        .onChange(of: isModerating) { _, moderating in
+            if moderating {
+                // A tap while the last sheet is still closing finds the clip stopped; keep what that one noted.
+                resumeAfterModeration = resumeAfterModeration || (player?.rate ?? 0) != 0
+                player?.pause()
+            } else if resumeAfterModeration {
+                resumeAfterModeration = false
+                if scenePhase == .active { player?.play() }
+            }
         }
         .onAppear {
             startPlayback()
@@ -326,6 +363,9 @@ private struct ClipPlayerContent: View {
                 .accessibilityLabel("Delete clip")
                 .accessibilityIdentifier("clip.delete")
             }
+            if onHidden != nil, clip.postedByViewer != true {
+                moreMenu
+            }
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.headline)
@@ -345,6 +385,41 @@ private struct ClipPlayerContent: View {
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
+    }
+
+    /// "…" beside Close: Report this clip and, when the clip has an owner account, Block its author. A guest's tap asks
+    /// them to sign in instead.
+    private var moreMenu: some View {
+        ModerationMenu(
+            reportTitle: LocalizedStringKey("Report this clip"),
+            blockHandle: clip.ownerHandle,
+            isSignedIn: onRequireSignIn == nil,
+            onRequireSignIn: { onRequireSignIn?() },
+            onReport: openReport,
+            onBlock: openBlock
+        ) {
+            Image(systemName: "ellipsis")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(.black.opacity(0.4), in: Circle())
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("clip.more")
+    }
+
+    private var isModerating: Bool {
+        reportRoute != nil || blockRoute != nil
+    }
+
+    private func openReport() {
+        guard reportRoute == nil, blockRoute == nil else { return }
+        reportRoute = ReportRoute(target: .clip(clip.id), ownerHandle: clip.ownerHandle)
+    }
+
+    private func openBlock() {
+        guard reportRoute == nil, blockRoute == nil, let handle = clip.ownerHandle else { return }
+        blockRoute = BlockRoute(handle: handle)
     }
 
     private var bottomBar: some View {

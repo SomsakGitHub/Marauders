@@ -139,7 +139,10 @@ struct MapView: View {
                 onOpenAuthor: { handle in
                     profileHandleAfterDismiss = handle
                     selectedClip = nil
-                }
+                },
+                // The map needs nothing from a finished report or block: the container's callbacks already take the clip,
+                // or its author, off the pins. The player closes itself.
+                onHidden: { _ in }
             )
         }
         .sheet(isPresented: $isCountryFilterPresented) {

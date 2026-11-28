@@ -18,6 +18,9 @@ struct CommentsView: View {
     @State private var showsOriginals = false
 
     @State private var pendingDeletion: Comment?
+    /// The report sheet and the block alert of a comment's "…".
+    @State private var reportRoute: ReportRoute?
+    @State private var blockRoute: BlockRoute?
     @FocusState private var isComposing: Bool
     /// The send button grows with the text size instead of staying a fixed 34 points.
     @ScaledMetric(relativeTo: .title) private var sendIconSize: CGFloat = 34
@@ -72,6 +75,15 @@ struct CommentsView: View {
         } message: { _ in
             Text("This cannot be undone.")
         }
+        // A finished report or block takes its row, or every row of the person, off this list. The feed under the sheet
+        // needs nothing: the container's callbacks already take the clip, or the author, off the feed and the map.
+        .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: viewModel.apply)
+        .onChange(of: isSignedIn) { _, signedIn in
+            // A guest cannot report or block, so a sheet or an alert left open has nothing to send.
+            guard !signedIn else { return }
+            reportRoute = nil
+            blockRoute = nil
+        }
     }
 
     @ViewBuilder
@@ -104,7 +116,13 @@ struct CommentsView: View {
                     CommentRow(
                         comment: comment, isDeleting: viewModel.isDeleting(comment),
                         translationTarget: translationTarget,
-                        translatesAutomatically: !showsOriginals
+                        translatesAutomatically: !showsOriginals,
+                        isSignedIn: isSignedIn,
+                        // A guest's tap on the "…" closes the sheet for sign-in, as "Sign in to comment" does.
+                        onRequireSignIn: onSignIn,
+                        // A viewer's own comment is not theirs to report, and one without a handle has nobody to block.
+                        onReport: comment.postedByViewer ? nil : { openReport(for: comment) },
+                        onBlock: comment.postedByViewer || comment.authorName == nil ? nil : { openBlock(for: comment) }
                     )
                     .id(comment.id)
                     .listRowSeparator(.hidden)
@@ -277,5 +295,17 @@ struct CommentsView: View {
             get: { pendingDeletion != nil },
             set: { if !$0 { pendingDeletion = nil } }
         )
+    }
+
+    /// Opens the report sheet for `comment`. The author is the account its "Also block" switch would block.
+    private func openReport(for comment: Comment) {
+        guard reportRoute == nil, blockRoute == nil else { return }
+        reportRoute = ReportRoute(target: .comment(comment.id), ownerHandle: comment.authorName)
+    }
+
+    /// Asks whether to block the author of `comment`.
+    private func openBlock(for comment: Comment) {
+        guard reportRoute == nil, blockRoute == nil, let handle = comment.authorName else { return }
+        blockRoute = BlockRoute(handle: handle)
     }
 }

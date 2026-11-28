@@ -2199,6 +2199,16 @@
         }
       }
     },
+    "Report this comment" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงานความคิดเห็นนี้"
+          }
+        }
+      }
+    },
     "Required before you can upload" : {
       "localizations" : {
         "th" : {
