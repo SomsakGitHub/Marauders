@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Query } from "../fakes/neon";
-import { ALICE, VIDEO, VIEWER, assertHiddenRule } from "./support";
+import { ALICE, VIDEO, VIEWER, assertHiddenRule, blockRule, folded, reportRule } from "./support";
 
 // Statements shaped like the ones the routes record: the Neon tagged template binds the viewer once for every place the
 // SQL reads it, so a rule that reads the viewer three times holds the value three times.
@@ -228,5 +228,26 @@ describe("assertHiddenRule", () => {
         AND ${REPORTED_CLIP} ${PAGE}`;
     assertHiddenRule({ text: noisy, values: [VIEWER, VIEWER, VIEWER] }, { viewer: VIEWER, reports: "clip" });
     refuses({ text: noisy, values: [VIEWER, VIEWER, ALICE] }, { viewer: VIEWER, reports: "clip" }, holdsAnother(VIEWER, "reports", 2));
+  });
+});
+
+// The two patterns every task's test of a statement uses to pin the columns the assertion above cannot see.
+describe("blockRule and reportRule", () => {
+  it("match the rule as the routes write it, in both directions, for the column they are given", () => {
+    assert.match(folded(BLOCKS), blockRule("v.owner_user_id"));
+    assert.match(folded(blocksAgainst("u.id")), blockRule("u.id"));
+    assert.match(folded(REPORTED_CLIP), reportRule("clip", "v.id"));
+    assert.match(folded(REPORTED_COMMENT), reportRule("comment", "v.id"));
+  });
+
+  it("refuse another column, one direction written twice, and the other kind of report", () => {
+    assert.doesNotMatch(folded(BLOCKS), blockRule("u.id"));
+    // The second direction copied from the first: a person the viewer did not block, who blocked the viewer, would still show.
+    const oneWay = BLOCKS.replace("(b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ?::uuid)", "(b.blocker_user_id = ?::uuid AND b.blocked_user_id = v.owner_user_id)");
+    assert.notEqual(oneWay, BLOCKS, "the second direction was rewritten");
+    assert.doesNotMatch(folded(oneWay), blockRule("v.owner_user_id"));
+    assert.doesNotMatch(folded(REPORTED_CLIP), reportRule("comment", "v.id"));
+    assert.doesNotMatch(folded(REPORTED_COMMENT), reportRule("clip", "v.id"));
+    assert.doesNotMatch(folded(REPORTED_CLIP), reportRule("clip", "c.id"));
   });
 });

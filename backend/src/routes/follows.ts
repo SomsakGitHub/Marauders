@@ -19,7 +19,8 @@ function logDatabaseFailure(action: string, error: unknown): void {
 /**
  * PUT follows the account with `rawHandle` as `viewerID`, DELETE stops following it. Both are idempotent and answer the
  * viewer's state, the account's follower count and the viewer's own following count after the change, so the app can
- * show the server's numbers instead of its own guesses.
+ * show the server's numbers instead of its own guesses. An account with a block between it and the viewer is
+ * `profile not found` for both, and nothing says why.
  */
 export async function handleFollowChange(env: Env, rawHandle: string, viewerID: string, following: boolean): Promise<Response> {
   let handle: string;
@@ -29,10 +30,15 @@ export async function handleFollowChange(env: Env, rawHandle: string, viewerID: 
     const sql = neon(env.DATABASE_URL);
     // The outer SELECT reads the snapshot from before the statement, so it does not see the row the CTE inserted or
     // still sees the one it deleted; the CTE's own count corrects for that. Nothing is written for the viewer's own
-    // handle, which is refused below.
+    // handle, which is refused below. An account that has a block with the viewer, in either direction, is no target
+    // (the hidden rule of the spec's section 7 for a person), so nothing is written for it and the answer is the 404
+    // an account that does not exist gets.
     const rows = (following
       ? await sql`
-          WITH target AS (SELECT id FROM app_users WHERE handle = ${handle}),
+          WITH target AS (SELECT u.id FROM app_users u WHERE u.handle = ${handle}
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+                OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))),
           changed AS (
             INSERT INTO user_follows (follower_user_id, followed_user_id)
             SELECT ${viewerID}::uuid, id FROM target WHERE id <> ${viewerID}::uuid
@@ -43,7 +49,10 @@ export async function handleFollowChange(env: Env, rawHandle: string, viewerID: 
             ((SELECT count(*) FROM user_follows WHERE follower_user_id = ${viewerID}::uuid)
               + (SELECT count(*) FROM changed))::int AS viewer_following_count`
       : await sql`
-          WITH target AS (SELECT id FROM app_users WHERE handle = ${handle}),
+          WITH target AS (SELECT u.id FROM app_users u WHERE u.handle = ${handle}
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+                OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))),
           changed AS (
             DELETE FROM user_follows
             WHERE follower_user_id = ${viewerID}::uuid AND followed_user_id = (SELECT id FROM target) RETURNING 1)

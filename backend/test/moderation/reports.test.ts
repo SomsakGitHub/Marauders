@@ -5,7 +5,7 @@ import { REPORT_REASONS } from "../../src/db/reports";
 import worker from "../../src/index";
 import { REPORT_NOTE_MAX_CHARS, REPORT_REQUEST_MAX_BYTES, handleReportCreate, normalizeReportNote } from "../../src/routes/reports";
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
-import { ALICE, COMMENT, VIDEO, VIEWER, call, databaseError, env, folded, statement, tokenFor } from "./support";
+import { ALICE, COMMENT, VIDEO, VIEWER, blockRule, call, databaseError, env, folded, statement, tokenFor } from "./support";
 
 type Outcome = { found?: boolean; own?: boolean; inserted?: boolean; blocked?: boolean };
 
@@ -51,14 +51,6 @@ function cte(text: string, name: string): string {
     else if (text[at] === ")" && --depth === 0) return folded(text.slice(open + 1, at)).trim();
   }
   assert.fail(`the CTE ${name} is never closed`);
-}
-
-/** Both directions of a block between the viewer and `column`, as the hidden rule of the spec's section 7 writes them. */
-function blockRule(column: string): RegExp {
-  const c = column.replace(/\./g, "\\.");
-  return new RegExp(
-    `NOT EXISTS \\(SELECT 1 FROM user_blocks b WHERE \\(b\\.blocker_user_id = \\?::uuid AND b\\.blocked_user_id = ${c}\\) OR \\(b\\.blocker_user_id = ${c} AND b\\.blocked_user_id = \\?::uuid\\)\\)`,
-  );
 }
 
 const KINDS = [

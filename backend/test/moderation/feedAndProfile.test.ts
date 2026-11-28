@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
-import { ALICE, VIDEO, VIEWER, assertHiddenRule, call, folded, statement, tokenFor } from "./support";
+import { ALICE, VIDEO, VIEWER, assertHiddenRule, blockRule, call, folded, reportRule, statement, tokenFor } from "./support";
 
 // A clip id that is not VIDEO, for the cursor of a page.
 const CURSOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -45,17 +45,6 @@ function accountRow() {
   return { id: ALICE, handle: "@alice", country: "TH", avatar_url: null, video_count: 1, follower_count: 3, following_count: 5, followed_by_viewer: false };
 }
 
-/** Both directions of a block between the viewer and `column`, as the hidden rule of the spec's section 7 writes them. */
-function blockRule(column: string): RegExp {
-  const c = column.replace(/\./g, "\\.");
-  return new RegExp(
-    `NOT EXISTS \\(SELECT 1 FROM user_blocks b WHERE \\(b\\.blocker_user_id = \\?::uuid AND b\\.blocked_user_id = ${c}\\) OR \\(b\\.blocker_user_id = ${c} AND b\\.blocked_user_id = \\?::uuid\\)\\)`,
-  );
-}
-
-/** The viewer's own report on the clip `v`: the reporter is the viewer, so what one person reports stays on screen for the rest. */
-const REPORT_RULE = /NOT EXISTS \(SELECT 1 FROM reports r WHERE r\.reporter_user_id = \?::uuid AND r\.target_video_id = v\.id\)/;
-
 /** The statement a feed or map request ran to list clips. */
 function feedStatement(): Query {
   const found = statement(FEED);
@@ -96,7 +85,7 @@ describe("GET /v1/feed and GET /v1/map/clips: the hidden rule", () => {
           // And so are the columns each place compares: the clip's owner in both directions of a block, the viewer's own report.
           const sql = folded(feed.text);
           assert.match(sql, blockRule("v.owner_user_id"));
-          assert.match(sql, REPORT_RULE);
+          assert.match(sql, reportRule("clip", "v.id"));
           assertPageIsCutAfterTheRule(feed.text);
 
           // The statement budget: the feed alone for a guest; for a viewer the feed, the likes and the author relations.
@@ -188,7 +177,7 @@ describe("GET /v1/users/:handle: the hidden rule", () => {
       assertHiddenRule(clips, { viewer, reports: "clip" });
       assert.deepEqual(clips.values, [ALICE, viewer, viewer, viewer, PROFILE_VIDEO_LIMIT]);
       assert.match(folded(clips.text), blockRule("v.owner_user_id"));
-      assert.match(folded(clips.text), REPORT_RULE);
+      assert.match(folded(clips.text), reportRule("clip", "v.id"));
       assertPageIsCutAfterTheRule(clips.text);
     });
   }

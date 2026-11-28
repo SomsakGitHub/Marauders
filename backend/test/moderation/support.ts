@@ -1,6 +1,7 @@
 // What every test file under test/moderation shares: the ids and the Worker environment, a signed-in request helper,
-// readers for the statements the fake Neon driver recorded, and the assertion that proves the hidden rule of the spec's
-// section 7 in one of them. Not a test file: scripts/test-moderation.mjs bundles only *.test.ts.
+// readers for the statements the fake Neon driver recorded, the assertion that proves the hidden rule of the spec's
+// section 7 in one of them, and the two patterns that pin the columns that assertion cannot see. Not a test file:
+// scripts/test-moderation.mjs bundles only *.test.ts.
 
 import assert from "node:assert/strict";
 
@@ -91,7 +92,8 @@ function existsGroups(sql: string): Group[] {
  * the placeholder in each group.
  *
  * What a text check cannot see, and passes:
- * - which column of a group pairs with which: the two directions of a block, a report's reporter against the right owner;
+ * - which column of a group pairs with which: the two directions of a block, a report's reporter against the right owner
+ *   (`blockRule` and `reportRule` below pin them, in the test of the statement);
  * - a LIMIT inside a CTE that cuts the page before the rule filters it, when the outer query sorts again;
  * - a rule that sits only in a SELECT list, where it filters nothing.
  * Task 9 proves those on a real Postgres, and each later task also pins the viewer's positions in `values` itself.
@@ -142,4 +144,26 @@ export function assertHiddenRule(query: Query, options: { viewer: string | null;
       }
     }
   }
+}
+
+/**
+ * Both directions of a block between the viewer and `column`, as the hidden rule of the spec's section 7 writes them.
+ * Match it against `folded(text)`. `assertHiddenRule` proves the viewer is in each placeholder of the group; this proves
+ * the group compares the right column in each direction.
+ */
+export function blockRule(column: string): RegExp {
+  const c = column.replace(/\./g, "\\.");
+  return new RegExp(
+    `NOT EXISTS \\(SELECT 1 FROM user_blocks b WHERE \\(b\\.blocker_user_id = \\?::uuid AND b\\.blocked_user_id = ${c}\\) OR \\(b\\.blocker_user_id = ${c} AND b\\.blocked_user_id = \\?::uuid\\)\\)`,
+  );
+}
+
+/**
+ * The viewer's own report of the clip or comment in `column`: the reporter is the viewer, so what one person reports
+ * stays on screen for the rest. Match it against `folded(text)`.
+ */
+export function reportRule(target: "clip" | "comment", column: string): RegExp {
+  const c = column.replace(/\./g, "\\.");
+  const targetColumn = target === "clip" ? "target_video_id" : "target_comment_id";
+  return new RegExp(`NOT EXISTS \\(SELECT 1 FROM reports r WHERE r\\.reporter_user_id = \\?::uuid AND r\\.${targetColumn} = ${c}\\)`);
 }

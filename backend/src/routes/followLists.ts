@@ -70,6 +70,11 @@ type PageRow = {
  * whether there is a next page. The cursor's account is found by its handle; when that no longer resolves, the
  * tie-break falls back to the smallest uuid, so the rows with the cursor's timestamp are read again (the app drops the
  * repeats by handle) and none is skipped.
+ *
+ * A person is hidden by the block test alone (the hidden rule of the spec's section 7): a row is left out when a block
+ * joins its account and the viewer, in either direction. The rule is a `NOT EXISTS` in the WHERE, before the ORDER BY and
+ * the LIMIT, so a page stays full; the driver composes no fragments, so each variant writes it out. The cursor's own
+ * account is looked up without it, so an account the viewer has blocked since the last page is still a place to page from.
  */
 async function readPage(
   sql: NeonQueryFunction<false, false>,
@@ -93,6 +98,9 @@ async function readPage(
           AND (${after}::timestamptz IS NULL OR f.created_at < ${after}::timestamptz
             OR (f.created_at = ${after}::timestamptz AND f.follower_user_id > COALESCE(
               (SELECT id FROM app_users WHERE handle = ${afterHandle}), '00000000-0000-0000-0000-000000000000'::uuid)))
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+              OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))
         ORDER BY f.created_at DESC, f.follower_user_id ASC
         LIMIT ${limit + 1}`
     : await sql`
@@ -106,6 +114,9 @@ async function readPage(
           AND (${after}::timestamptz IS NULL OR f.created_at < ${after}::timestamptz
             OR (f.created_at = ${after}::timestamptz AND f.followed_user_id > COALESCE(
               (SELECT id FROM app_users WHERE handle = ${afterHandle}), '00000000-0000-0000-0000-000000000000'::uuid)))
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+              OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))
         ORDER BY f.created_at DESC, f.followed_user_id ASC
         LIMIT ${limit + 1}`
   ) as PageRow[];
@@ -115,6 +126,10 @@ async function readPage(
  * GET /v1/users/{handle}/followers and /following: the accounts that follow the profile, or that it follows, newest
  * first, for a signed-in `viewerID`. The caller has already checked the session and the rate limit. No account id is
  * ever put in the answer; the viewer's own row says `isViewer` and every row says whether the viewer follows it.
+ *
+ * A profile whose account has a block with the viewer, in either direction, is `profile not found`, the answer an account
+ * that does not exist gets, and its page is never read; the rows of a profile that is there leave out the accounts that
+ * have one (`readPage`). Nothing in an answer says anything about blocking.
  */
 export async function handleFollowList(
   request: Request,
@@ -138,7 +153,12 @@ export async function handleFollowList(
   }
   try {
     const sql = neon(env.DATABASE_URL);
-    const owners = (await sql`SELECT id FROM app_users WHERE handle = ${handle}`) as { id: string }[];
+    const owners = (await sql`
+      SELECT u.id FROM app_users u
+      WHERE u.handle = ${handle}
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b
+          WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+            OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))`) as { id: string }[];
     const ownerID = owners[0]?.id;
     if (!ownerID) return json({ error: "profile not found" }, 404);
     const rows = await readPage(sql, kind, viewerID, ownerID, cursor, limit);
