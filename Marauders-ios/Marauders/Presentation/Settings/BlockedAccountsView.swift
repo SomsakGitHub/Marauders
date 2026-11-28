@@ -56,9 +56,10 @@ struct BlockedAccountsView: View {
             // Focus stays on the button that was tapped, so VoiceOver would otherwise never mention a failed unblock.
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
-        .onChange(of: viewModel.viewerIsCurrent) { _, isCurrent in
+        .onChange(of: viewModel.viewerIsCurrent, initial: true) { _, isCurrent in
             // The screen stays up when the viewer signs out and the Settings row that opened it goes: closed here, the
-            // next viewer finds Settings and not the list of the one before.
+            // next viewer finds Settings and not the list of the one before. Also on `initial`: a screen that is built
+            // already for a gone viewer asks for nothing, so it would wait for ever; it closes at once instead.
             if !isCurrent { dismiss() }
         }
     }

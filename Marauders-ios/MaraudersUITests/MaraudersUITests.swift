@@ -1834,7 +1834,8 @@ final class MaraudersUITests: XCTestCase {
 
     /// Settings does not take the screen back when the viewer signs out from another tab, so the screen closes itself:
     /// the next viewer to open Settings finds Settings, not the list of the one before, whose Unblock buttons would
-    /// send under their session.
+    /// send under their session. That next viewer signs in again and opens the screen for the first time: it loads, as
+    /// a screen built for a viewer who is already gone would not (it asks for nothing and waits for ever).
     @MainActor
     func testSigningOutClosesTheBlockedAccountsScreen() throws {
         let app = launchApp()
@@ -1857,6 +1858,30 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(
             waitUntilGone(app.descendants(matching: .any)["blockedAccounts.root"]),
             "the screen of the viewer who signed out is still open: \(app.debugDescription)")
+
+        // The next viewer signs in and opens it for the first time. The UI-test world keeps one list of blocks for the
+        // whole run, so the account the first viewer blocked is there to be read.
+        app.tabBars.buttons["Profile"].tap()
+        let open = app.buttons["auth.openSignIn"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilHittable(open), app.debugDescription)
+        open.tap()
+        let complete = app.buttons["auth.completeUITestSignIn"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 10), app.debugDescription)
+        complete.tap()
+        XCTAssertTrue(waitUntilGone(app.buttons["auth.closeSignIn"]), app.debugDescription)
+
+        try openBlockedAccounts(app)
+        // The rows and the footer are drawn only once the list has loaded, and a spinner until then: the root alone
+        // proves nothing, since the list is there from the start.
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(rows.firstMatch.staticTexts["@traveler"].exists, app.debugDescription)
+        let footerText = NSPredicate(format: "label BEGINSWITH %@", "People you block")
+        let footer = app.descendants(matching: .any).matching(footerText).firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["blockedAccounts.loading"]),
+            "the screen of the next viewer is still waiting for its list: \(app.debugDescription)")
     }
 
     // MARK: - Delete Account
