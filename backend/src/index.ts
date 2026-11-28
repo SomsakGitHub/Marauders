@@ -5,6 +5,7 @@ import { handleAppleAuth } from "./routes/authApple";
 import { handleDevAuth } from "./routes/authDev";
 import { handleRefresh, handleSignOut } from "./routes/authRefresh";
 import { handleAvatarDelete, handleAvatarUpload } from "./routes/avatar";
+import { handleBlockChange, handleBlockList } from "./routes/blocks";
 import { handleCommentCreate, handleCommentDelete, handleCommentsList } from "./routes/comments";
 import { handleAccountDelete } from "./routes/deleteAccount";
 import { healthBody } from "./health";
@@ -348,6 +349,13 @@ export default {
       return withCors(await handleFriendLocations(env, auth.userId), request);
     }
 
+    // Before the profile catch-all (every other GET under /v1/users/), which would take "me/blocks" as a handle and answer 400.
+    if (url.pathname === "/v1/users/me/blocks" && request.method === "GET") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      return withCors(await handleBlockList(env, auth.userId), request);
+    }
+
     if (url.pathname === "/v1/users/me/location-sharing" && request.method === "PUT") {
       const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
       if (!auth) return withCors(errorResponse(401, "authentication required"), request);
@@ -367,6 +375,18 @@ export default {
       let rawHandle: string;
       try { rawHandle = decodeURIComponent(followMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
       return withCors(await handleFollowChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
+    }
+
+    const blockMatch = url.pathname.match(/^\/v1\/users\/([^/]+)\/block$/);
+    if (blockMatch && (request.method === "PUT" || request.method === "DELETE")) {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "block", limit: 30, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      let rawHandle: string;
+      try { rawHandle = decodeURIComponent(blockMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
+      return withCors(await handleBlockChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
     }
 
     // Before the catch-all below, which would take "@bob/followers" as a handle and answer 400.
