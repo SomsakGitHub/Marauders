@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Query } from "../fakes/neon";
-import { ALICE, VIEWER, assertHiddenRule } from "./support";
+import { ALICE, VIDEO, VIEWER, assertHiddenRule } from "./support";
 
 // Statements shaped like the ones the routes record: the Neon tagged template binds the viewer once for every place the
 // SQL reads it, so a rule that reads the viewer three times holds the value three times.
-const BLOCKS = `NOT EXISTS (SELECT 1 FROM user_blocks b
-  WHERE (b.blocker_user_id = ?::uuid AND b.blocked_user_id = v.owner_user_id)
-     OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ?::uuid))`;
+const blocksAgainst = (owner: string) => `NOT EXISTS (SELECT 1 FROM user_blocks b
+  WHERE (b.blocker_user_id = ?::uuid AND b.blocked_user_id = ${owner})
+     OR (b.blocker_user_id = ${owner} AND b.blocked_user_id = ?::uuid))`;
+const BLOCKS = blocksAgainst("v.owner_user_id");
 const REPORTED_CLIP = "NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = ?::uuid AND r.target_video_id = v.id)";
 const REPORTED_COMMENT = "NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = ?::uuid AND r.target_comment_id = v.id)";
 const REPORT_OF_ANYONE = "NOT EXISTS (SELECT 1 FROM reports r WHERE r.target_video_id = v.id)";
@@ -25,10 +26,44 @@ const CLIP = recorded(select(`${BLOCKS} AND ${REPORTED_CLIP}`));
 const COMMENT = recorded(select(`${BLOCKS} AND ${REPORTED_COMMENT}`));
 const PERSON = recorded(select(BLOCKS));
 
+// The feed as it will read: the country filter binds its value twice (null for all countries) before the rule, the rule
+// binds the viewer three times, and the page's ORDER BY and LIMIT come last.
+const FEED = `SELECT v.id, COALESCE(u.handle, v.author_name) AS author_name,
+    (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
+    (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count
+  FROM feed_videos v
+  LEFT JOIN app_users u ON u.id = v.owner_user_id
+  WHERE (?::text IS NULL OR u.country = ?)
+    AND ${BLOCKS}
+    AND ${REPORTED_CLIP}
+  ORDER BY v.sort_order DESC, v.created_at DESC, v.id DESC
+  LIMIT ?`;
+
+// A page of comments: the clip's id is bound first, then the rule against the comment's author and against the comment.
+const COMMENTS = `SELECT c.id, c.body, u.handle
+  FROM comments c
+  JOIN app_users u ON u.id = c.user_id
+  WHERE c.video_id = ?::uuid
+    AND ${blocksAgainst("c.user_id")}
+    AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = ?::uuid AND r.target_comment_id = c.id)
+  ORDER BY c.created_at DESC, c.id DESC
+  LIMIT ?`;
+
+/** `clause` as an EXISTS: it keeps what the rule hides and hides everything else. */
+function withoutNot(clause: string): string {
+  const positive = clause.replace("NOT EXISTS", "EXISTS");
+  assert.notEqual(positive, clause, "the clause has a NOT EXISTS to turn into an EXISTS");
+  return positive;
+}
+
 /** What a test expects of one statement: it throws an assertion whose message starts with `message`. */
 function refuses(query: Query, options: Parameters<typeof assertHiddenRule>[1], message: RegExp): void {
   assert.throws(() => assertHiddenRule(query, options), { name: "AssertionError", message });
 }
+
+/** The refusal for a placeholder of the group that reads `table`, at `values[ordinal]`, holding someone other than `viewer`. */
+const holdsAnother = (viewer: string | null, table: string, ordinal: number) =>
+  new RegExp(`^the values do not hold the viewer \\(${viewer}\\) in the NOT EXISTS \\(…\\) group that reads ${table}: values\\[${ordinal}\\] is `);
 
 describe("assertHiddenRule", () => {
   it("passes a statement that carries the whole rule for its viewer", () => {
@@ -83,5 +118,115 @@ describe("assertHiddenRule", () => {
     assertHiddenRule(sortedSubquery, { viewer: VIEWER, reports: "clip" });
     // An INSERT … SELECT has no page to fill.
     assertHiddenRule(recorded(`INSERT INTO comments (video_id) SELECT v.id FROM feed_videos v WHERE ${BLOCKS} AND ${REPORTED_CLIP} RETURNING id`), { viewer: VIEWER, reports: "clip" });
+  });
+
+  it("throws when a clause is EXISTS instead of NOT EXISTS, which would show only what the rule hides", () => {
+    const options = { viewer: VIEWER, reports: "clip" } as const;
+    refuses(recorded(select(`${withoutNot(BLOCKS)} AND ${REPORTED_CLIP}`)), options, /^the group that reads user_blocks is an EXISTS \(…\), not a NOT EXISTS \(…\)/);
+    refuses(recorded(select(`${BLOCKS} AND ${withoutNot(REPORTED_CLIP)}`)), options, /^the group that reads reports is an EXISTS \(…\), not a NOT EXISTS \(…\)/);
+    // A person is hidden by the block test alone, and that one must be negated too.
+    refuses(recorded(select(withoutNot(BLOCKS))), { viewer: VIEWER, reports: "none" }, /^the group that reads user_blocks is an EXISTS/);
+  });
+
+  it("throws when the viewer is bound elsewhere in the statement and the rule's own placeholders hold another id", () => {
+    // A follow list binds the viewer once in its join; the rule after it must bind the viewer itself.
+    const friends = `SELECT u.handle FROM user_follows mine JOIN app_users u ON u.id = mine.followed_user_id
+      WHERE mine.follower_user_id = ?::uuid AND ${blocksAgainst("u.id")} ORDER BY u.handle LIMIT ?`;
+    refuses({ text: friends, values: [VIEWER, ALICE, ALICE, 200] }, { viewer: VIEWER, reports: "none" }, holdsAnother(VIEWER, "user_blocks", 1));
+    // The same statement, bound as it should be.
+    assertHiddenRule({ text: friends, values: [VIEWER, VIEWER, VIEWER, 200] }, { viewer: VIEWER, reports: "none" });
+  });
+
+  it("throws when a guest's rule is bound to an id and the nulls sit elsewhere", () => {
+    // The country filter binds null twice, so a null among the values proves nothing about the rule.
+    refuses({ text: FEED, values: [null, null, ALICE, ALICE, ALICE, 20] }, { viewer: null, reports: "clip" }, holdsAnother(null, "user_blocks", 2));
+    refuses({ text: FEED, values: [null, null, null, null, ALICE, 20] }, { viewer: null, reports: "clip" }, holdsAnother(null, "reports", 4));
+    // Null is the guest, not "nothing": a placeholder that was never filled in is not a guest's.
+    refuses({ text: FEED, values: [null, null, undefined, undefined, undefined, 20] }, { viewer: null, reports: "clip" }, holdsAnother(null, "user_blocks", 2));
+  });
+
+  it("checks every placeholder of a group, not only the first, however deep its parentheses go", () => {
+    // The block clause's second direction bound to someone else; then the report clause; then the same in a page of comments.
+    refuses({ ...CLIP, values: [VIEWER, ALICE, VIEWER] }, { viewer: VIEWER, reports: "clip" }, holdsAnother(VIEWER, "user_blocks", 1));
+    refuses({ ...CLIP, values: [VIEWER, VIEWER, ALICE] }, { viewer: VIEWER, reports: "clip" }, holdsAnother(VIEWER, "reports", 2));
+    refuses({ text: COMMENTS, values: [VIDEO, VIEWER, VIEWER, ALICE, 50] }, { viewer: VIEWER, reports: "comment" }, holdsAnother(VIEWER, "reports", 3));
+  });
+
+  it("throws when a group holds no placeholder, so the viewer is not bound where the rule tests it", () => {
+    const options = { viewer: VIEWER, reports: "clip" } as const;
+    // The block clause compares columns only.
+    const columnsOnly = "NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_user_id = v.owner_user_id)";
+    refuses(recorded(select(`${columnsOnly} AND ${REPORTED_CLIP}`)), options, /^the NOT EXISTS \(…\) group that reads user_blocks holds no placeholder/);
+    // The viewer is bound once in a CTE and read by name: the rule may be right, but no value can be checked against it.
+    const boundOnce = recorded(`WITH me AS (SELECT ?::uuid AS id) SELECT v.id FROM feed_videos v, me
+      WHERE NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_user_id = me.id AND b.blocked_user_id = v.owner_user_id)
+                                                       OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = me.id))
+        AND ${REPORTED_CLIP} ${PAGE}`);
+    refuses(boundOnce, options, /^the NOT EXISTS \(…\) group that reads user_blocks holds no placeholder/);
+    // The report clause names the reporter but compares it with a column.
+    const reporterIsTheOwner = "NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = v.owner_user_id AND r.target_video_id = v.id)";
+    refuses(recorded(select(`${BLOCKS} AND ${reporterIsTheOwner}`)), options, /^the NOT EXISTS \(…\) group that reads reports holds no placeholder/);
+  });
+
+  it("throws when a rule is read only outside any EXISTS group, or only by a comment or a quoted string", () => {
+    const options = { viewer: VIEWER, reports: "none" } as const;
+    refuses(recorded(select("v.owner_user_id NOT IN (SELECT b.blocked_user_id FROM user_blocks b WHERE b.blocker_user_id = ?::uuid)")), options, /^user_blocks is not read inside an EXISTS \(…\) group/);
+    // The rule is written in a comment, and the table's name is in a string: neither reads anything.
+    const inComment = recorded(`SELECT v.id FROM feed_videos v WHERE v.id IS NOT NULL -- NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_user_id = ?::uuid)
+      ORDER BY v.id LIMIT 20`);
+    refuses(inComment, options, /^the statement does not read user_blocks/);
+    refuses(recorded(select("v.caption = 'user_blocks'")), options, /^the statement does not read user_blocks/);
+  });
+
+  it("throws when the placeholders and the values do not line up", () => {
+    refuses({ ...CLIP, values: [VIEWER] }, { viewer: VIEWER, reports: "clip" }, /^the statement has 3 placeholders but its values hold 1/);
+    refuses({ ...CLIP, values: [VIEWER, VIEWER, VIEWER, VIEWER] }, { viewer: VIEWER, reports: "clip" }, /^the statement has 3 placeholders but its values hold 4/);
+  });
+
+  it("passes the feed's statement, with its country filter ahead of the rule and its page cut after it", () => {
+    assertHiddenRule({ text: FEED, values: [null, null, VIEWER, VIEWER, VIEWER, 20] }, { viewer: VIEWER, reports: "clip" });
+    // A guest's: the same statement, null where the viewer would be.
+    assertHiddenRule({ text: FEED, values: [null, null, null, null, null, 20] }, { viewer: null, reports: "clip" });
+  });
+
+  it("passes a page of comments, which the rule hides by the comment's author and by the comment itself", () => {
+    assertHiddenRule({ text: COMMENTS, values: [VIDEO, VIEWER, VIEWER, VIEWER, 50] }, { viewer: VIEWER, reports: "comment" });
+  });
+
+  it("judges each rule group by itself: inside an EXISTS that binds the clip, and beside a group that reads neither table", () => {
+    // The likes statement's shape: the clip is looked up in an EXISTS, with its id bound next to the rule that filters it.
+    const wrapped = `SELECT EXISTS (SELECT 1 FROM feed_videos v WHERE v.id = ?::uuid AND ${BLOCKS} AND ${REPORTED_CLIP}) AS video_exists`;
+    assertHiddenRule({ text: wrapped, values: [VIDEO, VIEWER, VIEWER, VIEWER] }, { viewer: VIEWER, reports: "clip" });
+    // A group that reads neither table is not the rule's business, however it is signed and whatever it binds.
+    const beside = select(`${BLOCKS} AND ${REPORTED_CLIP} AND EXISTS (SELECT 1 FROM app_users a WHERE a.id = v.owner_user_id AND a.handle = ?)`);
+    assertHiddenRule({ text: beside, values: [VIEWER, VIEWER, VIEWER, "@alice"] }, { viewer: VIEWER, reports: "clip" });
+  });
+
+  it("reads NOT EXISTS whatever its case and spacing", () => {
+    const options = { viewer: VIEWER, reports: "clip" } as const;
+    const lower = BLOCKS.replace("NOT EXISTS (", "not\n    exists(");
+    assert.notEqual(lower, BLOCKS, "the clause was written in lower case");
+    assertHiddenRule(recorded(select(`${lower} AND ${REPORTED_CLIP}`)), options);
+    // The table names too: SQL does not care.
+    const shouted = (clause: string, table: string) => {
+      const loud = clause.replace(table, table.toUpperCase());
+      assert.notEqual(loud, clause, `the clause names ${table}`);
+      return loud;
+    };
+    assertHiddenRule(recorded(select(`${shouted(BLOCKS, "user_blocks")} AND ${shouted(REPORTED_CLIP, "reports")}`)), options);
+    // The same reading finds a group that is not negated.
+    const lowerWithoutNot = BLOCKS.replace("NOT EXISTS (", "exists(");
+    assert.notEqual(lowerWithoutNot, BLOCKS, "the clause was written in lower case, without its NOT");
+    refuses(recorded(select(`${lowerWithoutNot} AND ${REPORTED_CLIP}`)), options, /^the group that reads user_blocks is an EXISTS/);
+  });
+
+  it("reads the SQL, not a parenthesis, a question mark or a rule inside a comment or a quoted string", () => {
+    // The string holds a question mark and both kinds of parenthesis, and each comment holds a rule's words: none of it is code.
+    const noisy = `SELECT v.id FROM feed_videos v
+      WHERE v.caption <> '?)(' -- NOT EXISTS (SELECT 1 FROM user_blocks WHERE x = ?)
+        AND /* NOT EXISTS (SELECT 1 FROM reports WHERE y = ?) */ ${BLOCKS}
+        AND ${REPORTED_CLIP} ${PAGE}`;
+    assertHiddenRule({ text: noisy, values: [VIEWER, VIEWER, VIEWER] }, { viewer: VIEWER, reports: "clip" });
+    refuses({ text: noisy, values: [VIEWER, VIEWER, ALICE] }, { viewer: VIEWER, reports: "clip" }, holdsAnother(VIEWER, "reports", 2));
   });
 });

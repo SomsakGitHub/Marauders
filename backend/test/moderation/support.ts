@@ -51,18 +51,53 @@ export function databaseError(code: string, constraint?: string): Error {
   return Object.assign(new Error(`database failure ${code} secret-detail`), { code, constraint });
 }
 
+/** The statement's SQL as code: each comment and the inside of each quoted string blanked, and the whitespace folded. */
+function codeOnly(sql: string): string {
+  return folded(sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, (part) => (part.startsWith("'") ? "''" : " ")));
+}
+
+/** An `EXISTS (…)` or `NOT EXISTS (…)` of a statement: where its parentheses open and close, and whether the NOT is there. */
+type Group = { negated: boolean; open: number; close: number };
+
+/** The parentheses are matched by counting, so a nested pair does not end a group early; one never closed runs to the end. */
+function existsGroups(sql: string): Group[] {
+  return [...sql.matchAll(/\b(NOT\s+)?EXISTS\s*\(/gi)].map((match) => {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    let close = sql.length;
+    for (let at = open; at < sql.length; at++) {
+      if (sql[at] === "(") depth++;
+      else if (sql[at] === ")" && --depth === 0) {
+        close = at;
+        break;
+      }
+    }
+    return { negated: match[1] !== undefined, open, close };
+  });
+}
+
 /**
- * Asserts the hidden rule of the spec's section 7 in one recorded statement. `user_blocks` is read; `reports` is read with
- * `reporter_user_id` and `target_video_id` (`reports: "clip"`) or `target_comment_id` (`"comment"`), or not at all
- * (`"none"`: a person is hidden by the block test only); each of them comes before the statement's final ORDER BY, when it
- * has one, so a page is filtered before it is cut; and `values` holds `viewer` (null for a guest: holds null).
+ * Asserts the hidden rule of the spec's section 7 in one recorded statement, by reading its SQL as text:
+ * - `user_blocks` is read in a `NOT EXISTS (…)` group, and so is `reports` when `reports` is "clip" (the statement names
+ *   `reporter_user_id` and `target_video_id`) or "comment" (`target_comment_id`); "none" is a statement that reads no
+ *   `reports`, as a person is hidden by the block test only;
+ * - each such group holds at least one placeholder, and every placeholder in it holds `viewer` (null for a guest), so the
+ *   viewer is bound where the rule tests it, not only somewhere else in the statement;
+ * - every place that names `user_blocks` or `reports` comes before the statement's final ORDER BY, when it has one, so a
+ *   page is filtered before it is cut.
+ * A group is the parentheses after `EXISTS`, matched by counting them, and a table is read by the innermost EXISTS around
+ * it, so an EXISTS that wraps a rule is judged by the rule inside it. A comment and the inside of a quoted string are not
+ * code and are skipped. A viewer bound once in a CTE and read by name leaves the group no placeholder and is refused: write
+ * the placeholder in each group.
  *
- * It reads the names, their places and the values bound, not what the SQL does: it cannot tell the two directions of a
- * block apart, and it cannot see which placeholder holds the viewer, so a guest's check passes while any value is null (a
- * cursor, a country). The run against a real Postgres proves those.
+ * What a text check cannot see, and passes:
+ * - which column of a group pairs with which: the two directions of a block, a report's reporter against the right owner;
+ * - a LIMIT inside a CTE that cuts the page before the rule filters it, when the outer query sorts again;
+ * - a rule that sits only in a SELECT list, where it filters nothing.
+ * Task 9 proves those on a real Postgres, and each later task also pins the viewer's positions in `values` itself.
  */
 export function assertHiddenRule(query: Query, options: { viewer: string | null; reports: "clip" | "comment" | "none" }): void {
-  const text = folded(query.text);
+  const text = codeOnly(query.text);
   const positions = (pattern: RegExp): number[] => [...text.matchAll(pattern)].map((match) => match.index);
   // A subquery may sort its own rows; the page's ORDER BY is the last one, and the LIMIT after it cuts the page.
   const finalOrderBy = positions(/\bORDER BY\b/gi).at(-1) ?? Infinity;
@@ -86,5 +121,25 @@ export function assertHiddenRule(query: Query, options: { viewer: string | null;
     beforeIt("reports", [...reports, ...targets, ...reporters]);
   }
 
-  assert.ok(query.values.includes(options.viewer), `the values do not hold the viewer (${options.viewer})`);
+  // The n-th `?` is `values[n]`: the fake driver joins the template's strings with it.
+  const marks = positions(/\?/g);
+  assert.equal(marks.length, query.values.length, `the statement has ${marks.length} placeholders but its values hold ${query.values.length}`);
+
+  const groups = existsGroups(text);
+  const innermost = (position: number) => groups.filter((group) => group.open < position && position < group.close).at(-1);
+  for (const table of options.reports === "none" ? ["user_blocks"] : ["user_blocks", "reports"]) {
+    const rules = new Set(positions(new RegExp(`\\b${table}\\b`, "gi")).flatMap((position) => innermost(position) ?? []));
+    assert.ok(rules.size > 0, `${table} is not read inside an EXISTS (…) group`);
+    for (const rule of rules) {
+      assert.ok(rule.negated, `the group that reads ${table} is an EXISTS (…), not a NOT EXISTS (…)`);
+      const bound = marks.flatMap((mark, ordinal) => (rule.open < mark && mark < rule.close ? [ordinal] : []));
+      assert.ok(bound.length > 0, `the NOT EXISTS (…) group that reads ${table} holds no placeholder, so it does not test the viewer`);
+      for (const ordinal of bound) {
+        assert.ok(
+          query.values[ordinal] === options.viewer,
+          `the values do not hold the viewer (${options.viewer}) in the NOT EXISTS (…) group that reads ${table}: values[${ordinal}] is ${String(query.values[ordinal])}`,
+        );
+      }
+    }
+  }
 }
