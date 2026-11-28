@@ -207,6 +207,78 @@ struct ModerationViewModelTests {
         #expect(clock.now - secondShownAt >= duration, "the banner after the reset had its whole time")
     }
 
+    // MARK: - An answer that lands after a reset
+
+    /// A block that was out when the viewer signed out is the viewer's before, whatever the answer: no account is hidden,
+    /// no screen is told and no banner is shown to the next viewer, and the call says nothing was done.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            Result<Void, Error>.success(()), .failure(ModerationError.notFound),
+            .failure(ModerationError.serverError(503)),
+        ])
+    func aBlockAnsweredAfterAResetChangesNothing(_ answer: Result<Void, Error>) async {
+        let rig = makeRig(blocks: [answer, .success(())])
+        let request = Gate()
+        rig.blocks.beforeSetReturns = { call in
+            if call == 1 { await request.wait() }
+        }
+        let viewModel = rig.viewModel
+
+        let blocking = Task { await viewModel.block(handle: "@alice") }
+        await waitUntil { rig.blocks.setCalls.count == 1 }
+        #expect(rig.blocks.setCalls.count == 1, "the request is out")
+        viewModel.reset()
+        await request.open()
+        let outcome = await blocking.value
+
+        #expect(outcome == nil, "the answer is not the viewer's now")
+        #expect(!rig.blocked.isHidden("@alice"))
+        #expect(rig.accountsBlocked.values.isEmpty)
+        #expect(rig.clipsHidden.values.isEmpty)
+        #expect(viewModel.banner == nil)
+
+        // The next viewer's own block goes through.
+        let next = await viewModel.block(handle: "@bob")
+        #expect(next != nil)
+        #expect(rig.blocked.isHidden("@bob"))
+        #expect(rig.accountsBlocked.values == ["@bob"])
+    }
+
+    /// The same for a report: its sheet was made for the viewer before, and its answer lands on a view model that has been
+    /// cleared since.
+    @Test(.timeLimit(.minutes(1)))
+    func aReportAnsweredAfterAResetChangesNothing() async {
+        let rig = makeRig(reports: [.success(ReportReceipt(blocked: true)), .success(ReportReceipt(blocked: false))])
+        let request = Gate()
+        rig.reports.beforeReturn = { call in
+            if call == 1 { await request.wait() }
+        }
+        let clipID = UUID()
+        let route = ReportRoute(target: .clip(clipID), ownerHandle: "@alice")
+        let sheet = rig.viewModel.makeReportViewModel(for: route)
+        sheet.reason = .spam
+
+        let sending = Task { await sheet.send() }
+        await waitUntil { rig.reports.submissions.count == 1 }
+        #expect(rig.reports.submissions.count == 1, "the request is out")
+        rig.viewModel.reset()
+        await request.open()
+        await sending.value
+
+        #expect(rig.clipsHidden.values.isEmpty)
+        #expect(rig.accountsBlocked.values.isEmpty)
+        #expect(!rig.blocked.isHidden("@alice"))
+        #expect(rig.viewModel.banner == nil)
+
+        // A sheet made after the reset is the next viewer's, and what it reports is applied.
+        let nextSheet = rig.viewModel.makeReportViewModel(for: route)
+        nextSheet.reason = .spam
+        await nextSheet.send()
+        #expect(rig.clipsHidden.values == [clipID])
+        #expect(rig.viewModel.banner == String(localized: "Thanks. We hid this for you and will review it."))
+    }
+
     // MARK: - The sheets it makes
 
     @Test func aReportSheetItMakesHandsItsOutcomeToThisModel() async {
@@ -272,4 +344,22 @@ struct ModerationViewModelTests {
 @MainActor
 private final class Recording<Value> {
     var values: [Value] = []
+}
+
+/// Holds a stubbed request in flight until the test lets it go.
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        let pending = waiters
+        waiters = []
+        pending.forEach { $0.resume() }
+    }
 }

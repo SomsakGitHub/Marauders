@@ -55,6 +55,9 @@ final class ModerationViewModel {
     private let bannerDuration: Duration
     /// Takes the banner down when its time is up. A newer banner ends it and starts its own.
     @ObservationIgnored private var bannerTimer: Task<Void, Never>?
+    /// Counts the resets. A block or a report is asked for under one count: if `reset()` has moved it on by the time the
+    /// answer lands, the answer belongs to the viewer before and changes nothing.
+    @ObservationIgnored private var generation = 0
 
     init(
         report: ReportContentUseCase,
@@ -70,26 +73,34 @@ final class ModerationViewModel {
         self.bannerDuration = bannerDuration
     }
 
-    /// A report sheet for `route`, whose outcome comes back here.
+    /// A report sheet for `route`, whose outcome comes back here, unless a `reset()` came first: the sheet was made for the
+    /// viewer before.
     func makeReportViewModel(for route: ReportRoute) -> ReportViewModel {
-        ReportViewModel(route: route, report: report) { [weak self] outcome in
-            self?.apply(outcome)
+        let generation = generation
+        return ReportViewModel(route: route, report: report) { [weak self] outcome in
+            guard let self, generation == self.generation else { return }
+            apply(outcome)
         }
     }
 
     /// Blocks the account. The answer is what was done, or nil when the request failed and nothing was: the banner says so.
+    /// A `reset()` while the request is out makes the answer the viewer before's: it is nil and nothing is done or said.
     func block(handle: String) async -> ModerationOutcome? {
+        let generation = generation
         let outcome: ModerationOutcome
         do {
             try await setBlock.execute(handle: handle, blocked: true)
+            guard generation == self.generation else { return nil }
             outcome = ModerationOutcome(
                 effects: [.account(handle)],
                 banner: String(localized: "Blocked \(handle). You can undo this in Settings."))
         } catch ModerationError.notFound {
+            guard generation == self.generation else { return nil }
             // Not a failure to the person: the account is gone, or a block already hides it. It leaves the screen.
             outcome = ModerationOutcome(
                 effects: [.account(handle)], banner: String(localized: "That's no longer available."))
         } catch {
+            guard generation == self.generation else { return nil }
             AppLog.warning("moderation", "block failed: \(error.localizedDescription)")
             apply(
                 ModerationOutcome(
@@ -118,7 +129,9 @@ final class ModerationViewModel {
     }
 
     /// Forgets the banner and every blocked handle: after a sign-in or a sign-out they belong to the viewer before.
+    /// A block or a report still out belongs to them too: its answer, when it lands, changes nothing.
     func reset() {
+        generation += 1
         bannerTimer?.cancel()
         bannerTimer = nil
         banner = nil
