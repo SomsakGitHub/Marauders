@@ -15,8 +15,9 @@
  * are kept and a re-run finishes (scripts/lib/reports.mjs holds the order). Objects go through
  * `wrangler r2 object delete --remote`, one process per key (an HLS clip tries 201 keys). Every failed delete counts as a
  * failure, a key that is not there included (scripts/lib/r2.mjs says why): how wrangler answers a delete of an ABSENT key
- * is not known, and if R2 refuses it, `remove` or `ban` of an HLS clip with fewer than 200 segments stops at its first
- * absent segment and keeps the rows, until that refusal can be told apart from a real failure.
+ * is not known, and if R2 refuses it, `remove` or `ban` of an HLS clip with fewer than 200 segments tries every key,
+ * counts each absent one as a failure and then stops with the rows kept, until that refusal can be told apart from a
+ * real failure.
  */
 
 import { execFile } from "node:child_process";
