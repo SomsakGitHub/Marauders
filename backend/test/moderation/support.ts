@@ -1,7 +1,7 @@
 // What every test file under test/moderation shares: the ids and the Worker environment, a signed-in request helper,
 // readers for the statements the fake Neon driver recorded, the assertion that proves the hidden rule of the spec's
-// section 7 in one of them, and the two patterns that pin the columns that assertion cannot see. Not a test file:
-// scripts/test-moderation.mjs bundles only *.test.ts.
+// section 7 in one of them, and the two patterns and the page check that pin what that assertion cannot see. Not a test
+// file: scripts/test-moderation.mjs bundles only *.test.ts.
 
 import assert from "node:assert/strict";
 
@@ -94,7 +94,8 @@ function existsGroups(sql: string): Group[] {
  * What a text check cannot see, and passes:
  * - which column of a group pairs with which: the two directions of a block, a report's reporter against the right owner
  *   (`blockRule` and `reportRule` below pin them, in the test of the statement);
- * - a LIMIT inside a CTE that cuts the page before the rule filters it, when the outer query sorts again;
+ * - a LIMIT inside a CTE that cuts the page before the rule filters it, when the outer query sorts again
+ *   (`assertPageIsCutAfterTheRule` below pins that, for a statement that lists a page);
  * - a rule that sits only in a SELECT list, where it filters nothing.
  * Task 9 proves those on a real Postgres, and each later task also pins the viewer's positions in `values` itself.
  */
@@ -166,4 +167,16 @@ export function reportRule(target: "clip" | "comment", column: string): RegExp {
   const c = column.replace(/\./g, "\\.");
   const targetColumn = target === "clip" ? "target_video_id" : "target_comment_id";
   return new RegExp(`NOT EXISTS \\(SELECT 1 FROM reports r WHERE r\\.reporter_user_id = \\?::uuid AND r\\.${targetColumn} = ${c}\\)`);
+}
+
+/**
+ * What a statement that lists a page holds besides its WHERE: the page is cut by the one LIMIT, at the end of the one
+ * SELECT that carries the rule, after `orderBy` (the source of a regular expression: the ORDER BY the page sorts by). A
+ * CTE or a second LIMIT could cut the page before the rule filters it, which a text check of the groups cannot see.
+ */
+export function assertPageIsCutAfterTheRule(text: string, orderBy: string): void {
+  const sql = folded(text);
+  assert.doesNotMatch(sql, /\bWITH\b/i);
+  assert.equal((sql.match(/\bLIMIT\b/g) ?? []).length, 1, "one LIMIT");
+  assert.match(sql, new RegExp(`${orderBy} LIMIT \\?\\s*$`));
 }

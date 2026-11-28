@@ -27,19 +27,32 @@ export async function handleLikeChange(env: Env, rawVideoID: string, userID: str
   try {
     const sql = neon(env.DATABASE_URL);
     // The outer SELECT reads the snapshot from before the statement, so it does not see the row the CTE inserted or
-    // still sees the one it deleted; the CTE's own count corrects for that.
+    // still sees the one it deleted; the CTE's own count corrects for that. The clip is found only when it is not hidden
+    // from the viewer: no block between them and the clip's owner, in either direction, and no report of the clip by the
+    // viewer (the hidden rule of the spec's section 7, written inline in each variant). Both writes read `v`, so a hidden
+    // clip is no clip: no like is added to it or taken back from it, `video_exists` is 0 and the answer is the 404 below.
     const rows = (liked
       ? await sql`
-          WITH v AS (SELECT id FROM feed_videos WHERE id = ${videoID}::uuid),
+          WITH v AS (SELECT fv.id FROM feed_videos fv WHERE fv.id = ${videoID}::uuid
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${userID}::uuid AND b.blocked_user_id = fv.owner_user_id)
+                OR (b.blocker_user_id = fv.owner_user_id AND b.blocked_user_id = ${userID}::uuid))
+            AND NOT EXISTS (SELECT 1 FROM reports r
+              WHERE r.reporter_user_id = ${userID}::uuid AND r.target_video_id = fv.id)),
           changed AS (
             INSERT INTO video_likes (video_id, user_id) SELECT id, ${userID}::uuid FROM v
             ON CONFLICT (video_id, user_id) DO NOTHING RETURNING 1)
           SELECT (SELECT count(*) FROM v)::int AS video_exists,
             ((SELECT count(*) FROM video_likes WHERE video_id = ${videoID}::uuid) + (SELECT count(*) FROM changed))::int AS like_count`
       : await sql`
-          WITH v AS (SELECT id FROM feed_videos WHERE id = ${videoID}::uuid),
+          WITH v AS (SELECT fv.id FROM feed_videos fv WHERE fv.id = ${videoID}::uuid
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${userID}::uuid AND b.blocked_user_id = fv.owner_user_id)
+                OR (b.blocker_user_id = fv.owner_user_id AND b.blocked_user_id = ${userID}::uuid))
+            AND NOT EXISTS (SELECT 1 FROM reports r
+              WHERE r.reporter_user_id = ${userID}::uuid AND r.target_video_id = fv.id)),
           changed AS (
-            DELETE FROM video_likes WHERE video_id = ${videoID}::uuid AND user_id = ${userID}::uuid RETURNING 1)
+            DELETE FROM video_likes WHERE video_id = (SELECT id FROM v) AND user_id = ${userID}::uuid RETURNING 1)
           SELECT (SELECT count(*) FROM v)::int AS video_exists,
             ((SELECT count(*) FROM video_likes WHERE video_id = ${videoID}::uuid) - (SELECT count(*) FROM changed))::int AS like_count`
     ) as LikeRow[];

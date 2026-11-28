@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Query } from "../fakes/neon";
-import { ALICE, VIDEO, VIEWER, assertHiddenRule, blockRule, folded, reportRule } from "./support";
+import { ALICE, VIDEO, VIEWER, assertHiddenRule, assertPageIsCutAfterTheRule, blockRule, folded, reportRule } from "./support";
 
 // Statements shaped like the ones the routes record: the Neon tagged template binds the viewer once for every place the
 // SQL reads it, so a rule that reads the viewer three times holds the value three times.
@@ -249,5 +249,37 @@ describe("blockRule and reportRule", () => {
     assert.doesNotMatch(folded(REPORTED_CLIP), reportRule("comment", "v.id"));
     assert.doesNotMatch(folded(REPORTED_COMMENT), reportRule("clip", "v.id"));
     assert.doesNotMatch(folded(REPORTED_CLIP), reportRule("clip", "c.id"));
+  });
+});
+
+// What the text check of the groups cannot see, which the test of each statement that lists a page pins with this one.
+describe("assertPageIsCutAfterTheRule", () => {
+  const ORDER_BY = "ORDER BY v\\.created_at DESC, v\\.id DESC";
+  const CUT = "ORDER BY v.created_at DESC, v.id DESC LIMIT ?";
+
+  /** What a test expects of one statement: it throws an assertion whose message starts with `message`. */
+  const refusesPage = (text: string, message: RegExp) => assert.throws(() => assertPageIsCutAfterTheRule(text, ORDER_BY), { name: "AssertionError", message });
+
+  it("passes the one SELECT that ends with its ORDER BY and a bound LIMIT, whatever its whitespace", () => {
+    assertPageIsCutAfterTheRule(select(BLOCKS, CUT), ORDER_BY);
+    assertPageIsCutAfterTheRule(`SELECT v.id\n  FROM feed_videos v\n  WHERE ${BLOCKS}\n  ORDER BY v.created_at DESC, v.id DESC\n  LIMIT ?\n`, ORDER_BY);
+  });
+
+  it("throws when the page is cut in a CTE, or by a second LIMIT, before the rule filters it", () => {
+    refusesPage(
+      `WITH page AS (SELECT v.id FROM feed_videos v ORDER BY v.created_at DESC LIMIT ?) SELECT v.id FROM page v WHERE ${BLOCKS} ${CUT}`,
+      /^The input was expected to not match the regular expression/,
+    );
+    refusesPage(
+      `SELECT v.id, (SELECT c.id FROM comments c WHERE c.video_id = v.id ORDER BY c.created_at DESC LIMIT 1) AS latest FROM feed_videos v WHERE ${BLOCKS} ${CUT}`,
+      /^one LIMIT\n\n2 !== 1/,
+    );
+  });
+
+  it("throws when the page is not sorted by the ORDER BY it is given, its size is not bound, or anything follows its LIMIT", () => {
+    const refused = /^The input did not match the regular expression/;
+    refusesPage(select(BLOCKS, "ORDER BY v.id DESC LIMIT ?"), refused);
+    refusesPage(select(BLOCKS, "ORDER BY v.created_at DESC, v.id DESC LIMIT 20"), refused);
+    refusesPage(select(BLOCKS, `${CUT} OFFSET 5`), refused);
   });
 });

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
-import { ALICE, VIDEO, VIEWER, assertHiddenRule, blockRule, call, folded, reportRule, statement, tokenFor } from "./support";
+import { ALICE, VIDEO, VIEWER, assertHiddenRule, assertPageIsCutAfterTheRule, blockRule, call, folded, reportRule, statement, tokenFor } from "./support";
 
 // A clip id that is not VIDEO, for the cursor of a page.
 const CURSOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 // What a profile asks for: its newest 50 clips (routes/publicProfile.ts).
 const PROFILE_VIDEO_LIMIT = 50;
+// The order every statement that lists clips sorts its page by, as the source of a regular expression.
+const CLIP_ORDER_BY = "ORDER BY v\\.sort_order DESC, v\\.created_at DESC, v\\.id DESC";
 
 // The statements a feed or profile request runs, told apart by their SQL text. The account statement also counts clips
 // (`FROM feed_videos v WHERE v.owner_user_id = u.id`), which the profile's clip list does not match: it binds the owner.
@@ -56,15 +58,6 @@ async function asViewer(path: string, viewer: string | null): Promise<Response> 
   return call("GET", path, viewer === null ? null : await tokenFor(viewer));
 }
 
-/** What every statement that lists clips holds in common, apart from its WHERE: the page is cut at the end of the one SELECT. */
-function assertPageIsCutAfterTheRule(text: string): void {
-  const sql = folded(text);
-  // A CTE or a second LIMIT could cut the page before the rule filters it, which a text check of the groups cannot see.
-  assert.doesNotMatch(sql, /\bWITH\b/i);
-  assert.equal((sql.match(/\bLIMIT\b/g) ?? []).length, 1, "one LIMIT");
-  assert.match(sql, /ORDER BY v\.sort_order DESC, v\.created_at DESC, v\.id DESC LIMIT \?\s*$/);
-}
-
 describe("GET /v1/feed and GET /v1/map/clips: the hidden rule", () => {
   beforeEach(() => resetFakeNeon());
 
@@ -86,7 +79,7 @@ describe("GET /v1/feed and GET /v1/map/clips: the hidden rule", () => {
           const sql = folded(feed.text);
           assert.match(sql, blockRule("v.owner_user_id"));
           assert.match(sql, reportRule("clip", "v.id"));
-          assertPageIsCutAfterTheRule(feed.text);
+          assertPageIsCutAfterTheRule(feed.text, CLIP_ORDER_BY);
 
           // The statement budget: the feed alone for a guest; for a viewer the feed, the likes and the author relations.
           assert.equal(queries.length, viewer === null ? 1 : 3, queries.map((query) => query.text.trim().slice(0, 40)).join(" | "));
@@ -178,7 +171,7 @@ describe("GET /v1/users/:handle: the hidden rule", () => {
       assert.deepEqual(clips.values, [ALICE, viewer, viewer, viewer, PROFILE_VIDEO_LIMIT]);
       assert.match(folded(clips.text), blockRule("v.owner_user_id"));
       assert.match(folded(clips.text), reportRule("clip", "v.id"));
-      assertPageIsCutAfterTheRule(clips.text);
+      assertPageIsCutAfterTheRule(clips.text, CLIP_ORDER_BY);
     });
   }
 

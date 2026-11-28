@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from "node:test";
 import { encodeFollowListCursor } from "../../src/routes/followLists";
 import { FRIEND_LOCATION_LIMIT } from "../../src/routes/friendLocations";
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
-import { ALICE, VIEWER, assertHiddenRule, blockRule, call, folded, statement, tokenFor } from "./support";
+import { ALICE, VIEWER, assertHiddenRule, assertPageIsCutAfterTheRule, blockRule, call, folded, statement, tokenFor } from "./support";
 
 // Where a cursor stops: a follow time as the Worker reads it back (to_char, microseconds kept), and the account's handle.
 const T2 = "2026-11-01T10:30:00.000000Z";
@@ -43,18 +43,6 @@ function found(pattern: RegExp, what: string): Query {
   const query = statement(pattern);
   assert.ok(query, `no ${what} statement was run`);
   return query;
-}
-
-/**
- * What a statement that lists rows holds besides its WHERE: the page is cut by the one LIMIT, at the end of the one SELECT
- * that carries the rule. A CTE or a second LIMIT could cut the page before the rule filters it, which a text check of the
- * groups cannot see.
- */
-function assertCutAfterTheRule(text: string, orderBy: string): void {
-  const sql = folded(text);
-  assert.doesNotMatch(sql, /\bWITH\b/i);
-  assert.equal((sql.match(/\bLIMIT\b/g) ?? []).length, 1, "one LIMIT");
-  assert.match(sql, new RegExp(`${orderBy} LIMIT \\?\\s*$`));
 }
 
 const LISTS = [
@@ -96,7 +84,7 @@ describe("GET /v1/users/:handle/followers and /following: the hidden rule", () =
             : [VIEWER, VIEWER, ALICE, T2, T2, T2, "@carol", VIEWER, VIEWER, 3],
         );
         assert.match(folded(page.text), blockRule("u.id"));
-        assertCutAfterTheRule(page.text, orderBy);
+        assertPageIsCutAfterTheRule(page.text, orderBy);
       });
     }
   }
