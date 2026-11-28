@@ -283,14 +283,37 @@ export async function listBans({ sql, log }) {
   return { bans: bans.length };
 }
 
-/** Deletes the deny row stored under `handle`, so that Apple ID may sign in again (as a new account). */
+/**
+ * Deletes the NEWEST deny row stored under `handle` (by `banned_at`), so that Apple ID may sign in again (as a new
+ * account), and says how many rows are left under the handle. Two rows share a handle only when a banned person's handle
+ * was later taken by a new account that was banned too; the spec says unban removes ONE row, so a second run lifts the
+ * next one and a run never lifts a second person's ban unseen. One statement: the row is picked and deleted together.
+ * The final SELECT reads the table as it was before the DELETE (the CTEs share one snapshot), so the rows left are its
+ * count minus the one removed.
+ */
 export async function unbanAccount({ sql, handle, log }) {
   const wanted = handleFrom(handle);
-  const removed = await sql`DELETE FROM banned_apple_subs WHERE handle = ${wanted} RETURNING handle`;
-  if (removed.length === 0) {
+  const [counts] = await sql`
+    WITH newest AS (
+      SELECT apple_sub FROM banned_apple_subs WHERE handle = ${wanted} ORDER BY banned_at DESC, apple_sub DESC LIMIT 1
+    ),
+    removed AS (
+      DELETE FROM banned_apple_subs WHERE apple_sub IN (SELECT apple_sub FROM newest) RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM removed)::int AS removed,
+      ((SELECT count(*) FROM banned_apple_subs WHERE handle = ${wanted}) - (SELECT count(*) FROM removed))::int AS remaining
+  `;
+  const removed = Number(counts.removed);
+  const remaining = Number(counts.remaining);
+  if (removed === 0) {
     log(`${wanted} is not banned: nothing to do`);
+  } else if (remaining === 0) {
+    log(`${wanted} may sign in again (${plural(removed, "deny row")} removed, none left under this handle)`);
   } else {
-    log(`${wanted} may sign in again (${plural(removed.length, "deny row")} removed)`);
+    log(
+      `${wanted} may sign in again (the newest deny row removed, ${remaining} left under this handle: ` +
+        `run unban ${wanted} again to remove the next one)`,
+    );
   }
-  return { removed: removed.length };
+  return { removed, remaining };
 }

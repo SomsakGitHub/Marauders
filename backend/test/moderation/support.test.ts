@@ -95,6 +95,22 @@ describe("assertHiddenRule", () => {
     refuses(recorded(select(`${BLOCKS} AND ${REPORT_OF_ANYONE}`)), { viewer: VIEWER, reports: "clip" }, /^the reports clause does not test reporter_user_id/);
   });
 
+  it("throws when the statement reads dismissed_at, which a hide never does", () => {
+    const options = { viewer: VIEWER, reports: "clip" } as const;
+    // The rest of the rule is right; but a report hides its target from the reporter whatever the owner did with the report,
+    // so a clause that lets a dismissed report show the clip again is wrong.
+    const unlessDismissed = REPORTED_CLIP.replace("AND r.target_video_id = v.id", "AND r.target_video_id = v.id AND r.dismissed_at IS NULL");
+    assert.notEqual(unlessDismissed, REPORTED_CLIP, "the clause tests dismissed_at");
+    refuses(recorded(select(`${BLOCKS} AND ${unlessDismissed}`)), options, /^the statement reads dismissed_at/);
+    // Anywhere in the statement counts, whatever the case.
+    refuses(recorded(select(`${BLOCKS} AND ${REPORTED_CLIP} AND v.DISMISSED_AT IS NULL`)), options, /^the statement reads dismissed_at/);
+    // The word in a comment or a quoted string is not code.
+    const named = recorded(`SELECT v.id FROM feed_videos v
+      WHERE v.caption <> 'dismissed_at' -- a hide never reads dismissed_at
+        AND ${BLOCKS} AND ${REPORTED_CLIP} ${PAGE}`);
+    assertHiddenRule(named, options);
+  });
+
   it("throws when a clause sits after the final ORDER BY, where a page that is already cut would be filtered", () => {
     // The page is cut inside a CTE and the rule filters what is left, so the page comes back short.
     const afterTheLimit = recorded(`WITH page AS (SELECT v.id, v.owner_user_id FROM feed_videos v ORDER BY v.created_at DESC LIMIT 20)
@@ -272,7 +288,7 @@ describe("assertPageIsCutAfterTheRule", () => {
     );
     refusesPage(
       `SELECT v.id, (SELECT c.id FROM comments c WHERE c.video_id = v.id ORDER BY c.created_at DESC LIMIT 1) AS latest FROM feed_videos v WHERE ${BLOCKS} ${CUT}`,
-      /^one LIMIT\n\n2 !== 1/,
+      /^one LIMIT/,
     );
   });
 

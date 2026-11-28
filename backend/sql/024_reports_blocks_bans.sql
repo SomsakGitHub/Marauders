@@ -1,4 +1,4 @@
--- Reports, blocks and banned accounts. user_blocks holds one row per account that blocked another, and a block in either
+-- Reports, blocks and banned accounts. user_blocks holds one row per block (who blocked whom), and a block in either
 -- direction hides each from the other. reports holds one row per reporter and target (exactly one of a clip, a comment
 -- or a person), and a reported clip or comment stays hidden from its reporter whatever dismissed_at says.
 -- banned_apple_subs lists the Apple user ids that may not sign in. Rows of user_blocks and reports go with the accounts,

@@ -62,7 +62,9 @@ function parseTarget(kind: ReportKind, raw: unknown): string | null {
 
 /**
  * POST /v1/reports: `reporterId` reports a clip, a comment or a person, and with `alsoBlock` blocks its owner account
- * in the same statement. 201 for a new report, 200 with the same body for a repeat (whose `alsoBlock` is applied again).
+ * in the same statement. 201 for a new report, 200 with the same body for a repeat. A repeat applies its `alsoBlock` only
+ * when no block exists yet (the first report did not block); after a report that blocked, the target is hidden by that
+ * block and the repeat answers 404, as any block makes its target unreportable.
  * Read in this order: the body, its JSON, the fields, the note, then the one statement.
  */
 export async function handleReportCreate(request: Request, env: Env, reporterId: string): Promise<Response> {

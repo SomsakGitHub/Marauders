@@ -91,7 +91,7 @@ describe("PUT and DELETE /v1/videos/:id/like", () => {
     assert.deepEqual(await res.json(), { liked: false, likeCount: 3 });
     const removal = statement(/DELETE FROM video_likes/);
     assert.ok(removal, "an unlike deletes the viewer's row");
-    assert.match(removal.text, /user_id = \?::uuid/);
+    assert.match(removal.text, /AND user_id = \?::uuid RETURNING 1/);
     assert.ok(removal.values.includes(VIEWER));
     assert.match(removal.text.replace(/\s+/g, " "), /- \(SELECT count\(\*\) FROM changed\)/);
     assert.equal(statement(/INSERT INTO video_likes/), undefined);

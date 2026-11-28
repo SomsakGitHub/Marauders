@@ -7,13 +7,16 @@
  *   npm run reports -- --env <env> dismiss <n>      closes every open report on that target
  *   npm run reports -- --env <env> ban @handle      denies the Apple ID, deletes the files, then the account (phrase `ban <env>`)
  *   npm run reports -- --env <env> bans             lists the denied accounts by the handle stored at ban time
- *   npm run reports -- --env <env> unban @handle    removes that deny row
+ *   npm run reports -- --env <env> unban @handle    removes the NEWEST deny row under that handle, says how many are left
  *
  * The database comes from the environment's vars file (backend/.dev.vars.<env>) and nowhere else, and the banner
  * names the target before anything runs. `remove` and `ban` show what they will delete and ask for their phrase (typed,
  * or passed with --confirm when there is no terminal) before they write anything. If an object delete fails the rows
  * are kept and a re-run finishes (scripts/lib/reports.mjs holds the order). Objects go through
- * `wrangler r2 object delete --remote`, one process per key (an HLS clip tries 201 keys).
+ * `wrangler r2 object delete --remote`, one process per key (an HLS clip tries 201 keys). Every failed delete counts as a
+ * failure, a key that is not there included (scripts/lib/r2.mjs says why): how wrangler answers a delete of an ABSENT key
+ * is not known, and if R2 refuses it, `remove` or `ban` of an HLS clip with fewer than 200 segments stops at its first
+ * absent segment and keeps the rows, until that refusal can be told apart from a real failure.
  */
 
 import { execFile } from "node:child_process";

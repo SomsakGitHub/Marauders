@@ -212,11 +212,15 @@ function world(name = "staging", { deleteResult = () => "deleted", confirmFails 
       events.push("select-bans");
       return [...db.bans].sort((a, b) => a.banned_at - b.banned_at).map(({ handle, banned_at }) => ({ handle, banned_at }));
     }
-    if (text.startsWith("DELETE FROM banned_apple_subs WHERE handle =")) {
+    if (text.startsWith("WITH newest AS")) {
+      // The statement of unbanAccount: the newest row under the handle (by banned_at, then by apple_sub) goes, and the final
+      // SELECT counts what is left under the handle. The statement's own text is pinned by its test; this is its effect.
       events.push("unban");
-      const gone = db.bans.filter((ban) => ban.handle === values[0]);
-      db.bans = db.bans.filter((ban) => ban.handle !== values[0]);
-      return gone.map(({ handle, banned_at }) => ({ handle, banned_at }));
+      assert.equal(values[0], values[1], "the same handle picks the row and counts the rest");
+      const under = db.bans.filter((ban) => ban.handle === values[0]);
+      const newest = [...under].sort((a, b) => b.banned_at - a.banned_at || (a.apple_sub < b.apple_sub ? 1 : -1))[0];
+      if (newest) db.bans = db.bans.filter((ban) => ban !== newest);
+      return [{ removed: newest ? 1 : 0, remaining: under.length - (newest ? 1 : 0) }];
     }
     throw new Error(`unexpected statement: ${text}`);
   };
@@ -573,14 +577,60 @@ test("unban deletes that row and says so, or says there is none", async () => {
   const w = world("staging", {
     mutate: (db) => db.bans.push({ apple_sub: "apple.gone", handle: "@gone", banned_at: at(40) }),
   });
-  await unbanAccount({ sql: w.sql, handle: "@gone", log: w.log });
+  const result = await unbanAccount({ sql: w.sql, handle: "@gone", log: w.log });
   assert.deepEqual(w.events, ["unban"]);
   assert.deepEqual(w.db.bans, []);
-  assert.match(w.output(), /@gone may sign in again/);
+  assert.deepEqual(result, { removed: 1, remaining: 0 });
+  assert.match(w.output(), /@gone may sign in again \(1 deny row removed, none left under this handle\)/);
 
   const again = world();
-  await unbanAccount({ sql: again.sql, handle: "@gone", log: again.log });
+  assert.deepEqual(await unbanAccount({ sql: again.sql, handle: "@gone", log: again.log }), { removed: 0, remaining: 0 });
   assert.match(again.output(), /@gone is not banned/);
+});
+
+test("unban removes ONLY the newest deny row under the handle, and says how many are left", async () => {
+  // A banned person's handle can be taken by a new account that is banned too: two Apple ids under one handle. The spec says
+  // unban removes one row, so it must never lift the second person's ban in the same run. The newest row is written first
+  // here, so the order the rows were stored in is not what picks it.
+  const w = world("staging", {
+    mutate: (db) =>
+      db.bans.push(
+        { apple_sub: "apple.new", handle: "@dup", banned_at: at(50) },
+        { apple_sub: "apple.old", handle: "@dup", banned_at: at(40) },
+        { apple_sub: "apple.other", handle: "@other", banned_at: at(60) },
+      ),
+  });
+  const kept = () => w.db.bans.map((ban) => ban.apple_sub).sort();
+
+  const first = await unbanAccount({ sql: w.sql, handle: "@dup", log: w.log });
+  assert.deepEqual(first, { removed: 1, remaining: 1 });
+  assert.deepEqual(kept(), ["apple.old", "apple.other"], "the newest @dup row went, the older one and @other's stayed");
+  assert.match(w.output(), /@dup may sign in again \(the newest deny row removed, 1 left under this handle: run unban @dup again/);
+
+  const second = await unbanAccount({ sql: w.sql, handle: "@dup", log: w.log });
+  assert.deepEqual(second, { removed: 1, remaining: 0 });
+  assert.deepEqual(kept(), ["apple.other"], "the next run lifts the older row");
+
+  const third = await unbanAccount({ sql: w.sql, handle: "@dup", log: w.log });
+  assert.deepEqual(third, { removed: 0, remaining: 0 });
+  assert.deepEqual(kept(), ["apple.other"], "a handle with no row left changes nothing");
+  assert.match(w.output(), /@dup is not banned: nothing to do/);
+});
+
+test("unban is one statement that picks the newest row by banned_at and deletes it by its key, never by the handle", async () => {
+  const w = world("staging", {
+    mutate: (db) => db.bans.push({ apple_sub: "apple.gone", handle: "@gone", banned_at: at(40) }),
+  });
+  await unbanAccount({ sql: w.sql, handle: "@Gone", log: w.log });
+  assert.equal(w.statements.length, 1, "one statement: a lost connection cannot leave it half done");
+  const [{ text, values }] = w.statements;
+  assert.deepEqual(values, ["@gone", "@gone"], "the handle as the Worker stores it, once for the row and once for the count");
+  assert.match(text, /^WITH newest AS \( SELECT apple_sub FROM banned_apple_subs WHERE handle = \? ORDER BY banned_at DESC, apple_sub DESC LIMIT 1 \)/);
+  assert.match(text, /DELETE FROM banned_apple_subs WHERE apple_sub IN \(SELECT apple_sub FROM newest\) RETURNING 1/);
+  assert.doesNotMatch(text, /DELETE FROM banned_apple_subs WHERE handle/, "a delete by handle would remove every row under it");
+  // The row the statement deletes is still in the table the final SELECT reads, so the rows left are the count minus it.
+  assert.match(text, /\(\(SELECT count\(\*\) FROM banned_apple_subs WHERE handle = \?\) - \(SELECT count\(\*\) FROM removed\)\)::int AS remaining/);
+  assert.ok(!w.output().includes("apple.gone"), "no Apple id is printed");
 });
 
 // ---------------------------------------------------------------- phrases and secrets

@@ -85,7 +85,8 @@ function existsGroups(sql: string): Group[] {
  * - each such group holds at least one placeholder, and every placeholder in it holds `viewer` (null for a guest), so the
  *   viewer is bound where the rule tests it, not only somewhere else in the statement;
  * - every place that names `user_blocks` or `reports` comes before the statement's final ORDER BY, when it has one, so a
- *   page is filtered before it is cut.
+ *   page is filtered before it is cut;
+ * - the statement never names `dismissed_at`: a report hides its target from the reporter whatever the owner did with it.
  * A group is the parentheses after `EXISTS`, matched by counting them, and a table is read by the innermost EXISTS around
  * it, so an EXISTS that wraps a rule is judged by the rule inside it. A comment and the inside of a quoted string are not
  * code and are skipped. A viewer bound once in a CTE and read by name leaves the group no placeholder and is refused: write
@@ -96,11 +97,13 @@ function existsGroups(sql: string): Group[] {
  *   (`blockRule` and `reportRule` below pin them, in the test of the statement);
  * - a LIMIT inside a CTE that cuts the page before the rule filters it, when the outer query sorts again
  *   (`assertPageIsCutAfterTheRule` below pins that, for a statement that lists a page);
- * - a rule that sits only in a SELECT list, where it filters nothing.
+ * - a rule that is present but does not filter the page: in a SELECT list, in a CTE nothing reads, in a LEFT JOIN's ON, or
+ *   OR'd with another condition (the feed's country filter losing its parentheses).
  * Task 9 proves those on a real Postgres, and each later task also pins the viewer's positions in `values` itself.
  */
 export function assertHiddenRule(query: Query, options: { viewer: string | null; reports: "clip" | "comment" | "none" }): void {
   const text = codeOnly(query.text);
+  assert.ok(!/\bdismissed_at\b/i.test(text), "the statement reads dismissed_at, which a hide never does");
   const positions = (pattern: RegExp): number[] => [...text.matchAll(pattern)].map((match) => match.index);
   // A subquery may sort its own rows; the page's ORDER BY is the last one, and the LIMIT after it cuts the page.
   const finalOrderBy = positions(/\bORDER BY\b/gi).at(-1) ?? Infinity;

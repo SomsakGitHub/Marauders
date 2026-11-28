@@ -86,6 +86,8 @@ describe("POST /v1/reports: statuses", () => {
   });
 
   it("says blocked when alsoBlock reached an owner account, on a new report and on a repeat", async () => {
+    // The repeat's `{ inserted: false, blocked: true }` is a repeat that blocks, which real Postgres gives only when the
+    // earlier report did not: after a report that blocked, the target is hidden by that block and a repeat is a 404.
     for (const inserted of [true, false]) {
       resetFakeNeon();
       script({ inserted, blocked: true });
@@ -287,6 +289,25 @@ describe("POST /v1/reports: the note on the route (Review Focus 1)", () => {
     const { values } = reportStatement();
     assert.ok(values.includes(null), "the blank note is sent as null");
     assert.ok(!values.includes("   "));
+  });
+
+  it("refuses a note that is an unpaired surrogate in the JSON text with 400, and stores nothing", async () => {
+    const token = await tokenFor(VIEWER);
+    // The body is written by hand: a JSON escape of half an emoji, which `JSON.parse` turns into a lone surrogate.
+    const withNote = (escaped: string) => `{"kind":"clip","target":"${VIDEO}","reason":"spam","note":"${escaped}"}`;
+    for (const escaped of ["\\ud83d", "\\ude00", "bad \\ud83d note"]) {
+      resetFakeNeon();
+      script();
+      const res = await report(withNote(escaped), token);
+      assert.equal(res.status, 400, escaped);
+      assert.deepEqual(await res.json(), { error: "invalid note" }, escaped);
+      assert.equal(writes().length, 0, `${escaped}: nothing beyond the rate limit`);
+    }
+    // The two halves of one emoji, written as two escapes, are a valid pair and are stored as the emoji.
+    resetFakeNeon();
+    script();
+    assert.equal((await report(withNote("\\ud83d\\ude00"), token)).status, 201);
+    assert.ok(reportStatement().values.includes("😀"));
   });
 });
 

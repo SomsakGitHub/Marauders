@@ -145,7 +145,9 @@ describe("POST /v1/auth/apple and the deny list", () => {
     assert.deepEqual(ran(), ["rate limit"]);
   });
 
-  it("answers 500, never the 401 of a bad identity token, when the check itself fails, and signs nobody in", async () => {
+  it("answers 500, never the 401 of a bad identity token, when the check itself fails, and signs nobody in", async (t) => {
+    // The driver's error may echo the Apple id, so a failed check logs nothing at any level.
+    const logs = (["log", "warn", "error"] as const).map((level) => t.mock.method(console, level, () => {}));
     script({ checkError: databaseError("57P01") });
 
     const res = await signIn({ supportsRefreshTokens: true });
@@ -157,6 +159,7 @@ describe("POST /v1/auth/apple and the deny list", () => {
     assertFileHeaders(res);
     // A check that could not be made lets nothing through: no user upsert and no refresh token follow it.
     assert.deepEqual(ran(), ["rate limit", "deny check"]);
+    assert.deepEqual(logs.map((spy) => spy.mock.callCount()), [0, 0, 0], "console.log, console.warn and console.error stay silent");
   });
 
   it("keeps the 401 it gave before when the user upsert fails after an allowed check", async () => {
