@@ -93,7 +93,7 @@ nonisolated enum ModerationError: LocalizedError, Equatable {
         case .refused:
             return String(localized: "This can't be reported or blocked.")
         case .rateLimited:
-            return String(localized: "Too many follows, try again shortly")
+            return String(localized: "Too many requests, try again shortly")
         case .invalidResponse:
             return String(localized: "Invalid server response")
         case .serverError(let code):

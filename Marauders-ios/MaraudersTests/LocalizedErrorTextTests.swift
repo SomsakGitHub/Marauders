@@ -90,8 +90,8 @@ struct LocalizedErrorTextTests {
             "Server responded with status 503"
         ),
 
-        // Report and block: four of these read as the follows' do (the same catalog keys), and `notFound` and `refused`
-        // have texts of their own.
+        // Report and block: three of these read as the follows' do (the same catalog keys), `rateLimited` has the
+        // generic request text, and `notFound` and `refused` have texts of their own.
         ("ModerationError.signInRequired", ModerationError.signInRequired.errorDescription, "Sign in required"),
         ("ModerationError.notFound", ModerationError.notFound.errorDescription, "That's no longer available."),
         (
@@ -100,7 +100,7 @@ struct LocalizedErrorTextTests {
         ),
         (
             "ModerationError.rateLimited", ModerationError.rateLimited.errorDescription,
-            "Too many follows, try again shortly"
+            "Too many requests, try again shortly"
         ),
         (
             "ModerationError.invalidResponse", ModerationError.invalidResponse.errorDescription,
