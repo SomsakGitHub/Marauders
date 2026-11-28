@@ -215,6 +215,48 @@ struct AppDependencyContainerWiringTests {
 
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
+
+    // MARK: - Reporting and blocking
+
+    /// A container over report and block repositories of the test's own (and defaults of its own), so what a screen sends
+    /// through the container's moderation view model can be seen reaching them.
+    private func makeModerationContainer(
+        reports: StubReportRepository = StubReportRepository(),
+        blocks: StubUserBlockRepository = StubUserBlockRepository()
+    ) -> AppDependencyContainer {
+        AppDependencyContainer(
+            reportRepository: reports, userBlockRepository: blocks,
+            viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
+    }
+
+    @Test func aBlockThroughTheContainersModerationViewModelReachesTheBlockRepository() async {
+        let blocks = StubUserBlockRepository()
+        let container = makeModerationContainer(blocks: blocks)
+
+        let outcome = await container.moderationViewModel.block(handle: "@alice")
+
+        #expect(outcome != nil)
+        #expect(blocks.setCalls.map(\.blocked) == [true])
+        #expect(blocks.setCalls.map(\.handle) == ["@alice"])
+        // The set of handles the container keeps is the one the view model writes, which the lists will read.
+        #expect(container.blockedHandles.isHidden("@alice"))
+    }
+
+    @Test func aReportThroughTheContainersModerationViewModelReachesTheReportRepository() async {
+        let reports = StubReportRepository()
+        let blocks = StubUserBlockRepository()
+        let container = makeModerationContainer(reports: reports, blocks: blocks)
+        let commentID = UUID()
+        let sheet = container.moderationViewModel.makeReportViewModel(
+            for: ReportRoute(target: .comment(commentID), ownerHandle: "@alice"))
+        sheet.reason = .spam
+
+        await sheet.send()
+
+        #expect(reports.submissions.map(\.target) == [.comment(commentID)])
+        #expect(blocks.setCalls.isEmpty, "a report goes to the report repository only")
+        #expect(container.moderationViewModel.banner != nil)
+    }
 }
 
 /// A deletion that succeeds, or fails the way the test says; it remembers the codes it was asked with.

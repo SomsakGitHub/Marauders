@@ -43,6 +43,7 @@ struct AppRootView: View {
         .environment(\.listeningLanguageStore, container.listeningLanguageStore)
         .environment(\.listeningLanguagePicker, container.listeningLanguagePicker)
         .environment(\.videoThumbnailLoader, container.videoThumbnailLoader)
+        .environment(\.moderationViewModel, container.moderationViewModel)
         .animation(AppRuntimeConfiguration.isUITesting ? nil : .easeOut(duration: 0.32), value: isShowingSplash)
         .task {
             await presentSplash()

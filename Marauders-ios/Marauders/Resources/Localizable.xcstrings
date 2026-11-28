@@ -334,6 +334,16 @@
         }
       }
     },
+    "Blocked %@. You can undo this in Settings." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ แล้ว ย้อนกลับได้ที่ การตั้งค่า"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "th" : {
@@ -712,6 +722,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "โหลดโปรไฟล์ของคุณไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Couldn't block %@. Please try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ไม่สำเร็จ โปรดลองอีกครั้ง"
           }
         }
       }
@@ -2406,6 +2426,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ขอบคุณ เสียงนี้จะถูกลบเมื่อผู้ชมอีกคนรายงานด้วย"
+          }
+        }
+      }
+    },
+    "Thanks. We blocked %@ and will review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราบล็อก %@ แล้ว และจะตรวจสอบ"
+          }
+        }
+      }
+    },
+    "Thanks. We hid this for you and will review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราซ่อนรายการนี้ให้คุณแล้ว และจะตรวจสอบ"
+          }
+        }
+      }
+    },
+    "Thanks. We'll review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราจะตรวจสอบ"
           }
         }
       }
