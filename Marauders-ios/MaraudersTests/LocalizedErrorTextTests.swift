@@ -90,6 +90,27 @@ struct LocalizedErrorTextTests {
             "Server responded with status 503"
         ),
 
+        // Report and block: four of these read as the follows' do (the same catalog keys), and `notFound` and `refused`
+        // have texts of their own.
+        ("ModerationError.signInRequired", ModerationError.signInRequired.errorDescription, "Sign in required"),
+        ("ModerationError.notFound", ModerationError.notFound.errorDescription, "That's no longer available."),
+        (
+            "ModerationError.refused", ModerationError.refused.errorDescription,
+            "This can't be reported or blocked."
+        ),
+        (
+            "ModerationError.rateLimited", ModerationError.rateLimited.errorDescription,
+            "Too many follows, try again shortly"
+        ),
+        (
+            "ModerationError.invalidResponse", ModerationError.invalidResponse.errorDescription,
+            "Invalid server response"
+        ),
+        (
+            "ModerationError.serverError", ModerationError.serverError(503).errorDescription,
+            "Server responded with status 503"
+        ),
+
         (
             "UserLocationAPIError.notAuthenticated", UserLocationAPIError.notAuthenticated.errorDescription,
             "Sign in required"
@@ -217,7 +238,7 @@ struct LocalizedErrorTextTests {
     ]
 
     @Test func everyErrorKeepsItsEnglishText() {
-        #expect(Self.rows.count == 59)
+        #expect(Self.rows.count == 65)
         for row in Self.rows {
             #expect(row.actual == row.expected, Comment(rawValue: row.label))
         }

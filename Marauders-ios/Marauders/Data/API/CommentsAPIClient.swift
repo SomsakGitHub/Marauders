@@ -150,6 +150,8 @@ struct CommentsAPIClient: Sendable {
         let authorName: String?
         let authorAvatarURL: URL?
         let canDelete: Bool
+        /// Absent from a Worker that does not send it, which reads as not the viewer's.
+        let postedByViewer: Bool?
 
         func comment() throws -> Comment {
             guard let date = WorkerDateParser.date(from: createdAt) else {
@@ -162,7 +164,8 @@ struct CommentsAPIClient: Sendable {
                 createdAt: date,
                 authorName: authorName,
                 authorAvatarURL: authorAvatarURL,
-                canDelete: canDelete
+                canDelete: canDelete,
+                postedByViewer: postedByViewer ?? false
             )
         }
     }

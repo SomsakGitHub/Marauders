@@ -2430,6 +2430,16 @@
         }
       }
     },
+    "That's no longer available." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายการนี้ไม่มีให้ดูแล้ว"
+          }
+        }
+      }
+    },
     "The audio was removed." : {
       "localizations" : {
         "th" : {
@@ -2546,6 +2556,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "บิลด์นี้ไม่มี client key ที่ถูกต้อง แอปจึงไม่เริ่มทำงาน"
+          }
+        }
+      }
+    },
+    "This can't be reported or blocked." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงานหรือบล็อกรายการนี้ไม่ได้"
           }
         }
       }

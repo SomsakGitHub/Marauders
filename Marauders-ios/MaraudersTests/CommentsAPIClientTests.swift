@@ -110,6 +110,33 @@ struct CommentsAPIClientTests {
         #expect(page.nextCursor == nil)
     }
 
+    /// `canDelete` cannot say whether the viewer wrote a comment (the owner of the clip may delete one that someone else
+    /// wrote), so the Worker also sends `postedByViewer`. A Worker that does not send it reads as "not the viewer's".
+    @Test func fetchReadsWhetherTheViewerWroteEachComment() async throws {
+        let payload = """
+            {"items":[
+              {"id":"11111111-2222-4333-8444-555555555555","body":"mine","language":null,
+               "createdAt":"2026-10-30T12:34:56Z","authorName":"@me","authorAvatarURL":null,
+               "canDelete":true,"postedByViewer":true},
+              {"id":"22222222-2222-4333-8444-555555555555","body":"on my clip","language":null,
+               "createdAt":"2026-10-30T12:34:55Z","authorName":"@friend","authorAvatarURL":null,
+               "canDelete":true,"postedByViewer":false},
+              {"id":"33333333-2222-4333-8444-555555555555","body":"from an older Worker","language":null,
+               "createdAt":"2026-10-30T12:34:54Z","authorName":"@friend","authorAvatarURL":null,
+               "canDelete":false}
+            ],"nextCursor":null}
+            """
+        let session = StubURLSessionFactory.make { request in
+            (StubURLSessionFactory.httpResponse(for: request, statusCode: 200), Data(payload.utf8))
+        }
+        defer { StubURLSessionFactory.reset(session) }
+
+        let client = CommentsAPIClient(session: session, authorization: Self.authorization)
+        let page = try await client.fetchComments(videoID: Self.videoID)
+
+        #expect(page.items.map(\.postedByViewer) == [true, false, false])
+    }
+
     @Test func fetchSendsLimitCursorAndBearerToken() async throws {
         var capturedRequest: URLRequest?
         let session = StubURLSessionFactory.make { request in
@@ -355,6 +382,24 @@ struct CommentsAPIClientTests {
         let sent = try JSONSerialization.jsonObject(with: try #require(capturedBody)) as? [String: Any]
         #expect(sent?["body"] as? String == "สวัสดี")
         #expect(sent?["language"] as? String == "th")
+    }
+
+    /// The Worker answers a new comment as it lists one, so the viewer's own comment has no "…" menu the moment it posts.
+    @Test func aPostedCommentIsTheViewersOwn() async throws {
+        let payload = """
+            {"comment":{"id":"66666666-7777-4888-9999-000000000000","body":"Hello","language":null,
+            "createdAt":"2026-10-30T12:00:00.000Z","authorName":"@me","authorAvatarURL":null,
+            "canDelete":true,"postedByViewer":true}}
+            """
+        let session = StubURLSessionFactory.make { request in
+            (StubURLSessionFactory.httpResponse(for: request, statusCode: 201), Data(payload.utf8))
+        }
+        defer { StubURLSessionFactory.reset(session) }
+
+        let client = CommentsAPIClient(session: session, authorization: Self.authorization)
+        let comment = try await client.postComment(videoID: Self.videoID, body: "Hello")
+
+        #expect(comment.postedByViewer == true)
     }
 
     @Test func postWithoutASessionNeverReachesTheNetwork() async {

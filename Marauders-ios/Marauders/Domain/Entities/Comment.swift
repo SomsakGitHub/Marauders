@@ -15,6 +15,9 @@ struct Comment: Identifiable, Hashable, Sendable {
     let authorAvatarURL: URL?
     /// True when the signed-in viewer wrote the comment or owns the clip it sits on.
     let canDelete: Bool
+    /// True when the signed-in viewer wrote the comment, which `canDelete` cannot say: the owner of a clip may delete a
+    /// comment that someone else wrote. A viewer cannot report their own comment, so a row of theirs has no Report.
+    let postedByViewer: Bool
 
     init(
         id: UUID = UUID(),
@@ -23,7 +26,8 @@ struct Comment: Identifiable, Hashable, Sendable {
         createdAt: Date = Date(),
         authorName: String? = nil,
         authorAvatarURL: URL? = nil,
-        canDelete: Bool = false
+        canDelete: Bool = false,
+        postedByViewer: Bool = false
     ) {
         self.id = id
         self.body = body
@@ -32,6 +36,7 @@ struct Comment: Identifiable, Hashable, Sendable {
         self.authorName = authorName
         self.authorAvatarURL = authorAvatarURL
         self.canDelete = canDelete
+        self.postedByViewer = postedByViewer
     }
 }
 

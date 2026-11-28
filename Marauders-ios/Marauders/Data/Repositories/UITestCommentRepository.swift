@@ -15,7 +15,8 @@ final class UITestCommentRepository: CommentRepository, @unchecked Sendable {
     }
 
     func postComment(videoID: UUID, body: String, language: String?) async throws -> Comment {
-        let comment = Comment(body: body, language: language, authorName: "@marauders", canDelete: true)
+        let comment = Comment(
+            body: body, language: language, authorName: "@marauders", canDelete: true, postedByViewer: true)
         storage[videoID] = [comment] + comments(for: videoID)
         return comment
     }
@@ -33,7 +34,8 @@ final class UITestCommentRepository: CommentRepository, @unchecked Sendable {
                 body: "UI test comment from me",
                 createdAt: Date().addingTimeInterval(-300),
                 authorName: "@marauders",
-                canDelete: true
+                canDelete: true,
+                postedByViewer: true
             ),
             Comment(
                 body: "UI test comment from a friend",

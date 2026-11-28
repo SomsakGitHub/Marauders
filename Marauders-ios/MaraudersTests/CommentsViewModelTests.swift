@@ -1624,6 +1624,20 @@ struct UITestCommentRepositoryTests {
         #expect(page.nextCursor == nil)
     }
 
+    /// The seeded comment of the viewer, and one they post, are theirs: their rows keep the swipe Delete and get no menu
+    /// to report them. The other seeded comment is a friend's.
+    @Test func theViewersOwnCommentsAreMarkedAsTheirs() async throws {
+        let repository = UITestCommentRepository()
+
+        let page = try await repository.fetchComments(videoID: videoID, cursor: nil, limit: 30)
+        let posted = try await repository.postComment(videoID: videoID, body: "Hi", language: nil)
+
+        #expect(page.items.filter(\.postedByViewer).count == 1)
+        #expect(page.items.first(where: \.postedByViewer)?.canDelete == true)
+        #expect(page.items.first { $0.authorName == "@friend" }?.postedByViewer == false)
+        #expect(posted.postedByViewer == true)
+    }
+
     @Test func postedCommentsGoFirstAndCanBeDeleted() async throws {
         let repository = UITestCommentRepository()
 
