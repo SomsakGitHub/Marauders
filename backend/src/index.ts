@@ -134,18 +134,19 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
   }
 
   try {
-    // The feed no longer depends on who asks, but a supplied session is still checked: a bad one is an error
-    // the app can report, not a feed that quietly looks like a guest's.
+    // The feed depends on who asks only through what the viewer blocked or reported and who blocked them, but a supplied
+    // session is still checked: a bad one is an error the app can report, not a feed that quietly looks like a guest's.
     const auth = request.headers.has("Authorization")
       ? await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "")
       : null;
     if (request.headers.has("Authorization") && !auth) {
       return errorResponse(401, "invalid session");
     }
-    // Everyone sees the same clips, the viewer's own included.
-    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country);
+    // The viewer's own clips are in the feed. What the viewer blocked or reported is not, and neither is what an
+    // account that blocked the viewer posted: the query hides those for the viewer it is given, and a guest has none.
+    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null);
     // Which clips the viewer likes, and what each author is to them, are further questions, so the feed query itself
-    // stays the same for everyone.
+    // differs only by those hidden clips.
     if (auth) {
       const ids = items.map(item => item.id);
       const [liked, relations] = await Promise.all([

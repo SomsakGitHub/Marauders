@@ -177,8 +177,9 @@ describe("GET /v1/feed like fields", () => {
     ]);
     const liked = statement(/FROM video_likes WHERE user_id/);
     assert.deepEqual(liked?.values, [VIEWER, [VIDEO, OTHER_VIDEO]]);
-    // The feed query itself does not know the viewer.
-    assert.ok(!statement(/FROM feed_videos v/)?.values.includes(VIEWER));
+    // The feed query knows the viewer only to hide what they blocked or reported (test/moderation/feedAndProfile.test.ts);
+    // which clips they like is the query above.
+    assert.ok(statement(/FROM feed_videos v/)?.values.includes(VIEWER));
   });
 
   it("matches clips to the viewer's likes whatever the case of the ids", async () => {

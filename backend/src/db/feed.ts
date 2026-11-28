@@ -41,11 +41,21 @@ export type FeedItemJson = {
 /** Fallback author name when an owner row is missing (should not happen post-auth). */
 const UPLOAD_AUTHOR_NAME = "@marauders";
 
+/**
+ * One page of the feed for the viewer `viewerId`, or for a guest when it is null. Everyone gets the same clips except
+ * the ones hidden from this viewer (the hidden rule of the spec's section 7): a block joins the viewer and the clip's
+ * owner, in either direction, or the viewer reported the clip. The rule is a `NOT EXISTS` pair in the WHERE, before the
+ * ORDER BY and the LIMIT, so a page stays full; the driver composes no fragments, so each statement writes it out. A
+ * null viewer matches no row of either table, so a guest's page is the whole list from the same statement. The count
+ * subqueries are not filtered, and the cursor's own place in the order is read without the rule: a clip the viewer hid
+ * is still a place to page from.
+ */
 export async function listFeedVideos(
   databaseUrl: string,
   limit: number,
   cursor: string | null,
   country: string | null = null,
+  viewerId: string | null = null,
 ): Promise<FeedItemJson[]> {
   const sql = neon(databaseUrl);
 
@@ -60,6 +70,11 @@ export async function listFeedVideos(
           AND (v.sort_order, v.created_at, v.id) < (
             SELECT sort_order, created_at, id FROM feed_videos WHERE id = ${cursor}::uuid
           )
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
+              OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+          AND NOT EXISTS (SELECT 1 FROM reports r
+            WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
         ORDER BY v.sort_order DESC, v.created_at DESC, v.id DESC
         LIMIT ${limit}
       `
@@ -70,6 +85,11 @@ export async function listFeedVideos(
         FROM feed_videos v
         LEFT JOIN app_users u ON u.id = v.owner_user_id
         WHERE (${country}::text IS NULL OR u.country = ${country})
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
+              OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+          AND NOT EXISTS (SELECT 1 FROM reports r
+            WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
         ORDER BY v.sort_order DESC, v.created_at DESC, v.id DESC
         LIMIT ${limit}
       `) as FeedRow[];
@@ -77,10 +97,17 @@ export async function listFeedVideos(
   return mapFeedRows(rows);
 }
 
+/**
+ * The newest clips of the account `userId` for the viewer `viewerId`, or for a guest when it is null; the account's own
+ * profile passes none, as no block and no report can join a person and their own clips. The whole hidden rule of
+ * `listFeedVideos` is here, though the profile route has already answered 404 for a blocked pair before it asks for the
+ * clips: one rule in every statement that lists clips, and a block that arrives between the two statements hides them too.
+ */
 export async function listUserFeedVideos(
   databaseUrl: string,
   userId: string,
   limit: number,
+  viewerId: string | null = null,
 ): Promise<FeedItemJson[]> {
   const sql = neon(databaseUrl);
 
@@ -91,6 +118,11 @@ export async function listUserFeedVideos(
     FROM feed_videos v
     LEFT JOIN app_users u ON u.id = v.owner_user_id
     WHERE v.owner_user_id = ${userId}::uuid
+      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+        WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
+          OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+      AND NOT EXISTS (SELECT 1 FROM reports r
+        WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
     ORDER BY v.sort_order DESC, v.created_at DESC, v.id DESC
     LIMIT ${limit}
   `) as FeedRow[];
