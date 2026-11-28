@@ -94,11 +94,14 @@ final class FollowListViewModel {
         }
     }
 
-    /// Called as `entry` appears; fetches the next page when it is near the end of the list.
+    /// Called as `entry` appears; fetches the next page when it is near the end of the list the screen shows. The distance
+    /// is measured over `visibleEntries`: when the last rows loaded are blocked, no row the viewer can see is ever near the
+    /// end of `entries`, and the list would stop paging.
     func loadMoreIfNeeded(currentItem entry: FollowListEntry) async {
-        guard state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading,
-            let index = entries.firstIndex(where: { $0.id == entry.id }),
-            index >= entries.count - FollowListRules.prefetchDistance
+        guard state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading else { return }
+        let shown = visibleEntries
+        guard let index = shown.firstIndex(where: { $0.id == entry.id }),
+            index >= shown.count - FollowListRules.prefetchDistance
         else { return }
         await loadMore()
     }

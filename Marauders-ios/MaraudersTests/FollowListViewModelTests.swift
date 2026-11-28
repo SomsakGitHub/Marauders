@@ -426,11 +426,14 @@ struct FollowListViewModelTests {
 
     // MARK: - People the viewer blocked
 
-    /// A model over `rows`, loaded, that reads `blocked`: the set the screens share.
+    /// A model over `rows`, loaded, that reads `blocked`: the set the screens share. With `hasMore` the Worker holds a
+    /// page after them (cursor "c1"), and `then` is what it answers to the next requests.
     private func loadedSUT(
-        _ rows: [FollowListEntry], blocked: BlockedHandles?
+        _ rows: [FollowListEntry], blocked: BlockedHandles?, hasMore: Bool = false,
+        then: [Result<FollowListPage, Error>] = []
     ) async -> (FollowListViewModel, StubFollowListRepository) {
-        let repository = StubFollowListRepository(fetchResults: [.success(page(rows))])
+        let first: Result<FollowListPage, Error> = .success(page(rows, nextCursor: hasMore ? "c1" : nil))
+        let repository = StubFollowListRepository(fetchResults: [first] + then)
         let viewModel = FollowListViewModel(
             handle: Self.handle, kind: .followers, loadList: LoadFollowListUseCase(repository: repository),
             blocked: blocked)
@@ -489,6 +492,37 @@ struct FollowListViewModelTests {
 
         #expect(viewModel.entries.map(\.handle) == ["@bob", "@carol"])
         #expect(viewModel.visibleEntries.map(\.handle) == ["@bob"])
+    }
+
+    /// The screen draws `visibleEntries`, so the rows it shows decide when the next page is asked for. Here every row
+    /// loaded after the last one the viewer can see is blocked, more of them than the distance that triggers a page: over
+    /// `entries` no row on screen would ever be near enough, and the list would stop at the last row shown.
+    @Test func theLastRowShownAsksForTheNextPageWhenTheRowsLoadedAfterItAreBlocked() async {
+        let shown = entries(count: 20)
+        let amongThem = entries(count: 2, prefix: "blockedAmong")
+        let atTheEnd = entries(count: FollowListRules.prefetchDistance + 1, prefix: "blockedAtTheEnd")
+        let nextPage = entries(count: 3, prefix: "next")
+        let blocked = BlockedHandles()
+        for row in amongThem + atTheEnd { blocked.hide(row.handle) }
+        // The loaded rows: one blocked account first, one after the tenth row shown, and the run at the end.
+        var loaded = shown + atTheEnd
+        loaded.insert(amongThem[1], at: 10)
+        loaded.insert(amongThem[0], at: 0)
+        let (viewModel, repository) = await loadedSUT(
+            loaded, blocked: blocked, hasMore: true, then: [.success(page(nextPage))])
+        #expect(viewModel.visibleEntries == shown)
+
+        // The sixth row from the end of what is shown is one too far, though the two blocked rows before it put its place
+        // among the loaded rows at 16.
+        await viewModel.loadMoreIfNeeded(currentItem: shown[14])
+        #expect(repository.fetches.count == 1)
+
+        await viewModel.loadMoreIfNeeded(currentItem: shown[19])
+
+        #expect(repository.fetches.count == 2)
+        #expect(repository.fetches.last?.cursor == "c1")
+        #expect(viewModel.visibleEntries == shown + nextPage)
+        #expect(!viewModel.hasMore)
     }
 }
 
