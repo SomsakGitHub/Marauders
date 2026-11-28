@@ -423,6 +423,73 @@ struct FollowListViewModelTests {
         #expect(!viewModel.needsSignIn)
         #expect(viewModel.state == .idle)
     }
+
+    // MARK: - People the viewer blocked
+
+    /// A model over `rows`, loaded, that reads `blocked`: the set the screens share.
+    private func loadedSUT(
+        _ rows: [FollowListEntry], blocked: BlockedHandles?
+    ) async -> (FollowListViewModel, StubFollowListRepository) {
+        let repository = StubFollowListRepository(fetchResults: [.success(page(rows))])
+        let viewModel = FollowListViewModel(
+            handle: Self.handle, kind: .followers, loadList: LoadFollowListUseCase(repository: repository),
+            blocked: blocked)
+        await viewModel.loadIfNeeded()
+        return (viewModel, repository)
+    }
+
+    @Test func visibleEntriesLeaveOutWhomTheViewerBlockedAndHaveThemBackOnceUnblocked() async {
+        let rows = [entry("@bob"), entry("@carol"), entry("@dave")]
+        let blocked = BlockedHandles()
+        let (viewModel, _) = await loadedSUT(rows, blocked: blocked)
+        #expect(viewModel.visibleEntries == rows)
+
+        blocked.hide("@carol")
+
+        #expect(viewModel.visibleEntries == [rows[0], rows[2]])
+        #expect(viewModel.entries == rows, "the loaded rows are the Worker's; only what is shown changes")
+
+        blocked.unhide("@carol")
+
+        #expect(viewModel.visibleEntries == rows)
+    }
+
+    /// A row's handle and the blocked one are the same account whatever their spelling.
+    @Test(arguments: [("@Carol", "@carol"), ("@carol", "@CAROL"), ("@carol", "carol")])
+    func visibleEntriesCompareHandlesTheWayTheWorkerStoresThem(rowHandle: String, blockedHandle: String) async {
+        let rows = [entry("@bob"), entry(rowHandle)]
+        let blocked = BlockedHandles()
+        let (viewModel, _) = await loadedSUT(rows, blocked: blocked)
+
+        blocked.hide(blockedHandle)
+
+        #expect(viewModel.visibleEntries == [rows[0]])
+    }
+
+    @Test func withoutTheBlockedHandlesEveryEntryIsVisible() async {
+        let rows = [entry("@bob"), entry("@carol")]
+        let (viewModel, _) = await loadedSUT(rows, blocked: nil)
+
+        #expect(viewModel.visibleEntries == viewModel.entries)
+        #expect(viewModel.visibleEntries == rows)
+    }
+
+    /// The list was asked for before the block, and its answer lands after it: the person is still left out.
+    @Test func aPageThatLandsAfterABlockStillLeavesThePersonOut() async {
+        let blocked = BlockedHandles()
+        let repository = StubFollowListRepository(fetchResults: [.success(page([entry("@bob"), entry("@carol")]))])
+        let viewModel = FollowListViewModel(
+            handle: Self.handle, kind: .followers, loadList: LoadFollowListUseCase(repository: repository),
+            blocked: blocked)
+        repository.beforeFetchReturns = { _ in
+            await MainActor.run { blocked.hide("@carol") }
+        }
+
+        await viewModel.loadIfNeeded()
+
+        #expect(viewModel.entries.map(\.handle) == ["@bob", "@carol"])
+        #expect(viewModel.visibleEntries.map(\.handle) == ["@bob"])
+    }
 }
 
 /// Holds the task a test starts, so the stub's "in flight" hook can cancel it the way SwiftUI cancels a view's task.

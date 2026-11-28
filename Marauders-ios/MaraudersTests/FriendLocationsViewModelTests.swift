@@ -367,6 +367,48 @@ struct FriendLocationsViewModelTests {
         #expect(sut.viewModel.sharing == nil)
         #expect(sut.viewModel.friends.isEmpty)
     }
+
+    // MARK: A person the viewer blocked
+
+    private static let bob = FriendLocation(
+        handle: "@bob", avatarURL: nil, latitude: 13.75, longitude: 100.5, updatedAt: nil)
+
+    /// A model of a viewer who shares, whose next refresh shows `friends`.
+    private func makeSUT(showing friends: [FriendLocation]) -> SUT {
+        makeSUT(StubLocationSharingRepository(friends: .success(FriendLocations(sharing: true, friends: friends))))
+    }
+
+    @Test func removingAFriendTakesThatPinOffAndLeavesTheRest() async {
+        let sut = makeSUT(showing: [Self.alice, Self.bob])
+        await sut.viewModel.refresh()
+
+        sut.viewModel.removeFriend(handle: "@alice")
+
+        #expect(sut.viewModel.friends == [Self.bob])
+        #expect(sut.viewModel.sharing == true, "only the pin goes: the viewer still shares")
+    }
+
+    /// The Worker stores a handle with its `@` and in lowercase; the one a block carries is the one the screen had, in
+    /// whatever spelling, and a pin's handle may be spelled either way too.
+    @Test(arguments: [("@alice", "@Alice"), ("@Alice", "@alice"), ("@alice", "alice"), ("@alice", " @ALICE ")])
+    func removingAFriendReadsHandlesTheWayTheWorkerStoresThem(pinHandle: String, handle: String) async {
+        let pin = FriendLocation(handle: pinHandle, avatarURL: nil, latitude: 13.76, longitude: 100.51, updatedAt: nil)
+        let sut = makeSUT(showing: [pin, Self.bob])
+        await sut.viewModel.refresh()
+
+        sut.viewModel.removeFriend(handle: handle)
+
+        #expect(sut.viewModel.friends == [Self.bob])
+    }
+
+    @Test func removingSomeoneWhoHasNoPinChangesNothing() async {
+        let sut = makeSUT(showing: [Self.alice])
+        await sut.viewModel.refresh()
+
+        sut.viewModel.removeFriend(handle: "@nobody")
+
+        #expect(sut.viewModel.friends == [Self.alice])
+    }
 }
 
 final class StubLocationSharingRepository: LocationSharingRepository, @unchecked Sendable {

@@ -113,6 +113,13 @@ final class FriendLocationsViewModel {
         }
     }
 
+    /// Takes a person's pin off the map at once, as a block or a report of them hides them. The Worker leaves the pair out
+    /// of its next answer. Handles are compared as the Worker stores them, so `@Alice` finds the pin of `@alice`.
+    func removeFriend(handle: String) {
+        let person = UserHandle.normalized(handle)
+        friends.removeAll { UserHandle.normalized($0.handle) == person }
+    }
+
     /// Sends the viewer's location if they share it and none went out lately.
     func reportLocationIfDue() {
         guard sharing == true else { return }

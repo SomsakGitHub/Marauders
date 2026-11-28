@@ -88,6 +88,29 @@ final class PublicProfileViewModel {
         }
     }
 
+    /// Takes off the grid a clip the viewer reported. The clip count stays as the Worker sent it: counts are not filtered.
+    /// The other effects name nothing in a grid of one person's clips (a block or a report of the person closes the screen).
+    func apply(_ effects: [ModerationEffect]) {
+        guard let current = profile else { return }
+        let hidden = Set(
+            effects.compactMap { effect -> UUID? in
+                if case .clip(let id) = effect { return id }
+                return nil
+            })
+        guard current.videos.contains(where: { hidden.contains($0.id) }) else { return }
+        profile = PublicUserProfile(
+            handle: current.handle,
+            country: current.country,
+            avatarURL: current.avatarURL,
+            videoCount: current.videoCount,
+            videos: current.videos.filter { !hidden.contains($0.id) },
+            followerCount: current.followerCount,
+            followingCount: current.followingCount,
+            followedByViewer: current.followedByViewer,
+            isViewer: current.isViewer
+        )
+    }
+
     private static func userFacingMessage(for error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't load this profile")
     }

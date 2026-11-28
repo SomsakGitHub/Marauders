@@ -223,6 +223,45 @@ struct PublicProfileViewModelTests {
         await waitUntilIdle(follows)
         #expect(viewModel.followerCount == 4)
     }
+
+    // MARK: - A clip the viewer reported
+
+    private func clip(_ name: String) -> FeedVideo {
+        FeedVideo(streamURL: URL(string: "https://example.com/\(name).mp4")!, authorName: "@friend")
+    }
+
+    /// The grid drops the clip and the count keeps counting it, as the Worker's count does: counts are not filtered.
+    @Test func aReportedClipLeavesTheGridAndTheCountStays() async {
+        let clips = [clip("a"), clip("b"), clip("c")]
+        let (viewModel, _) = makeSUT(
+            result: .success(
+                PublicUserProfile(
+                    handle: "@friend", country: "TH", videoCount: 3, videos: clips,
+                    followerCount: 4, followingCount: 5, followedByViewer: true, isViewer: false)))
+        await viewModel.loadIfNeeded()
+
+        viewModel.apply([.clip(clips[1].id)])
+
+        #expect(viewModel.clips.map(\.id) == [clips[0].id, clips[2].id])
+        #expect(
+            viewModel.profile
+                == PublicUserProfile(
+                    handle: "@friend", country: "TH", videoCount: 3, videos: [clips[0], clips[2]],
+                    followerCount: 4, followingCount: 5, followedByViewer: true, isViewer: false))
+    }
+
+    @Test func effectsThatNameNoClipOfTheGridChangeNothing() async {
+        let clips = [clip("a"), clip("b")]
+        let profile = PublicUserProfile(handle: "@friend", videoCount: 2, videos: clips)
+        let (viewModel, _) = makeSUT(result: .success(profile))
+        viewModel.apply([.clip(clips[0].id)])
+        #expect(viewModel.profile == nil, "nothing is loaded yet, so nothing is dropped and nothing breaks")
+
+        await viewModel.loadIfNeeded()
+        viewModel.apply([.clip(UUID()), .comment(UUID()), .account("@friend")])
+
+        #expect(viewModel.profile == profile)
+    }
 }
 
 /// Answers public profile loads in order, holding the first one until the test lets it through.

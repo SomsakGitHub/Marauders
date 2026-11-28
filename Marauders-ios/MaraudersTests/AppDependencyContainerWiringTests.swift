@@ -257,6 +257,98 @@ struct AppDependencyContainerWiringTests {
         #expect(blocks.setCalls.isEmpty, "a report goes to the report repository only")
         #expect(container.moderationViewModel.banner != nil)
     }
+
+    // MARK: - What a report or a block takes off the screens
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// A container whose feed, friend pins and follow lists are answered by the test's own stubs (the feed's being its
+    /// own is also what leaves it without the phone's saved clips), and whose defaults are its own.
+    private func makeScreensContainer(
+        feed: [FeedVideo] = [], friends: [FriendLocation] = [], followList: [FollowListEntry] = []
+    ) -> AppDependencyContainer {
+        AppDependencyContainer(
+            feedRepository: RecordingFeedRepository(result: .success(FeedPage(items: feed, hasMore: false))),
+            locationSharingRepository: StubLocationSharingRepository(
+                friends: .success(FriendLocations(sharing: true, friends: friends))),
+            followListRepository: StubFollowListRepository(
+                fetchResults: [.success(FollowListPage(entries: followList, nextCursor: nil))]),
+            viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
+    }
+
+    private func clip(_ name: String, by author: String) -> FeedVideo {
+        FeedVideo(
+            streamURL: URL(string: "https://example.com/\(name).mp4")!, latitude: 1, longitude: 2, authorName: author)
+    }
+
+    @Test func aClipTheModerationViewModelHidesLeavesTheFeedAndTheMap() async {
+        let hidden = clip("hidden", by: "@alice")
+        let kept = clip("kept", by: "@alice")
+        let container = makeScreensContainer(feed: [hidden, kept])
+        await container.feedViewModel.reload()
+        await container.feedViewModel.loadMapClips(country: nil)
+        #expect(container.feedViewModel.videos.map(\.id) == [hidden.id, kept.id])
+
+        container.moderationViewModel.apply(ModerationOutcome(effects: [.clip(hidden.id)], banner: "Hidden"))
+        await waitUntil { container.feedViewModel.videos.map(\.id) == [kept.id] }
+
+        // That clip only: the same person's other clip stays until they are blocked.
+        #expect(container.feedViewModel.videos.map(\.id) == [kept.id])
+        #expect(container.feedViewModel.mapFilteredClips.map(\.id) == [kept.id])
+        #expect(!container.blockedHandles.isHidden("@alice"))
+    }
+
+    @Test func aPersonTheModerationViewModelBlocksLeavesTheFeedTheMapAndTheFriendPins() async throws {
+        let alicesFirst = clip("a1", by: "@alice")
+        let bobs = clip("b1", by: "@bob")
+        let alicesSecond = clip("a2", by: "@alice")
+        let alicePin = FriendLocation(
+            handle: "@alice", avatarURL: nil, latitude: 13.76, longitude: 100.51, updatedAt: nil)
+        let bobPin = FriendLocation(handle: "@bob", avatarURL: nil, latitude: 13.75, longitude: 100.5, updatedAt: nil)
+        let container = makeScreensContainer(feed: [alicesFirst, bobs, alicesSecond], friends: [alicePin, bobPin])
+        // `refresh()` tells the process-wide monitor that the viewer shares, and that is kept in the app's own defaults.
+        let sharingKey = BackgroundLocationMonitor.sharingKey
+        let savedChoice = UserDefaults.standard.object(forKey: sharingKey)
+        defer {
+            container.friendLocationsViewModel.reset(signedOut: true)
+            if let savedChoice {
+                UserDefaults.standard.set(savedChoice, forKey: sharingKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: sharingKey)
+            }
+        }
+        await container.feedViewModel.reload()
+        await container.feedViewModel.loadMapClips(country: nil)
+        await container.friendLocationsViewModel.refresh()
+        try #require(container.friendLocationsViewModel.friends == [alicePin, bobPin])
+
+        container.moderationViewModel.apply(ModerationOutcome(effects: [.account("@Alice")], banner: "Blocked"))
+        await waitUntil {
+            container.feedViewModel.videos.count == 1 && container.friendLocationsViewModel.friends.count == 1
+        }
+
+        #expect(container.feedViewModel.videos.map(\.id) == [bobs.id])
+        #expect(container.feedViewModel.mapFilteredClips.map(\.id) == [bobs.id])
+        #expect(container.friendLocationsViewModel.friends == [bobPin])
+        #expect(container.blockedHandles.isHidden("@alice"))
+    }
+
+    @Test func aFollowListTheContainerMakesLeavesOutWhomTheViewerBlocks() async {
+        let bob = FollowListEntry(handle: "@bob", avatarURL: nil, followedByViewer: false, isViewer: false)
+        let carol = FollowListEntry(handle: "@carol", avatarURL: nil, followedByViewer: false, isViewer: false)
+        let container = makeScreensContainer(followList: [bob, carol])
+        let list = container.makeFollowListViewModel(handle: "@alice", kind: .followers)
+        await list.loadIfNeeded()
+        #expect(list.visibleEntries == [bob, carol])
+
+        container.moderationViewModel.apply(ModerationOutcome(effects: [.account("@bob")], banner: "Blocked"))
+
+        #expect(list.visibleEntries == [carol])
+    }
 }
 
 /// A deletion that succeeds, or fails the way the test says; it remembers the codes it was asked with.

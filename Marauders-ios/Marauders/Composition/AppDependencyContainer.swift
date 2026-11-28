@@ -357,6 +357,19 @@ final class AppDependencyContainer {
         profileViewModel.onClipDeleted = { [weak feedViewModel] clipID in
             Task { @MainActor in await feedViewModel?.removeClip(id: clipID) }
         }
+        // A report or a block takes the clip, or the person, off the screens that already show them. What lives as long
+        // as the app is wired here: the feed, its saved copy and the map. A comment list and a profile's grid live with
+        // their screen.
+        moderationViewModel.onClipHidden = { [weak feedViewModel] clipID in
+            Task { @MainActor in await feedViewModel?.removeClip(id: clipID) }
+        }
+        moderationViewModel.onAccountBlocked = { [weak feedViewModel, weak friendLocationsViewModel] handle in
+            Task { @MainActor in
+                // The pin first: forgetting the clips' files waits for the disk.
+                friendLocationsViewModel?.removeFriend(handle: handle)
+                await feedViewModel?.removeClips(byAuthor: handle)
+            }
+        }
         followsViewModel.onViewerFollowingCountChange = { [weak profileViewModel] count in
             profileViewModel?.applyFollowingCount(count)
         }
@@ -435,7 +448,8 @@ final class AppDependencyContainer {
         FollowListViewModel(
             handle: handle,
             kind: kind,
-            loadList: LoadFollowListUseCase(repository: followListRepository)
+            loadList: LoadFollowListUseCase(repository: followListRepository),
+            blocked: blockedHandles
         )
     }
 

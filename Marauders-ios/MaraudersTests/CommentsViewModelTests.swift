@@ -1608,6 +1608,189 @@ struct CommentsViewModelTests {
 
         #expect(changes == [-1])
     }
+
+    // MARK: - What a report or a block took off the screen
+
+    private func comment(_ body: String, by author: String?) -> Comment {
+        Comment(body: body, authorName: author)
+    }
+
+    @Test func aHiddenCommentLeavesTheListAndTheRailIsNotTold() async {
+        let rows = comments(count: 3)
+        let (viewModel, repository) = await loadedSUT(rows)
+        var changes: [Int] = []
+        viewModel.onCountChange = { changes.append($0) }
+
+        viewModel.apply([.comment(rows[1].id)])
+        await letBackgroundWorkRun()
+
+        #expect(viewModel.comments == [rows[0], rows[2]])
+        // The clip still has the comment: a report hides it from the viewer, it does not delete it.
+        #expect(changes.isEmpty)
+        #expect(viewModel.state == .loaded)
+        #expect(repository.fetches.count == 1)
+    }
+
+    @Test func aBlockedPersonsCommentsAllLeaveTheListAndTheRailIsNotTold() async {
+        let rows = [
+            comment("f1", by: "@friend"), comment("o1", by: "@other"), comment("f2", by: "@friend"),
+            comment("o2", by: "@other"), comment("anonymous", by: nil),
+        ]
+        let (viewModel, _) = await loadedSUT(rows)
+        var changes: [Int] = []
+        viewModel.onCountChange = { changes.append($0) }
+
+        viewModel.apply([.account("@friend")])
+
+        #expect(viewModel.comments == [rows[1], rows[3], rows[4]])
+        #expect(changes.isEmpty)
+    }
+
+    /// The Worker stores a handle with its `@` and in lowercase; the one a block carries is the one the screen had, in
+    /// whatever spelling, and a comment's author may be spelled either way too.
+    @Test(arguments: [("@friend", "@FRIEND"), ("@Friend", "@friend"), ("@friend", "friend"), ("@friend", " @friend ")])
+    func aBlockedPersonsCommentsAreFoundWhateverTheSpellingOfTheirHandle(author: String, handle: String) async {
+        let theirs = [comment("f1", by: author), comment("f2", by: author)]
+        let other = comment("o1", by: "@other")
+        let (viewModel, _) = await loadedSUT([theirs[0], other, theirs[1]])
+
+        viewModel.apply([.account(handle)])
+
+        #expect(viewModel.comments == [other])
+    }
+
+    @Test func aHiddenCommentDoesNotComeBackWithTheNextPage() async {
+        let first = comments(count: 6)
+        let older = comment("older")
+        let (viewModel, _) = makeSUT(fetchResults: [
+            .success(CommentPage(items: first, nextCursor: UUID())),
+            // Served before the report went through, so it still lists the comment.
+            .success(CommentPage(items: [first[5], older], nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+        viewModel.apply([.comment(first[5].id)])
+
+        await viewModel.loadMoreIfNeeded(currentItem: first[4])
+
+        #expect(viewModel.comments == Array(first[0..<5]) + [older])
+    }
+
+    @Test func aBlockedPersonsCommentDoesNotComeBackWithTheNextPage() async {
+        let others = (1...5).map { comment("o\($0)", by: "@other") }
+        let theirs = comment("f1", by: "@friend")
+        let older = comment("older", by: "@other")
+        let (viewModel, _) = makeSUT(fetchResults: [
+            .success(CommentPage(items: others + [theirs], nextCursor: UUID())),
+            // Served before the block went through, so it still lists the person's comment.
+            .success(CommentPage(items: [theirs, older], nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+        viewModel.apply([.account("@friend")])
+
+        await viewModel.loadMoreIfNeeded(currentItem: others[4])
+
+        #expect(viewModel.comments == others + [older])
+    }
+
+    /// The report's answer arrives while the next page is out, and that page was served before the Worker had it.
+    @Test func aPageThatWasOutWhenAReportWentThroughDoesNotBringTheCommentBack() async {
+        let first = comments(count: 6)
+        let hidden = comment("hidden")
+        let older = comment("older")
+        let (viewModel, repository) = makeSUT(fetchResults: [
+            .success(CommentPage(items: first, nextCursor: UUID())),
+            .success(CommentPage(items: [hidden, older], nextCursor: nil)),
+            .success(CommentPage(items: [older], nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+        let interleave = OneShot()
+        repository.beforeFetchReturns = { [viewModel] in
+            guard interleave.claim() else { return }
+            await viewModel.apply([.comment(hidden.id)])
+        }
+
+        await viewModel.loadMoreIfNeeded(currentItem: first[5])
+
+        #expect(viewModel.comments == first + [older])
+        #expect(viewModel.isLoadingMore == false)
+        #expect(viewModel.hasMore == false)
+    }
+
+    @Test func aRefreshDoesNotBringAHiddenCommentBack() async {
+        let rows = comments(count: 3)
+        let (viewModel, _) = makeSUT(fetchResults: [
+            .success(CommentPage(items: rows, nextCursor: nil)),
+            .success(CommentPage(items: rows, nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+        viewModel.apply([.comment(rows[1].id)])
+
+        await viewModel.reload()
+
+        #expect(viewModel.comments == [rows[0], rows[2]])
+    }
+
+    /// Hiding every comment on screen while older ones exist would say "No comments yet": the older ones load instead.
+    @Test func hidingEveryListedCommentLoadsTheOlderOnes() async {
+        let only = comment("only")
+        let (viewModel, repository) = makeSUT(fetchResults: [
+            .success(CommentPage(items: [only], nextCursor: only.id)),
+            .success(CommentPage(items: [comment("older")], nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+
+        viewModel.apply([.comment(only.id)])
+        await waitUntil { viewModel.comments.map(\.body) == ["older"] }
+
+        #expect(viewModel.comments.map(\.body) == ["older"])
+        #expect(repository.fetches.count == 2)
+        #expect(repository.fetches.last?.cursor == nil)
+        #expect(viewModel.state == .loaded)
+    }
+
+    @Test func blockingTheOnlyPersonOnScreenLoadsTheOlderComments() async {
+        let rows = [comment("f1", by: "@friend"), comment("f2", by: "@friend")]
+        let (viewModel, repository) = makeSUT(fetchResults: [
+            .success(CommentPage(items: rows, nextCursor: rows[1].id)),
+            .success(CommentPage(items: [comment("older", by: "@other")], nextCursor: nil)),
+        ])
+        await viewModel.loadIfNeeded()
+
+        viewModel.apply([.account("@friend")])
+        await waitUntil { viewModel.comments.map(\.body) == ["older"] }
+
+        #expect(viewModel.comments.map(\.body) == ["older"])
+        #expect(repository.fetches.count == 2)
+        #expect(viewModel.state == .loaded)
+    }
+
+    @Test func hidingTheLastPageAsksForNothingMore() async {
+        let only = comment("only")
+        let (viewModel, repository) = await loadedSUT([only], nextCursor: nil)
+
+        viewModel.apply([.comment(only.id)])
+        await letBackgroundWorkRun()
+
+        #expect(viewModel.comments.isEmpty)
+        #expect(viewModel.state == .loaded)
+        #expect(repository.fetches.count == 1)
+    }
+
+    /// A clip is not in this list, and a comment or a person that is not on screen leaves nothing to take off or refill.
+    @Test func effectsThatNameNothingOnTheListChangeNothing() async {
+        let rows = comments(count: 3)
+        let (viewModel, repository) = await loadedSUT(rows, nextCursor: UUID())
+        var changes: [Int] = []
+        viewModel.onCountChange = { changes.append($0) }
+
+        viewModel.apply([.clip(UUID()), .comment(UUID()), .account("@nobody")])
+        await letBackgroundWorkRun()
+
+        #expect(viewModel.comments == rows)
+        #expect(changes.isEmpty)
+        #expect(viewModel.state == .loaded)
+        #expect(repository.fetches.count == 1)
+    }
 }
 
 @MainActor

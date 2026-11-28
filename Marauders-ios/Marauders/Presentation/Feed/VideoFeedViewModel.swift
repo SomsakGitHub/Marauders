@@ -142,6 +142,29 @@ final class VideoFeedViewModel {
         }
     }
 
+    /// Does what `removeClip(id:)` does for every clip of a person the viewer blocked: takes them out of the feed, the
+    /// map pins and a pending focus request, and forgets their files. The saved copy keeps its clips even when the fresh
+    /// page leaves them out, so a saved clip of theirs that the feed no longer lists goes too: it would be the first clip
+    /// of the next cold start. Handles are compared as the Worker stores them, so `@Alice` finds the clips of `@alice`.
+    func removeClips(byAuthor handle: String) async {
+        let author = UserHandle.normalized(handle)
+        func isTheirs(_ clip: FeedVideo) -> Bool {
+            clip.authorName.map(UserHandle.normalized) == author
+        }
+        let removed = videos.filter(isTheirs) + mapFilteredClips.filter(isTheirs)
+        videos.removeAll(where: isTheirs)
+        mapFilteredClips.removeAll(where: isTheirs)
+        if let focusVideoID, removed.contains(where: { $0.id == focusVideoID }) { self.focusVideoID = nil }
+        guard let media = mediaCache else { return }
+        let saved = await startupCache?.cachedVideos().filter(isTheirs) ?? []
+        // A clip is often in both lists, and in the saved copy too: its file goes once.
+        var seen = Set<URL>()
+        let files = (removed + saved).map(\.streamURL).filter { seen.insert($0).inserted }
+        for file in files {
+            await media.invalidate(file)
+        }
+    }
+
     /// The same cache seen as the store of downloaded clip files, when it is one. The feed screen builds its player
     /// from it, so a clip the cache holds plays from disk.
     var mediaCache: (any FeedMediaCaching)? { startupCache as? any FeedMediaCaching }

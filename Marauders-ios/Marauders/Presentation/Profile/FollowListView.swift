@@ -104,7 +104,7 @@ private struct FollowListPane: View {
                 case .failed(let message):
                     errorState(message)
                 case .loaded:
-                    if model.entries.isEmpty {
+                    if model.visibleEntries.isEmpty {
                         emptyState
                     } else {
                         rows
@@ -117,7 +117,7 @@ private struct FollowListPane: View {
     private var rows: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(model.entries) { entry in
+                ForEach(model.visibleEntries) { entry in
                     row(entry)
                         .onAppear {
                             Task { await model.loadMoreIfNeeded(currentItem: entry) }

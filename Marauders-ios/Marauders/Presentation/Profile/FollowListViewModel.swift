@@ -37,11 +37,22 @@ final class FollowListViewModel {
     /// True while the newest reload is in flight. The list stays on screen, but it must not grow under the refresh.
     @ObservationIgnored private var isReloading = false
     private let loadList: LoadFollowListUseCase
+    /// The accounts the viewer has blocked, shared with every screen that lists people. Without it every row is shown.
+    private let blocked: BlockedHandles?
 
-    init(handle: String, kind: FollowListKind, loadList: LoadFollowListUseCase) {
+    init(handle: String, kind: FollowListKind, loadList: LoadFollowListUseCase, blocked: BlockedHandles? = nil) {
         self.handle = handle
         self.kind = kind
         self.loadList = loadList
+        self.blocked = blocked
+    }
+
+    /// What the screen shows: `entries` without the accounts the viewer has blocked. It is read when drawn, so a block
+    /// takes a row off at once, an unblock brings it back, and a page that was asked for before a block does not show
+    /// the person after it.
+    var visibleEntries: [FollowListEntry] {
+        guard let blocked else { return entries }
+        return entries.filter { !blocked.isHidden($0.handle) }
     }
 
     func loadIfNeeded() async {
