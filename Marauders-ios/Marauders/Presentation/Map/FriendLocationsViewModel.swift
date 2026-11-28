@@ -33,8 +33,8 @@ final class FriendLocationsViewModel {
     private let now: () -> Date
     /// Bumped when the session ends, so an answer that was still out then changes nothing.
     @ObservationIgnored private var generation = 0
-    /// Bumped as a sharing change starts and again once it is answered: a refresh out across either is older than the
-    /// change and must not undo it.
+    /// Bumped as a sharing change starts and again once it is answered, and when a pin is taken off: a refresh out across
+    /// any of them is older than the change and must not undo it.
     @ObservationIgnored private var sharingRevision = 0
     @ObservationIgnored private var lastLoadedAt: Date?
 
@@ -111,6 +111,16 @@ final class FriendLocationsViewModel {
             AppLog.warning("friends", "sharing change failed: \(error.localizedDescription)")
             return (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't change location sharing")
         }
+    }
+
+    /// Takes a person's pin off the map at once, as a block or a report of them hides them. The Worker leaves the pair out
+    /// of its next answer, and a refresh that is out now was asked before the block, so it is dropped as older than this
+    /// change and cannot bring the pin back. Handles are compared as the Worker stores them, so `@Alice` finds the pin of
+    /// `@alice`.
+    func removeFriend(handle: String) {
+        sharingRevision += 1
+        let person = UserHandle.normalized(handle)
+        friends.removeAll { UserHandle.normalized($0.handle) == person }
     }
 
     /// Sends the viewer's location if they share it and none went out lately.

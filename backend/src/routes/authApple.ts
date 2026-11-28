@@ -1,5 +1,6 @@
 import { verifyAppleIdentityToken } from "../auth/appleIdentityToken";
 import { issueSession } from "../auth/session";
+import { isAppleSubBanned } from "../db/bannedAppleSubs";
 import { upsertUserByAppleSub } from "../db/users";
 import type { Env } from "../index";
 import { FeedValidationError, parseAppleAuthBody } from "../validation";
@@ -37,12 +38,31 @@ export async function handleAppleAuth(
     return jsonError(400, "invalid request");
   }
 
-  let userId: string;
+  let appleSub: string;
   try {
-    const appleSub = await verifyAppleIdentityToken(
+    appleSub = await verifyAppleIdentityToken(
       identityToken,
       env.APPLE_CLIENT_ID,
     );
+  } catch {
+    return jsonError(401, "invalid apple identity token");
+  }
+
+  // The deny list: asked once the token is known to be Apple's, and before an account is made or found for the id. It has
+  // its own try, so a database failure is our 500 and never the 401 above, which would tell a good token it was bad; and it
+  // fails closed, so a check that could not be made signs nobody in. Nothing here logs: the driver's error may echo the id.
+  let denied: boolean;
+  try {
+    denied = await isAppleSubBanned(env.DATABASE_URL, appleSub);
+  } catch {
+    return jsonError(500, "sign in failed");
+  }
+  if (denied) {
+    return jsonError(403, "account not allowed");
+  }
+
+  let userId: string;
+  try {
     userId = await upsertUserByAppleSub(env.DATABASE_URL, appleSub, country);
   } catch {
     return jsonError(401, "invalid apple identity token");

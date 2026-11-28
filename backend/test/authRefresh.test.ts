@@ -217,11 +217,15 @@ type Script = {
   userId?: string;
 };
 
-/** Answers rate-limit statements and the user upsert itself, and refresh_tokens statements as the test scripts them. */
+/**
+ * Answers rate-limit statements, the deny list's check (no row: nobody is denied here) and the user upsert itself, and
+ * refresh_tokens statements as the test scripts them.
+ */
 function script(s: Script = {}): void {
   let next = 0;
   respondWith((query) => {
     if (/rate_limit_counters/.test(query.text)) return [{ count: s.rateCount ?? 1 }];
+    if (/banned_apple_subs/.test(query.text)) return [];
     if (/INSERT INTO app_users/.test(query.text)) return [{ id: s.userId ?? USER }];
     if (/refresh_tokens/.test(query.text)) {
       if (s.failWith) throw s.failWith;

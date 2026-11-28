@@ -97,8 +97,12 @@ describe("GET /v1/users/me/friend-locations", () => {
     assert.match(text, /WHERE mine\.follower_user_id = \?::uuid/);
     assert.match(text, /AND u\.shares_location AND u\.latitude IS NOT NULL AND u\.longitude IS NOT NULL/);
     assert.match(text, /ORDER BY u\.location_updated_at DESC NULLS LAST, u\.handle LIMIT \?/);
-    assert.deepEqual(friends.values, [VIEWER, FRIEND_LOCATION_LIMIT]);
-    assert.doesNotMatch(text, /SELECT[^]*\bu\.id\b[^]*FROM/, "no account id is sent back");
+    // The viewer for the follow's filter, then in each direction of the block test (test/moderation/people.test.ts), then the limit.
+    assert.deepEqual(friends.values, [VIEWER, VIEWER, VIEWER, FRIEND_LOCATION_LIMIT]);
+    // The select list, up to the first FROM, holds no id. (The block rule below it reads u.id, to compare, not to send.)
+    const selected = /^\s*SELECT (.*?) FROM /.exec(text)?.[1];
+    assert.ok(selected, "the statement selects columns");
+    assert.doesNotMatch(selected, /\bid\b/, "no account id is sent back");
   });
 
   it("shows nothing to a viewer who does not share, and does not even look", async () => {

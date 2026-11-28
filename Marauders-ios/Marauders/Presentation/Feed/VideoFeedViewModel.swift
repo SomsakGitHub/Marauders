@@ -129,17 +129,53 @@ final class VideoFeedViewModel {
         focusVideoID = videoID
     }
 
-    /// Takes a clip the viewer deleted out of the feed, the map pins and the startup cache. The feed shows the
-    /// viewer's own clips, so without this the clip would stay on screen, and as the last clip loaded it
-    /// would be the cursor of the next page, which the server no longer knows.
+    /// Takes a clip the viewer deleted or reported out of the feed, the map pins and the startup cache, its file and its
+    /// place in the saved copy included: the saved copy keeps a clip even when the fresh page leaves it out (one reported
+    /// from a profile grid is on neither list), and it would be the first clip of the next cold start. The feed shows the
+    /// viewer's own clips, so without this the clip would stay on screen, and as the last clip loaded it would be the
+    /// cursor of the next page, which the server no longer knows.
     func removeClip(id: UUID) async {
         let removed = videos.first { $0.id == id } ?? mapFilteredClips.first { $0.id == id }
         videos.removeAll { $0.id == id }
         mapFilteredClips.removeAll { $0.id == id }
         if focusVideoID == id { focusVideoID = nil }
-        if let removed, let media = mediaCache {
-            await media.invalidate(removed.streamURL)
+        await forgetFiles(of: removed.map { [$0] } ?? [], andOfSavedClipsWhere: { $0.id == id })
+    }
+
+    /// Does what `removeClip(id:)` does for every clip of a person the viewer blocked: takes them out of the feed, the
+    /// map pins and a pending focus request, and forgets their files. The saved copy keeps its clips even when the fresh
+    /// page leaves them out, so a saved clip of theirs that the feed no longer lists goes too: it would be the first clip
+    /// of the next cold start. Handles are compared as the Worker stores them, so `@Alice` finds the clips of `@alice`.
+    func removeClips(byAuthor handle: String) async {
+        let author = UserHandle.normalized(handle)
+        func isTheirs(_ clip: FeedVideo) -> Bool {
+            clip.authorName.map(UserHandle.normalized) == author
         }
+        let removed = videos.filter(isTheirs) + mapFilteredClips.filter(isTheirs)
+        videos.removeAll(where: isTheirs)
+        mapFilteredClips.removeAll(where: isTheirs)
+        if let focusVideoID, removed.contains(where: { $0.id == focusVideoID }) { self.focusVideoID = nil }
+        await forgetFiles(of: removed, andOfSavedClipsWhere: isTheirs)
+    }
+
+    /// Forgets the files of `removed` and of the clips in the saved copy that `isSaved` picks, which the saved copy keeps
+    /// even when no list holds them. A clip is often in both lists, and in the saved copy too: its file goes once.
+    private func forgetFiles(of removed: [FeedVideo], andOfSavedClipsWhere isSaved: (FeedVideo) -> Bool) async {
+        guard let media = mediaCache else { return }
+        let saved = await startupCache?.cachedVideos().filter(isSaved) ?? []
+        var seen = Set<URL>()
+        let files = (removed + saved).map(\.streamURL).filter { seen.insert($0).inserted }
+        for file in files {
+            await media.invalidate(file)
+        }
+    }
+
+    /// Whether a clip that was on the feed when the session `session` began has been taken off it since: a delete, a
+    /// report or a block did that. The comments sheet opened over the clip asks as the feed's clips change, so it does not
+    /// stay open over a clip that is gone. A session change empties the feed too, and a guest goes on reading the comments
+    /// of the clip they were on, so nothing is taken off once the session is not the one the sheet was opened under.
+    func clipLeftTheFeed(_ id: UUID, sinceSession session: Int) -> Bool {
+        session == sessionGeneration && !videos.contains(where: { $0.id == id })
     }
 
     /// The same cache seen as the store of downloaded clip files, when it is one. The feed screen builds its player

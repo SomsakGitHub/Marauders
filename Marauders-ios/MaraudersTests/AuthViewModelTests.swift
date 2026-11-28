@@ -97,6 +97,8 @@ struct AuthViewModelTests {
             (AuthAPIError.invalidIdentityToken, "Sign in could not be verified"),
             (AuthAPIError.invalidResponse, "Invalid sign-in response"),
             (AuthAPIError.refreshRejected, "Your session has ended. Please sign in again."),
+            // The Worker's 403 for an Apple ID the owner has banned: its own text, not the general failure.
+            (AuthAPIError.serverError(403), "This Apple ID can't be used with Marauders."),
             // Another error that describes itself keeps its own text; one that does not gets the general one.
             (HTTPClientError.invalidResponse, "Invalid server response"),
             (Opaque(), "Sign in failed. Please try again."),

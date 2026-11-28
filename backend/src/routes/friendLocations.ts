@@ -33,6 +33,11 @@ function rounded(value: number | string): number {
  * The last known locations of the accounts `viewerID` follows that follow them back and share their location. Nothing
  * comes back unless the viewer shares too and has a location of their own on file: the switch works both ways, so
  * nobody sees others while staying unseen. `located` says whether the viewer's own location is on file yet.
+ *
+ * Nobody who has a block with the viewer, in either direction, is a pin, whatever the follow rows say (the hidden rule of
+ * the spec's section 7 for a person). A block removes the follows between the two, but a follow that was in flight can
+ * survive it, and a blocked person must never receive the blocker's location: the read is the guarantee, the removal is
+ * cleanup. The rule is a `NOT EXISTS` in the WHERE, before the LIMIT, so the limit counts only pins the viewer may see.
  */
 export async function handleFriendLocations(env: Env, viewerID: string): Promise<Response> {
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
@@ -55,6 +60,9 @@ export async function handleFriendLocations(env: Env, viewerID: string): Promise
       JOIN app_users u ON u.id = mine.followed_user_id
       WHERE mine.follower_user_id = ${viewerID}::uuid
         AND u.shares_location AND u.latitude IS NOT NULL AND u.longitude IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b
+          WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+            OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))
       ORDER BY u.location_updated_at DESC NULLS LAST, u.handle
       LIMIT ${FRIEND_LOCATION_LIMIT}`) as FriendRow[];
     return json({

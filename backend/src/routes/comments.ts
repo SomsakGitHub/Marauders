@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import type { Env } from "../index";
 import { DUBBING_LANGUAGES } from "../audio/cache";
+import { readBoundedText, RequestTooLarge } from "../requestBody";
 import { parseVideoId } from "../validation";
 
 export const COMMENT_MAX_CHARS = 500;
@@ -65,6 +66,9 @@ type CommentRow = {
 
 function commentJSON(row: CommentRow, viewerID: string | null) {
   const viewer = viewerID?.toLowerCase() ?? null;
+  // Whether the viewer wrote the comment, which `canDelete` cannot say: the owner of the clip may delete a comment that
+  // someone else wrote. A guest wrote nothing. The app reads it to offer Report on the comments that are not the viewer's.
+  const postedByViewer = viewer !== null && row.author_user_id.toLowerCase() === viewer;
   return {
     id: row.id,
     body: row.body,
@@ -72,8 +76,8 @@ function commentJSON(row: CommentRow, viewerID: string | null) {
     createdAt: new Date(row.created_at).toISOString(),
     authorName: row.handle,
     authorAvatarURL: row.avatar_url,
-    canDelete: viewer !== null &&
-      (row.author_user_id.toLowerCase() === viewer || (row.clip_owner_id?.toLowerCase() ?? "") === viewer),
+    canDelete: postedByViewer || (viewer !== null && (row.clip_owner_id?.toLowerCase() ?? "") === viewer),
+    postedByViewer,
   };
 }
 
@@ -89,10 +93,25 @@ export async function handleCommentsList(request: Request, env: Env, rawVideoID:
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
   try {
     const sql = neon(env.DATABASE_URL);
-    const exists = await sql`SELECT 1 FROM feed_videos WHERE id = ${videoID}::uuid LIMIT 1`;
+    // The hidden rule of the spec's section 7, written out in each statement (the driver composes no fragments) with the
+    // viewer bound inside each group; a guest's viewer is null, which matches no row of either table. A clip is hidden
+    // from the viewer when a block joins them and the clip's owner, in either direction, or when the viewer reported
+    // it; a hidden clip is `video not found`, the answer a clip that does not exist gets.
+    const exists = await sql`
+      SELECT 1 FROM feed_videos v
+      WHERE v.id = ${videoID}::uuid
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b
+          WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = v.owner_user_id)
+            OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerID}::uuid))
+        AND NOT EXISTS (SELECT 1 FROM reports r
+          WHERE r.reporter_user_id = ${viewerID}::uuid AND r.target_video_id = v.id)
+      LIMIT 1`;
     if (!exists.length) return json({ error: "video not found" }, 404);
     // Newest first; the cursor is the id of the last comment of the previous page. When that comment has been deleted
     // the comparison below is NULL, so the page comes back empty with no cursor; the app starts over from the newest.
+    // A comment is hidden from the viewer when a block joins them and its author, in either direction, or when the viewer
+    // reported it. The rule is in the WHERE, before the ORDER BY and the LIMIT, so a page stays full; the cursor's own
+    // comment is looked up without it, so a comment the viewer hid since is still a place to page from.
     const rows = (await sql`
       SELECT c.id, c.body, c.language, c.created_at, c.author_user_id, u.handle, u.avatar_url, v.owner_user_id AS clip_owner_id
       FROM comments c
@@ -101,6 +120,11 @@ export async function handleCommentsList(request: Request, env: Env, rawVideoID:
       WHERE c.video_id = ${videoID}::uuid
         AND (${cursor || null}::uuid IS NULL OR (c.created_at, c.id) < (
           SELECT created_at, id FROM comments WHERE id = ${cursor || null}::uuid AND video_id = ${videoID}::uuid))
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b
+          WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = c.author_user_id)
+            OR (b.blocker_user_id = c.author_user_id AND b.blocked_user_id = ${viewerID}::uuid))
+        AND NOT EXISTS (SELECT 1 FROM reports r
+          WHERE r.reporter_user_id = ${viewerID}::uuid AND r.target_comment_id = c.id)
       ORDER BY c.created_at DESC, c.id DESC
       LIMIT ${limit + 1}`) as CommentRow[];
     const page = rows.slice(0, limit);
@@ -112,31 +136,6 @@ export async function handleCommentsList(request: Request, env: Env, rawVideoID:
     logDatabaseFailure("list", error);
     return json({ error: "failed to load comments" }, 500);
   }
-}
-
-class RequestTooLarge extends Error {}
-
-/** The request body as text; throws `RequestTooLarge` as soon as Content-Length, or the bytes read so far, pass `maxBytes`. */
-async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
-  if (Number(request.headers.get("content-length")) > maxBytes) throw new RequestTooLarge();
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) { await reader.cancel().catch(() => {}); throw new RequestTooLarge(); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  // Decoded once, like request.json(): a character split across two chunks survives, a BOM is dropped.
-  return new TextDecoder().decode(bytes);
 }
 
 /** What `wrangler tail` shows of a failed statement: the SQLSTATE and the database's message, never the request. */
@@ -168,10 +167,20 @@ export async function handleCommentCreate(request: Request, env: Env, rawVideoID
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
   try {
     const sql = neon(env.DATABASE_URL);
+    // The clip is found only when it is not hidden from the author (a block between them and the clip's owner, in either
+    // direction, or the author's own report of the clip: the hidden rule of the spec's section 7, written inline). The
+    // rule is in the WHERE of the SELECT that feeds the INSERT, so a refused comment finds no clip, writes nothing and
+    // takes the 404 below, the answer a clip that does not exist gets.
     const rows = (await sql`
       WITH inserted AS (
         INSERT INTO comments (video_id, author_user_id, body, language)
-        SELECT v.id, ${authorID}::uuid, ${body}, ${language} FROM feed_videos v WHERE v.id = ${videoID}::uuid
+        SELECT v.id, ${authorID}::uuid, ${body}, ${language} FROM feed_videos v
+        WHERE v.id = ${videoID}::uuid
+          AND NOT EXISTS (SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_user_id = ${authorID}::uuid AND b.blocked_user_id = v.owner_user_id)
+              OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${authorID}::uuid))
+          AND NOT EXISTS (SELECT 1 FROM reports r
+            WHERE r.reporter_user_id = ${authorID}::uuid AND r.target_video_id = v.id)
         RETURNING id, body, language, created_at, author_user_id, video_id)
       SELECT i.id, i.body, i.language, i.created_at, i.author_user_id, u.handle, u.avatar_url, v.owner_user_id AS clip_owner_id
       FROM inserted i JOIN app_users u ON u.id = i.author_user_id JOIN feed_videos v ON v.id = i.video_id`) as CommentRow[];

@@ -7,6 +7,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.moderationViewModel) private var moderation
     @Bindable var router: AppRouter
     let coordinator: AppCoordinator
     @Bindable var feedViewModel: VideoFeedViewModel
@@ -144,6 +145,8 @@ struct ContentView: View {
             // What the previous viewer liked and followed is not what the reloaded feed says about the new one.
             clipLikesViewModel.reset()
             followsViewModel.reset()
+            // Whom the previous viewer blocked, and the banner they were shown, are not the new viewer's either.
+            moderation?.reset()
             friendLocationsViewModel.reset(signedOut: !signedIn)
             // The task above asks the Worker about sharing when the viewer signs in, but it can start before this reset,
             // which then drops its answer and leaves the switches waiting for the next ask: ask again.
@@ -209,4 +212,5 @@ struct ContentView: View {
     .environment(\.listeningLanguageStore, container.listeningLanguageStore)
     .environment(\.listeningLanguagePicker, container.listeningLanguagePicker)
     .environment(\.videoThumbnailLoader, container.videoThumbnailLoader)
+    .environment(\.moderationViewModel, container.moderationViewModel)
 }

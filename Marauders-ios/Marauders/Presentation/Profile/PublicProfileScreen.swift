@@ -7,14 +7,21 @@ import SwiftUI
 
 /// What a public profile shows and does: the header with its counts and Follow button, and the clips. The sheet that
 /// opens from an author's handle (`PublicProfileView`) wraps it in its own stack, and a profile pushed from a follower
-/// list shows it as it is.
+/// list shows it as it is. Another person's profile has a "…" in its toolbar, to report the person or to block them.
 struct PublicProfileScreen: View {
     let viewModel: PublicProfileViewModel
     let authViewModel: AuthViewModel
 
+    /// Closes the sheet this profile is shown in, or pops it when it was pushed.
+    @Environment(\.dismiss) private var dismiss
     @State private var selectedClip: FeedVideo?
     /// A guest's Follow opens sign-in over the profile, so they are still on it once signed in.
     @State private var showingSignIn = false
+    /// Set by a guest's "…" in the clip player: the player closes first, and sign-in opens once it has.
+    @State private var signInAfterPlayer = false
+    /// The report sheet and the block alert of the profile's menu and of the clip player's.
+    @State private var reportRoute: ReportRoute?
+    @State private var blockRoute: BlockRoute?
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 2),
@@ -34,23 +41,98 @@ struct PublicProfileScreen: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let profile = moderatedProfile {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ModerationMenu(
+                        reportTitle: "Report \(profile.handle)",
+                        blockHandle: profile.handle,
+                        isSignedIn: authViewModel.isSignedIn,
+                        onRequireSignIn: { showingSignIn = true },
+                        onReport: { openReport(for: profile) },
+                        onBlock: { openBlock(for: profile) }
+                    ) {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("publicProfile.more")
+                }
+            }
+        }
         .task {
             await viewModel.loadIfNeeded()
         }
-        .fullScreenCover(item: $selectedClip) { clip in
+        .fullScreenCover(
+            item: $selectedClip,
+            onDismiss: {
+                // A sheet presented while the cover is still leaving is dropped, so sign-in waits for the dismissal.
+                if signInAfterPlayer {
+                    signInAfterPlayer = false
+                    showingSignIn = true
+                }
+            }
+        ) { clip in
             ClipPlayerView(
                 clip: clip,
-                onClose: { selectedClip = nil }
+                onClose: { selectedClip = nil },
+                isSignedIn: authViewModel.isSignedIn,
+                // The viewer's own profile has no Report and no Block, whatever its clips say.
+                onHidden: isViewersOwnProfile ? nil : { hidden($0) },
+                onRequireSignIn: authViewModel.isSignedIn ? nil : { closePlayerForSignIn() }
             )
         }
         .sheet(isPresented: $showingSignIn) {
             SignInSheet(authViewModel: authViewModel, onClose: { showingSignIn = false })
         }
+        // A finished report or block takes a reported clip off the grid, and a person who was reported or blocked takes
+        // this screen with them. The feed, the map and the saved copy are the container's.
+        .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: hidden)
         .onChange(of: authViewModel.isSignedIn) { _, signedIn in
-            if signedIn { showingSignIn = false }
+            if signedIn {
+                showingSignIn = false
+            } else {
+                // A guest cannot report or block, so a sheet or an alert left open has nothing to send.
+                reportRoute = nil
+                blockRoute = nil
+            }
             // Whether the viewer follows this account, or is it, belongs to the session that just began or ended.
             Task { await viewModel.reload() }
         }
+    }
+
+    private var isViewersOwnProfile: Bool {
+        viewModel.profile?.isViewer == true
+    }
+
+    /// The profile the "…" in the toolbar is for: loaded, and another person's.
+    private var moderatedProfile: PublicUserProfile? {
+        guard case .loaded = viewModel.state, let profile = viewModel.profile, !isViewersOwnProfile else { return nil }
+        return profile
+    }
+
+    /// Opens the report sheet for the person. They are also the account its "Also block" switch would block.
+    private func openReport(for profile: PublicUserProfile) {
+        guard reportRoute == nil, blockRoute == nil else { return }
+        reportRoute = ReportRoute(target: .user(handle: profile.handle), ownerHandle: profile.handle)
+    }
+
+    /// Asks whether to block the person.
+    private func openBlock(for profile: PublicUserProfile) {
+        guard reportRoute == nil, blockRoute == nil else { return }
+        blockRoute = BlockRoute(handle: profile.handle)
+    }
+
+    /// A guest's "…" in the clip player: the player closes, and the `onDismiss` of its cover opens sign-in.
+    private func closePlayerForSignIn() {
+        signInAfterPlayer = true
+        selectedClip = nil
+    }
+
+    /// What a finished report or block took off this screen: a reported clip leaves the grid, and when the person
+    /// themselves were reported or blocked there is nothing left to show, so the screen closes.
+    private func hidden(_ effects: [ModerationEffect]) {
+        viewModel.apply(effects)
+        if effects.hides(account: viewModel.handle) { dismiss() }
     }
 
     private var content: some View {

@@ -18,6 +18,9 @@ struct SettingsView: View {
     @State private var sharingError: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.listeningLanguagePicker) private var installedListeningPicker
+    /// Makes the model of the Blocked accounts screen. `nil` until the app root installs the real one, and the row is
+    /// not shown without it.
+    @Environment(\.moderationViewModel) private var moderation
 
     private var listeningPicker: ListeningLanguagePickerViewModel {
         installedValue(installedListeningPicker, forKey: "\\.listeningLanguagePicker") {
@@ -108,6 +111,14 @@ struct SettingsView: View {
 
                 if isSignedIn {
                     Section {
+                        if let moderation {
+                            NavigationLink {
+                                BlockedAccountsView(viewModel: moderation.makeBlockedAccountsViewModel())
+                            } label: {
+                                Label("Blocked accounts", systemImage: "hand.raised")
+                            }
+                            .accessibilityIdentifier("settings.blockedAccounts")
+                        }
                         Button("Delete Account", role: .destructive) {
                             onDeleteAccount()
                         }

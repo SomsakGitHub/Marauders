@@ -44,6 +44,7 @@ struct MapTabView: View {
                     MapView(
                         viewModel: mapViewModel,
                         feedViewModel: feedViewModel,
+                        isSignedIn: authViewModel.isSignedIn,
                         onOpenClipInFeed: { videoID in
                             Task { await onOpenClipInFeed(videoID) }
                         },
@@ -72,6 +73,11 @@ struct MapTabView: View {
             guard canAccess else { return }
             mapViewModel.onMapTabBecameActive()
         }
+        // A report or a block made in the clip player closes the player, and the map is what the viewer lands on: it hosts
+        // the banner, at the top of the tab, as the map has no navigation bar. With location access off the tab shows
+        // `MapLocationRequiredView` instead, which has its own navigation stack and an inline "Map" title: a banner there
+        // covers only that title, and it cannot be a landing, since no clip player opens from it.
+        .moderationBanner()
     }
 }
 

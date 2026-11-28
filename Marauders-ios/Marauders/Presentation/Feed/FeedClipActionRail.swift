@@ -6,8 +6,8 @@
 import SwiftUI
 
 /// Right-edge action rail for the current clip (TikTok-style). It hosts the like and comments buttons,
-/// the audio choice and the creator's avatar, which opens their public profile when tapped and carries a "+" to follow
-/// them.
+/// the audio choice, More (report the clip, or block its author) and the creator's avatar, which opens their public
+/// profile when tapped and carries a "+" to follow them.
 struct FeedClipActionRail: View {
     let clip: FeedVideo
     /// Called with the language the viewer picked to hear the clip in.
@@ -33,6 +33,13 @@ struct FeedClipActionRail: View {
     /// clip is the viewer's own, or the feed comes from a Worker that predates follows.
     var followsAuthor: Bool? = nil
     var onFollowAuthor: (() -> Void)? = nil
+    /// Opens the report sheet for the clip. Without it the rail has no More control: the clip is the viewer's own.
+    var onReportClip: (() -> Void)? = nil
+    /// Asks to block the clip's author, through an alert. Without it More offers Report only: the clip has no owner
+    /// account.
+    var onBlockAuthor: (() -> Void)? = nil
+    /// A guest's tap on More goes to `onRequireSignIn` instead of opening the menu.
+    var isSignedIn = true
 
     /// The author the viewer has just followed from here: their "+" turns into a tick for a moment, then goes.
     @State private var justFollowed: String?
@@ -165,6 +172,30 @@ struct FeedClipActionRail: View {
                             }
                         }
                     }
+                }
+            }
+
+            if let onReportClip {
+                ModerationMenu(
+                    reportTitle: LocalizedStringKey("Report this clip"),
+                    blockHandle: onBlockAuthor == nil ? nil : clip.ownerHandle,
+                    isSignedIn: isSignedIn,
+                    onRequireSignIn: { onRequireSignIn?() },
+                    onReport: onReportClip,
+                    onBlock: { onBlockAuthor?() }
+                ) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "ellipsis").font(.title2)
+                        Text("More").font(.caption)
+                            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                    }
+                    .foregroundStyle(.white)
+                    .dynamicTypeSize(...Self.largestRailSize)
+                }
+                .accessibilityIdentifier("feed.more")
+                .accessibilityLabel(Text("More"))
+                .accessibilityShowsLargeContentViewer {
+                    Label("More", systemImage: "ellipsis")
                 }
             }
 

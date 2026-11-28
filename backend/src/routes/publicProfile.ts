@@ -7,7 +7,10 @@ const PROFILE_VIDEO_LIMIT = 50;
 
 /**
  * Public profile by handle — viewable without authentication (TikTok-style). `viewerID` is the signed-in viewer asking,
- * or null for a guest: it decides only `followedByViewer` and `isViewer`, everyone sees the same profile.
+ * or null for a guest: it decides `followedByViewer` and `isViewer`, and what the viewer cannot see. An account that has a
+ * block with the viewer, in either direction, is `profile not found` (the same answer as for an account that does not
+ * exist, with no clips asked for), and a clip the viewer reported is left out of the clips. Otherwise everyone sees the
+ * same profile.
  */
 export async function handlePublicProfileGet(
   _request: Request,
@@ -39,6 +42,7 @@ export async function handlePublicProfileGet(
       env.DATABASE_URL,
       account.userId,
       PROFILE_VIDEO_LIMIT,
+      viewerID,
     );
     const isViewer = viewerID !== null && account.userId.toLowerCase() === viewerID.toLowerCase();
     // Every clip here is the account's, so what the account is to the viewer holds for each of them.

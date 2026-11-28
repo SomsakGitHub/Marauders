@@ -257,6 +257,14 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    /// The sheet that reports a clip, as it opens: the seven reasons, the note, the switch that also blocks the author.
+    @MainActor
+    func testReportSheetPassesTheStableAudits() throws {
+        let app = launch()
+        XCTAssertTrue(toReportSheet(app), app.debugDescription)
+        try audit(app)
+    }
+
     @MainActor
     func testTheMapPassesTheStableAudits() throws {
         let app = launch()
@@ -282,6 +290,14 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     func testSettingsPassesTheStableAudits() throws {
         let app = launch()
         XCTAssertTrue(toSettings(app), app.debugDescription)
+        try audit(app)
+    }
+
+    /// Settings › Account › Blocked accounts with one row: the avatar, the handle, the Unblock button and the footer.
+    @MainActor
+    func testBlockedAccountsPassesTheStableAudits() throws {
+        let app = launch()
+        XCTAssertTrue(toBlockedAccounts(app), app.debugDescription)
         try audit(app)
     }
 
@@ -456,6 +472,22 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         return app.descendants(matching: .any)["comments.root"].waitForExistence(timeout: 15)
     }
 
+    /// The rail's More, then "Report this clip": the report sheet of the fixture clip. The menu item is found by its
+    /// identifier, or by its English label where XCUITest does not expose the identifier of a menu item.
+    @MainActor
+    private func toReportSheet(_ app: XCUIApplication) -> Bool {
+        guard toFeed(app) else { return false }
+        let more = app.buttons["feed.more"]
+        guard more.waitForExistence(timeout: 10) else { return false }
+        more.tap()
+        let report = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "moderation.report", "Report this clip")
+        ).firstMatch
+        guard report.waitForExistence(timeout: 10) else { return false }
+        report.tap()
+        return app.descendants(matching: .any)["report.sheet"].waitForExistence(timeout: 15)
+    }
+
     @MainActor
     private func toTab(_ app: XCUIApplication, _ tab: String, root: String) -> Bool {
         let button = app.tabBars.buttons[tab]
@@ -486,6 +518,37 @@ final class MaraudersAccessibilityUITests: XCTestCase {
             if row.waitForExistence(timeout: 8) { row.tap() }
         }
         return app.descendants(matching: .any)["settings.root"].waitForExistence(timeout: 15)
+    }
+
+    /// The fixture clip's author is blocked from the rail, then Settings › Account › Blocked accounts opens with that
+    /// one row: an audit of an empty list would leave the row and its Unblock button out. Settings builds its rows as
+    /// they come into view, and the Account section is its last: swipes up until the row can be tapped.
+    @MainActor
+    private func toBlockedAccounts(_ app: XCUIApplication) -> Bool {
+        guard toFeed(app) else { return false }
+        let more = app.buttons["feed.more"]
+        guard more.waitForExistence(timeout: 10) else { return false }
+        more.tap()
+        let block = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "moderation.block", "Block @traveler")
+        ).firstMatch
+        guard block.waitForExistence(timeout: 10) else { return false }
+        block.tap()
+        let confirm = app.alerts.buttons["Block"]
+        guard confirm.waitForExistence(timeout: 10) else { return false }
+        confirm.tap()
+        // The banner says the block went through; the list is read from the Worker's side of it.
+        guard app.staticTexts.matching(identifier: "moderation.banner").firstMatch.waitForExistence(timeout: 10) else {
+            return false
+        }
+        guard toSettings(app) else { return false }
+        let link = app.descendants(matching: .any)["settings.blockedAccounts"]
+        for _ in 0..<5 where !(link.exists && link.isHittable) {
+            app.swipeUp()
+        }
+        guard link.exists, link.isHittable else { return false }
+        link.tap()
+        return app.descendants(matching: .any)["blockedAccounts.row"].waitForExistence(timeout: 15)
     }
 
     /// The Delete Account row is the last of Settings, whose list builds its rows as they come into view: swipes up

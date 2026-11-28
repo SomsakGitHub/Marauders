@@ -22,6 +22,12 @@ final class AppDependencyContainer {
     let clipLikesViewModel: ClipLikesViewModel
     /// Deletes the viewer's own account: Settings opens it and `ContentView` presents it.
     let accountDeletionViewModel: AccountDeletionViewModel
+    /// The viewer's reports and blocks, and the banner that tells them what happened. `AppRootView` puts it in the
+    /// environment.
+    let moderationViewModel: ModerationViewModel
+    /// The accounts the viewer has blocked since the app opened: the one set `moderationViewModel` writes, which the
+    /// screens that list people read.
+    let blockedHandles: BlockedHandles
     let followsViewModel: UserFollowsViewModel
     let friendLocationsViewModel: FriendLocationsViewModel
     /// The saved AI audio that viewers share, which every clip player's dubbing view model reads and writes. It is not
@@ -67,6 +73,8 @@ final class AppDependencyContainer {
         locationSharingRepository: LocationSharingRepository? = nil,
         followListRepository: FollowListRepository? = nil,
         accountDeletionRepository: AccountDeletionRepository? = nil,
+        reportRepository: ReportRepository? = nil,
+        userBlockRepository: UserBlockRepository? = nil,
         sessionStores: (
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
@@ -300,6 +308,40 @@ final class AppDependencyContainer {
                     ? nil : FeedStartupCache.shared
             ))
 
+        let resolveReportRepository: ReportRepository
+        if let reportRepository {
+            resolveReportRepository = reportRepository
+        } else if AppRuntimeConfiguration.isUITesting, !usesRejectedUITestSession {
+            // `UITEST_REPORT_FAILS_ONCE` makes the first report fail like an unreachable Worker, so a test can see the
+            // sheet's error and send the same report again.
+            resolveReportRepository = UITestReportRepository(
+                failsOnce: ProcessInfo.processInfo.arguments.contains("UITEST_REPORT_FAILS_ONCE"))
+        } else {
+            resolveReportRepository = DefaultReportRepository(
+                apiClient: ModerationAPIClient(client: transport, authorization: apiAuthorization)
+            )
+        }
+
+        let resolveUserBlockRepository: UserBlockRepository
+        if let userBlockRepository {
+            resolveUserBlockRepository = userBlockRepository
+        } else if AppRuntimeConfiguration.isUITesting, !usesRejectedUITestSession {
+            resolveUserBlockRepository = UITestUserBlockRepository()
+        } else {
+            resolveUserBlockRepository = DefaultUserBlockRepository(
+                apiClient: ModerationAPIClient(client: transport, authorization: apiAuthorization)
+            )
+        }
+
+        let blockedHandles = BlockedHandles()
+        self.blockedHandles = blockedHandles
+        moderationViewModel = ModerationViewModel(
+            report: ReportContentUseCase(repository: resolveReportRepository),
+            setBlock: SetUserBlockUseCase(repository: resolveUserBlockRepository),
+            loadBlocked: LoadBlockedAccountsUseCase(repository: resolveUserBlockRepository),
+            blocked: blockedHandles
+        )
+
         coordinator = AppCoordinator(
             router: router,
             feedViewModel: feedViewModel,
@@ -314,6 +356,19 @@ final class AppDependencyContainer {
         }
         profileViewModel.onClipDeleted = { [weak feedViewModel] clipID in
             Task { @MainActor in await feedViewModel?.removeClip(id: clipID) }
+        }
+        // A report or a block takes the clip, or the person, off the screens that already show them. What lives as long
+        // as the app is wired here: the feed, its saved copy and the map. A comment list and a profile's grid live with
+        // their screen.
+        moderationViewModel.onClipHidden = { [weak feedViewModel] clipID in
+            Task { @MainActor in await feedViewModel?.removeClip(id: clipID) }
+        }
+        moderationViewModel.onAccountBlocked = { [weak feedViewModel, weak friendLocationsViewModel] handle in
+            Task { @MainActor in
+                // The pin first: forgetting the clips' files waits for the disk.
+                friendLocationsViewModel?.removeFriend(handle: handle)
+                await feedViewModel?.removeClips(byAuthor: handle)
+            }
         }
         followsViewModel.onViewerFollowingCountChange = { [weak profileViewModel] count in
             profileViewModel?.applyFollowingCount(count)
@@ -393,7 +448,8 @@ final class AppDependencyContainer {
         FollowListViewModel(
             handle: handle,
             kind: kind,
-            loadList: LoadFollowListUseCase(repository: followListRepository)
+            loadList: LoadFollowListUseCase(repository: followListRepository),
+            blocked: blockedHandles
         )
     }
 

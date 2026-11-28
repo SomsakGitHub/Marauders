@@ -16,6 +16,19 @@ private struct MockFeedRepository: FeedRepository {
     }
 }
 
+/// A startup cache that holds the clips a test saved in it, and remembers each file it was told to forget.
+private final class SavedClipsCache: FeedStartupCaching, FeedMediaCaching, @unchecked Sendable {
+    private let saved: [FeedVideo]
+    private(set) var invalidated: [URL] = []
+
+    init(saved: [FeedVideo] = []) { self.saved = saved }
+
+    func cachedVideos() async -> [FeedVideo] { saved }
+    func store(_ videos: [FeedVideo]) async {}
+    func localURL(for remote: URL) async -> URL? { nil }
+    func invalidate(_ remote: URL) async { invalidated.append(remote) }
+}
+
 @MainActor
 struct VideoFeedViewModelTests {
     @Test func concurrentInitialLoadsShareOneRequest() async {
@@ -470,5 +483,234 @@ struct VideoFeedViewModelTests {
         await viewModel.loadMapClips(country: nil)
         #expect(repo.lastCountry == nil)
         #expect(viewModel.mapFilteredClips.count == 1)
+    }
+
+    // MARK: - Taking a reported or blocked person's clips off the screen
+
+    /// A clip of `author` (nil: a clip with no author on record) that the map can pin.
+    private func clip(_ name: String, by author: String?) -> FeedVideo {
+        FeedVideo(
+            streamURL: URL(string: "https://example.com/\(name).mp4")!, latitude: 1, longitude: 2, authorName: author)
+    }
+
+    @Test func removeClipsByAuthorTakesEveryClipOfThatPersonOutOfTheFeedTheMapAndAPendingFocus() async {
+        let first = clip("a1", by: "@alice")
+        let bobs = clip("b1", by: "@bob")
+        let second = clip("a2", by: "@alice")
+        let carols = clip("c1", by: "@carol")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [first, bobs, second, carols], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+        viewModel.requestFocus(on: second.id)
+
+        await viewModel.removeClips(byAuthor: "@alice")
+
+        #expect(viewModel.videos.map(\.id) == [bobs.id, carols.id])
+        #expect(viewModel.mapFilteredClips.map(\.id) == [bobs.id, carols.id])
+        #expect(viewModel.focusVideoID == nil)
+    }
+
+    @Test func aPendingFocusOnSomeoneElsesClipSurvivesRemovingAnAuthor() async {
+        let alices = clip("a1", by: "@alice")
+        let bobs = clip("b1", by: "@bob")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [alices, bobs], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        viewModel.requestFocus(on: bobs.id)
+
+        await viewModel.removeClips(byAuthor: "@alice")
+
+        #expect(viewModel.focusVideoID == bobs.id)
+        #expect(viewModel.videos.map(\.id) == [bobs.id])
+    }
+
+    /// The Worker stores a handle with its `@` and in lowercase; the one a block or a report carries is the one the
+    /// screen had, in whatever spelling, and a clip's author may be spelled either way too.
+    @Test(arguments: [("@alice", "@Alice"), ("@Alice", "@alice"), ("@alice", "alice"), ("@alice", " @ALICE ")])
+    func removeClipsByAuthorReadsHandlesTheWayTheWorkerStoresThem(authorName: String, handle: String) async {
+        let theirs = clip("a1", by: authorName)
+        let others = clip("b1", by: "@bob")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [theirs, others], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        await viewModel.removeClips(byAuthor: handle)
+
+        #expect(viewModel.videos.map(\.id) == [others.id])
+        #expect(viewModel.mapFilteredClips.map(\.id) == [others.id])
+    }
+
+    /// Review Focus 3: the clip on screen is the one blocked, whether it is the first, a middle or the last.
+    @Test(arguments: [0, 1, 2])
+    func removingTheFirstAMiddleOrTheLastOfThreeClipsByAuthorLeavesTheOtherTwoInOrder(position: Int) async {
+        let others = [clip("b1", by: "@bob"), clip("c1", by: "@carol")]
+        var clips = others
+        clips.insert(clip("a1", by: "@alice"), at: position)
+        let repo = MockFeedRepository(result: .success(FeedPage(items: clips, hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        await viewModel.removeClips(byAuthor: "@alice")
+
+        #expect(viewModel.videos.map(\.id) == others.map(\.id))
+        #expect(viewModel.mapFilteredClips.map(\.id) == others.map(\.id))
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    /// Review Focus 3, for a report of one clip.
+    @Test(arguments: [0, 1, 2])
+    func removingTheFirstAMiddleOrTheLastOfThreeClipsByIDLeavesTheOtherTwoInOrder(position: Int) async {
+        let others = [clip("b1", by: "@bob"), clip("c1", by: "@carol")]
+        let reported = clip("a1", by: "@alice")
+        var clips = others
+        clips.insert(reported, at: position)
+        let repo = MockFeedRepository(result: .success(FeedPage(items: clips, hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        await viewModel.removeClip(id: reported.id)
+
+        #expect(viewModel.videos.map(\.id) == others.map(\.id))
+        #expect(viewModel.mapFilteredClips.map(\.id) == others.map(\.id))
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    /// Review Focus 3, the only clip: the feed is loaded and has nothing, which is the state that shows "No clips to show yet".
+    @Test(arguments: [false, true])
+    func removingTheOnlyClipLeavesTheFeedLoadedAndEmpty(byAuthor: Bool) async {
+        let only = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [only], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        if byAuthor {
+            await viewModel.removeClips(byAuthor: "@alice")
+        } else {
+            await viewModel.removeClip(id: only.id)
+        }
+
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.mapFilteredClips.isEmpty)
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    /// Review Focus 3, the saved copy: the files forgotten are the person's clips on the feed, on the map and in the saved
+    /// copy, which keeps a clip the fresh page no longer lists. Nobody else's, and each file once.
+    @Test func removeClipsByAuthorForgetsTheFilesOfTheirListedMappedAndSavedClipsAndNoOthers() async {
+        let listedAndSaved = clip("a1", by: "@alice")
+        let others = clip("b1", by: "@bob")
+        let listedSpelledAnotherWay = clip("a2", by: "@Alice")
+        let mapOnly = clip("a3", by: "@alice")
+        let savedOnly = clip("a4", by: "@alice")
+        let savedOfSomeoneElse = clip("b2", by: "@bob")
+        let repo = RecordingFeedRepository(
+            result: .success(FeedPage(items: [listedAndSaved, others, listedSpelledAnotherWay], hasMore: false)))
+        repo.resultForCountry["TH"] = .success(FeedPage(items: [mapOnly, others], hasMore: false))
+        let cache = SavedClipsCache(saved: [listedAndSaved, savedOnly, savedOfSomeoneElse])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: "TH")
+
+        await viewModel.removeClips(byAuthor: "@alice")
+
+        let theirFiles = [listedAndSaved, listedSpelledAnotherWay, mapOnly, savedOnly].map(\.streamURL)
+        #expect(Set(cache.invalidated) == Set(theirFiles))
+        #expect(cache.invalidated.count == theirFiles.count, "a file is forgotten once, though two lists hold its clip")
+        #expect(viewModel.videos.map(\.id) == [others.id])
+        #expect(viewModel.mapFilteredClips.map(\.id) == [others.id])
+    }
+
+    /// A clip reported from a profile grid is on neither list, but the saved copy may still hold it: its file goes too, or
+    /// the clip would be the first one of the next cold start. Nobody else's file goes.
+    @Test func removeClipAlsoForgetsASavedCopyThatNeitherListHolds() async {
+        let reported = clip("a1", by: "@alice")
+        let listed = clip("b1", by: "@bob")
+        let savedOfSomeoneElse = clip("c1", by: "@carol")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [listed], hasMore: false)))
+        let cache = SavedClipsCache(saved: [reported, savedOfSomeoneElse])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+
+        await viewModel.removeClip(id: reported.id)
+
+        #expect(cache.invalidated == [reported.streamURL])
+        #expect(viewModel.videos.map(\.id) == [listed.id])
+    }
+
+    /// The clip is often on the feed, on the map and in the saved copy at once: its file goes once.
+    @Test func removeClipForgetsAFileOnceThoughTheFeedTheMapAndTheSavedCopyAllHoldTheClip() async {
+        let reported = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reported], hasMore: false)))
+        let cache = SavedClipsCache(saved: [reported])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+
+        await viewModel.removeClip(id: reported.id)
+
+        #expect(cache.invalidated == [reported.streamURL])
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.mapFilteredClips.isEmpty)
+    }
+
+    // MARK: - A clip taken off the feed under the comments that were open on it
+
+    /// The comments sheet of a clip closes when a report, a block or a delete takes the clip off the feed in the session
+    /// the sheet was opened under: the view asks this as the feed's clips change.
+    @Test func aClipTakenOffTheFeedHasLeftItForTheSessionTheCommentsOpenedUnder() async {
+        let reported = clip("a1", by: "@alice")
+        let others = clip("b1", by: "@bob")
+        let theirs = clip("a2", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reported, others, theirs], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        let session = viewModel.sessionGeneration
+        #expect(!viewModel.clipLeftTheFeed(reported.id, sinceSession: session), "still listed")
+
+        await viewModel.removeClip(id: reported.id)
+        #expect(viewModel.clipLeftTheFeed(reported.id, sinceSession: session), "reported")
+        #expect(!viewModel.clipLeftTheFeed(others.id, sinceSession: session), "another clip's comments stay")
+
+        await viewModel.removeClips(byAuthor: "@alice")
+        #expect(viewModel.clipLeftTheFeed(theirs.id, sinceSession: session), "its owner was blocked")
+        #expect(!viewModel.clipLeftTheFeed(others.id, sinceSession: session))
+    }
+
+    /// A session that ends empties the feed too, and a guest keeps reading the comments of the clip they were on: that is
+    /// no clip taken off.
+    @Test func aSessionChangeEmptiesTheFeedButTakesNoClipOffForTheSheetOpenedBefore() async {
+        let reading = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [reading], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+        let session = viewModel.sessionGeneration
+
+        viewModel.resetForSessionChange()
+
+        #expect(viewModel.videos.isEmpty)
+        #expect(!viewModel.clipLeftTheFeed(reading.id, sinceSession: session))
+    }
+
+    @Test func removeClipsByAuthorWithNoClipOnScreenLeavesTheFeedAndTheCacheAlone() async {
+        let bobs = clip("b1", by: "@bob")
+        let noAuthor = clip("x1", by: nil)
+        let cache = SavedClipsCache(saved: [bobs, noAuthor])
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [bobs, noAuthor], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo), startupCache: cache)
+        await viewModel.reload()
+        await viewModel.loadMapClips(country: nil)
+        viewModel.requestFocus(on: bobs.id)
+
+        await viewModel.removeClips(byAuthor: "@alice")
+
+        #expect(viewModel.videos.map(\.id) == [bobs.id, noAuthor.id])
+        #expect(viewModel.mapFilteredClips.map(\.id) == [bobs.id, noAuthor.id])
+        #expect(viewModel.focusVideoID == bobs.id)
+        #expect(cache.invalidated.isEmpty)
     }
 }

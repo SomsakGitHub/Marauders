@@ -269,6 +269,42 @@ final class CommentsViewModel {
         onCountChange(-1)
     }
 
+    /// Takes off the list what a report or a block hid: one comment, or every comment of a person. A clip is not in this
+    /// list, so that effect changes nothing here. The rail is not told: the clip still has these comments, and the count
+    /// it shows is the Worker's, which counts what the viewer cannot see too. A hidden comment stays out of every later
+    /// answer, as a deleted one does, and a list emptied while older comments exist loads them.
+    func apply(_ effects: [ModerationEffect]) {
+        var droppedRows = false
+        for effect in effects {
+            switch effect {
+            case .comment(let id):
+                // Kept out even when it is not listed (yet): a page that was out meanwhile may still bring it.
+                deletedIDs.insert(id)
+                // Hidden first: a `||` with `droppedRows` on its left would skip the hide once an earlier effect dropped rows.
+                let dropped = hide { $0.id == id }
+                droppedRows = droppedRows || dropped
+            case .account(let handle):
+                let person = UserHandle.normalized(handle)
+                let dropped = hide { $0.authorName.map(UserHandle.normalized) == person }
+                droppedRows = droppedRows || dropped
+            case .clip:
+                break
+            }
+        }
+        guard droppedRows, comments.isEmpty else { return }
+        Task { await refillIfEmptied() }
+    }
+
+    /// Drops the rows `isHidden` picks, and counts the change like a delete, so a request that was out meanwhile asks again
+    /// and cannot bring them back. Answers whether a row was listed.
+    private func hide(where isHidden: (Comment) -> Bool) -> Bool {
+        let hidden = comments.filter(isHidden)
+        comments.removeAll(where: isHidden)
+        deletedIDs.formUnion(hidden.map(\.id))
+        changeCount += 1
+        return !hidden.isEmpty
+    }
+
     /// Deleting every comment on screen while older ones exist would say "No comments yet"; fetch the older ones instead.
     private func refillIfEmptied() async {
         guard comments.isEmpty, hasMore, !isReloading else { return }

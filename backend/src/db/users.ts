@@ -194,7 +194,12 @@ export async function getUserProfile(
   };
 }
 
-/** `viewerID` is the signed-in viewer asking, or null for a guest; it only decides `followedByViewer`. */
+/**
+ * `viewerID` is the signed-in viewer asking, or null for a guest. It decides `followedByViewer`, and whether the account
+ * is there for the viewer at all: a block between the two, in either direction, finds no row (the hidden rule of the
+ * spec's section 7 for a person, the block test alone), so the caller answers `profile not found` as it does for an
+ * account that does not exist. A null viewer matches no block. The counts are not filtered.
+ */
 export async function getPublicAccountByHandle(
   databaseUrl: string,
   handle: string,
@@ -214,6 +219,9 @@ export async function getPublicAccountByHandle(
         WHERE f.follower_user_id = ${viewerID}::uuid AND f.followed_user_id = u.id) AS followed_by_viewer
     FROM app_users u
     WHERE u.handle = ${handle}
+      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+        WHERE (b.blocker_user_id = ${viewerID}::uuid AND b.blocked_user_id = u.id)
+          OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerID}::uuid))
   `) as {
     id: string;
     handle: string;

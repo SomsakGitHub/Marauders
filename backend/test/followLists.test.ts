@@ -38,6 +38,10 @@ function statement(pattern: RegExp) {
   return queries.find((query) => pattern.test(query.text));
 }
 
+// The lookup of the profile's account: its id by handle, found only when no block joins it and the viewer
+// (test/moderation/people.test.ts pins the rule).
+const OWNER_LOOKUP = /^\s*SELECT u\.id FROM app_users u\s+WHERE u\.handle = \?/;
+
 function databaseError(code: string): Error {
   return Object.assign(new Error(`database failure ${code} secret-detail`), { code });
 }
@@ -58,7 +62,7 @@ function script(s: Script = {}): void {
       if (s.failWith) throw s.failWith;
       return s.pageRows ?? [];
     }
-    if (folded(query.text).trim() === "SELECT id FROM app_users WHERE handle = ?") return s.ownerRows ?? [{ id: ALICE }];
+    if (OWNER_LOOKUP.test(query.text)) return s.ownerRows ?? [{ id: ALICE }];
     throw new Error(`unexpected statement: ${query.text}`);
   });
 }
@@ -84,8 +88,9 @@ describe("GET /v1/users/:handle/followers and /following", () => {
     assert.ok(page, "a page is read");
     assert.match(folded(page.text), /JOIN app_users u ON u\.id = f\.follower_user_id WHERE f\.followed_user_id = \?::uuid/);
     assert.match(folded(page.text), /ORDER BY f\.created_at DESC, f\.follower_user_id ASC LIMIT \?/);
-    // The viewer twice (follow state, own row), then the profile's owner, then four NULLs for "no cursor", then limit + 1.
-    assert.deepEqual(page.values, [VIEWER, VIEWER, ALICE, null, null, null, null, 3]);
+    // The viewer twice (follow state, own row), then the profile's owner, then four NULLs for "no cursor", then the viewer
+    // twice more for the block rule (test/moderation/people.test.ts), then limit + 1.
+    assert.deepEqual(page.values, [VIEWER, VIEWER, ALICE, null, null, null, null, VIEWER, VIEWER, 3]);
   });
 
   it("reads the accounts a profile follows for /following", async () => {
@@ -203,8 +208,8 @@ describe("GET /v1/users/:handle/followers and /following", () => {
     assert.equal(res.status, 404);
     assert.deepEqual(await res.json(), { error: "profile not found" });
     assert.equal(statement(/FROM user_follows f\b/), undefined);
-    const lookup = queries.find((query) => folded(query.text).trim() === "SELECT id FROM app_users WHERE handle = ?");
-    assert.deepEqual(lookup?.values, ["@nobody"]);
+    const lookup = statement(OWNER_LOOKUP);
+    assert.deepEqual(lookup?.values, ["@nobody", VIEWER, VIEWER]);
   });
 
   it("finds the account by its handle whatever the case, with or without the @", async () => {
@@ -214,8 +219,8 @@ describe("GET /v1/users/:handle/followers and /following", () => {
       script();
       const res = await call(`/v1/users/${handle}/followers`, token);
       assert.equal(res.status, 200, handle);
-      const lookup = queries.find((query) => folded(query.text).trim() === "SELECT id FROM app_users WHERE handle = ?");
-      assert.deepEqual(lookup?.values, ["@alice"], handle);
+      const lookup = statement(OWNER_LOOKUP);
+      assert.deepEqual(lookup?.values, ["@alice", VIEWER, VIEWER], handle);
     }
   });
 

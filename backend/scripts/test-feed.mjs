@@ -29,11 +29,13 @@ for (const cursor of ['', '&cursor=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']) {
   const response = await get('/v1/feed?limit=2' + cursor, 'Bearer ' + token);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).viewerID, userId);
-  // The viewer's own clips are part of the feed: nothing filters on the owner, and the viewer is not a query parameter.
+  // The viewer's own clips are part of the feed: nothing filters on the owner. The viewer is a query parameter only for the
+  // hidden rule (a block with the clip's owner in either direction, and the viewer's own report: three places), and no
+  // one can block or report themself. test/moderation/feedAndProfile.test.ts pins the rule itself.
   const query = globalThis.feedQueries.at(-1);
   assert.doesNotMatch(query.text, /owner_user_id\s+(IS DISTINCT FROM|<>|!=)/);
   assert.doesNotMatch(query.text, /WHERE[^]*owner_user_id\s*=/);
-  assert.ok(!query.values.includes(userId), 'the feed must not leave out the viewer\'s own clips');
+  assert.equal(query.values.filter(value => value === userId).length, 3, 'the viewer is bound only by the hidden rule, so the feed does not leave out their own clips');
   assert.match(query.text, /FROM feed_videos v/);
   assert.match(query.text, /ORDER BY v\.sort_order DESC, v\.created_at DESC, v\.id DESC/);
   assert.equal(response.headers.get('cache-control'), 'private, max-age=0, no-store');
@@ -42,14 +44,15 @@ const guest = await get('/v1/feed?limit=2');
 assert.equal(guest.status, 200);
 assert.equal((await guest.json()).viewerID, null);
 assert.ok(!globalThis.feedQueries.at(-1).values.includes(userId));
-// A signed-in and a guest feed ask the database the same question.
+// A signed-in and a guest feed ask the database the same statement: the guest's holds null where the viewer's holds the
+// viewer's id (the hidden rule's three places), and nothing else differs.
 const withSession = await get('/v1/feed?limit=2&country=TH', 'Bearer ' + token);
 const asGuest = await get('/v1/feed?limit=2&country=TH');
 assert.equal(withSession.status, 200);
 assert.equal(asGuest.status, 200);
 const [signedInQuery, guestQuery] = globalThis.feedQueries.slice(-2);
 assert.equal(signedInQuery.text, guestQuery.text);
-assert.deepEqual(signedInQuery.values, guestQuery.values);
+assert.deepEqual(signedInQuery.values.map(value => (value === userId ? null : value)), guestQuery.values);
 const map = await get('/v1/map/clips?limit=2&country=TH', 'Bearer ' + token);
 assert.equal(map.status, 200);
 // The map reads exactly what the feed reads.

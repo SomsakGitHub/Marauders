@@ -285,6 +285,61 @@ final class StubFollowListRepository: FollowListRepository, @unchecked Sendable 
     }
 }
 
+final class StubReportRepository: ReportRepository, @unchecked Sendable {
+    /// One result per call, in order; the last one repeats when the queue runs out.
+    var results: [Result<ReportReceipt, Error>]
+    /// The gate: runs with the number of calls made so far while the request is "in flight", so a test can hold a call
+    /// there and interleave another action (a second tap, a dismissal).
+    var beforeReturn: (@Sendable (Int) async -> Void)?
+    /// Every report that reached the repository, in order, the ones that failed included.
+    private(set) var submissions: [ReportSubmission] = []
+
+    init(results: [Result<ReportReceipt, Error>] = [.success(ReportReceipt(blocked: false))]) {
+        self.results = results
+    }
+
+    func report(_ submission: ReportSubmission) async throws -> ReportReceipt {
+        let index = min(submissions.count, results.count - 1)
+        submissions.append(submission)
+        await beforeReturn?(submissions.count)
+        return try results[index].get()
+    }
+}
+
+final class StubUserBlockRepository: UserBlockRepository, @unchecked Sendable {
+    /// One result per `setBlocked` call, in order; the last one repeats when the queue runs out.
+    var setResults: [Result<Void, Error>]
+    /// One result per `blockedAccounts` call, in order; the last one repeats when the queue runs out.
+    var listResults: [Result<[BlockedAccount], Error>]
+    /// The gates: each runs with the number of calls of its kind made so far while the request is "in flight".
+    var beforeSetReturns: (@Sendable (Int) async -> Void)?
+    var beforeListReturns: (@Sendable (Int) async -> Void)?
+    private(set) var setCalls: [(blocked: Bool, handle: String)] = []
+    private(set) var listCallCount = 0
+
+    init(
+        setResults: [Result<Void, Error>] = [.success(())],
+        listResults: [Result<[BlockedAccount], Error>] = [.success([])]
+    ) {
+        self.setResults = setResults
+        self.listResults = listResults
+    }
+
+    func setBlocked(_ blocked: Bool, handle: String) async throws {
+        let index = min(setCalls.count, setResults.count - 1)
+        setCalls.append((blocked, handle))
+        await beforeSetReturns?(setCalls.count)
+        try setResults[index].get()
+    }
+
+    func blockedAccounts() async throws -> [BlockedAccount] {
+        let index = min(listCallCount, listResults.count - 1)
+        listCallCount += 1
+        await beforeListReturns?(listCallCount)
+        return try listResults[index].get()
+    }
+}
+
 final class StubAvatarImagePreparer: AvatarImagePreparing, @unchecked Sendable {
     var result: Data?
 

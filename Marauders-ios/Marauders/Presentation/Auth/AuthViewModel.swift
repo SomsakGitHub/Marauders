@@ -418,6 +418,10 @@ final class AuthViewModel {
             return String(localized: "Invalid sign-in response")
         case AuthAPIError.refreshRejected:
             return String(localized: "Your session has ended. Please sign in again.")
+        case AuthAPIError.serverError(403):
+            // The Worker's answer for an Apple ID the owner has banned. Trying again cannot help, which "failed" would
+            // hint at.
+            return String(localized: "This Apple ID can't be used with Marauders.")
         case AuthAPIError.serverError(500...599):
             return String(localized: "The service is temporarily unavailable. Please try again.")
         case is AuthAPIError:

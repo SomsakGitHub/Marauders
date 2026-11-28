@@ -114,6 +114,16 @@
         }
       }
     },
+    "Add details (optional)" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มรายละเอียด (ไม่บังคับ)"
+          }
+        }
+      }
+    },
     "AI audio in %@ · Change audio" : {
       "localizations" : {
         "th" : {
@@ -264,6 +274,16 @@
         }
       }
     },
+    "Also block %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ด้วย"
+          }
+        }
+      }
+    },
     "An upload is already in progress" : {
       "localizations" : {
         "th" : {
@@ -330,6 +350,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เป็นคนแรกที่แสดงความคิดเห็น"
+          }
+        }
+      }
+    },
+    "Block" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก"
+          }
+        }
+      }
+    },
+    "Block %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@"
+          }
+        }
+      }
+    },
+    "Block %@?" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ไหม?"
+          }
+        }
+      }
+    },
+    "Blocked %@. You can undo this in Settings." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ แล้ว ย้อนกลับได้ที่ การตั้งค่า"
+          }
+        }
+      }
+    },
+    "Blocked accounts" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บัญชีที่บล็อก"
           }
         }
       }
@@ -716,6 +786,16 @@
         }
       }
     },
+    "Couldn't block %@. Please try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ไม่สำเร็จ โปรดลองอีกครั้ง"
+          }
+        }
+      }
+    },
     "Couldn't change location sharing" : {
       "localizations" : {
         "th" : {
@@ -932,6 +1012,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แปลความคิดเห็นนี้ไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Couldn't unblock %@. Please try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลิกบล็อก %@ ไม่สำเร็จ โปรดลองอีกครั้ง"
           }
         }
       }
@@ -1346,6 +1436,26 @@
         }
       }
     },
+    "Harassment or bullying" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การคุกคามหรือการกลั่นแกล้ง"
+          }
+        }
+      }
+    },
+    "Hate" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ความเกลียดชัง"
+          }
+        }
+      }
+    },
     "Installed" : {
       "localizations" : {
         "th" : {
@@ -1609,6 +1719,16 @@
         }
       }
     },
+    "More" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มเติม"
+          }
+        }
+      }
+    },
     "Names the language of a clip and transcribes Dutch · about %lld MB" : {
       "localizations" : {
         "th" : {
@@ -1799,6 +1919,16 @@
         }
       }
     },
+    "Nudity or sexual content" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาพเปลือยหรือเนื้อหาทางเพศ"
+          }
+        }
+      }
+    },
     "OK" : {
       "localizations" : {
         "th" : {
@@ -1885,6 +2015,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เสียงต้นฉบับ · เลือกเสียง"
+          }
+        }
+      }
+    },
+    "People you block can't see your clips, comments or location, and you can't see theirs. They aren't told." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คนที่คุณบล็อกจะไม่เห็นคลิป ความคิดเห็น หรือตำแหน่งของคุณ และคุณจะไม่เห็นของพวกเขา พวกเขาจะไม่ได้รับแจ้ง"
           }
         }
       }
@@ -2049,12 +2189,52 @@
         }
       }
     },
+    "Report" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงาน"
+          }
+        }
+      }
+    },
+    "Report %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงาน %@"
+          }
+        }
+      }
+    },
     "Report this audio" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "รายงานเสียงนี้"
+          }
+        }
+      }
+    },
+    "Report this clip" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงานคลิปนี้"
+          }
+        }
+      }
+    },
+    "Report this comment" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงานความคิดเห็นนี้"
           }
         }
       }
@@ -2139,6 +2319,16 @@
         }
       }
     },
+    "Send" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่ง"
+          }
+        }
+      }
+    },
     "Server responded with status %lld" : {
       "localizations" : {
         "th" : {
@@ -2205,6 +2395,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แชร์ตำแหน่งของคุณไหม?"
+          }
+        }
+      }
+    },
+    "Shares private information" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดเผยข้อมูลส่วนตัว"
           }
         }
       }
@@ -2370,6 +2570,26 @@
         }
       }
     },
+    "Something else" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อย่างอื่น"
+          }
+        }
+      }
+    },
+    "Spam" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สแปม"
+          }
+        }
+      }
+    },
     "Speech recognition" : {
       "localizations" : {
         "th" : {
@@ -2410,6 +2630,36 @@
         }
       }
     },
+    "Thanks. We blocked %@ and will review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราบล็อก %@ แล้ว และจะตรวจสอบ"
+          }
+        }
+      }
+    },
+    "Thanks. We hid this for you and will review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราซ่อนรายการนี้ให้คุณแล้ว และจะตรวจสอบ"
+          }
+        }
+      }
+    },
+    "Thanks. We'll review it." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอบคุณ เราจะตรวจสอบ"
+          }
+        }
+      }
+    },
     "That handle is already taken" : {
       "localizations" : {
         "th" : {
@@ -2426,6 +2676,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "นี่ไม่ใช่ Apple ID ที่คุณใช้เข้าสู่ระบบ"
+          }
+        }
+      }
+    },
+    "That's no longer available." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายการนี้ไม่มีให้ดูแล้ว"
           }
         }
       }
@@ -2526,6 +2786,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "พื้นที่ว่างไม่พอสำหรับโมเดลตรวจภาษา เคลียร์พื้นที่แล้วลองอีกครั้ง ตอนนี้ลองฟังเสียงต้นฉบับ"
+          }
+        }
+      }
+    },
+    "They won't see your clips, comments or location, and you won't see theirs. They won't be told." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "พวกเขาจะไม่เห็นคลิป ความคิดเห็น หรือตำแหน่งของคุณ และคุณจะไม่เห็นของพวกเขา พวกเขาจะไม่ได้รับแจ้ง"
+          }
+        }
+      }
+    },
+    "This Apple ID can't be used with Marauders." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้ Apple ID นี้กับ Marauders ไม่ได้"
           }
         }
       }
@@ -2890,6 +3170,16 @@
         }
       }
     },
+    "Unblock" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลิกบล็อก"
+          }
+        }
+      }
+    },
     "Unknown user" : {
       "localizations" : {
         "th" : {
@@ -3090,6 +3380,16 @@
         }
       }
     },
+    "Violence or dangerous acts" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ความรุนแรงหรือการกระทำที่อันตราย"
+          }
+        }
+      }
+    },
     "We couldn't finish deleting your account. Please try again." : {
       "localizations" : {
         "th" : {
@@ -3136,6 +3436,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "คุณมีคลิปมากกว่า %lld คลิป โปรดลบบางคลิปจากโปรไฟล์ก่อน แล้วลองอีกครั้ง"
+          }
+        }
+      }
+    },
+    "You haven't blocked anyone." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คุณยังไม่ได้บล็อกใคร"
           }
         }
       }

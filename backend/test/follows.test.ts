@@ -221,7 +221,8 @@ describe("GET /v1/users/:handle follow fields", () => {
     const lookup = statement(/WHERE u\.handle = \?/);
     assert.match(folded(lookup!.text), /\(SELECT count\(\*\) FROM user_follows f WHERE f\.followed_user_id = u\.id\)::int AS follower_count/);
     assert.match(folded(lookup!.text), /\(SELECT count\(\*\) FROM user_follows f WHERE f\.follower_user_id = u\.id\)::int AS following_count/);
-    assert.deepEqual(lookup!.values, [null, "@alice"], "a guest is asked about as nobody");
+    // The viewer is bound for the follow lookup and again in each direction of the block test.
+    assert.deepEqual(lookup!.values, [null, "@alice", null, null], "a guest is asked about as nobody");
   });
 
   it("tells a signed-in viewer whether they follow the account", async () => {
@@ -232,7 +233,7 @@ describe("GET /v1/users/:handle follow fields", () => {
     assert.equal(body.followedByViewer, true);
     assert.equal(body.isViewer, false);
     assert.deepEqual(body.videos.map(video => [video.postedByViewer, video.authorFollowedByViewer]), [[false, true]]);
-    assert.deepEqual(statement(/WHERE u\.handle = \?/)?.values, [VIEWER, "@alice"]);
+    assert.deepEqual(statement(/WHERE u\.handle = \?/)?.values, [VIEWER, "@alice", VIEWER, VIEWER]);
   });
 
   it("tells a viewer when the profile is their own, whatever the case of the ids", async () => {
@@ -305,8 +306,9 @@ describe("GET /v1/feed follow fields", () => {
     ]);
     const relations = statement(/AS posted_by_viewer/);
     assert.deepEqual(relations?.values, [VIEWER, VIEWER, [VIDEO, OTHER_VIDEO]]);
-    // The feed query itself does not know the viewer.
-    assert.ok(!statement(/FROM feed_videos v\s+LEFT JOIN/)?.values.includes(VIEWER));
+    // The feed query knows the viewer only to hide what they blocked or reported (test/moderation/feedAndProfile.test.ts);
+    // what each author is to them is the query above.
+    assert.ok(statement(/FROM feed_videos v\s+LEFT JOIN/)?.values.includes(VIEWER));
   });
 
   it("leaves a clip the lookup did not answer for as neither", async () => {

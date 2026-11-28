@@ -38,6 +38,8 @@ struct ProfileView: View {
                     content
                 }
             }
+            // The screen a pushed profile pops back to hosts the banner, below the navigation bar, as the follow list does.
+            .moderationBanner()
             .confirmationDialog(
                 "Delete this clip?",
                 isPresented: deletionBinding,
@@ -98,7 +100,8 @@ struct ProfileView: View {
                 onDelete: {
                     selectedClip = nil
                     pendingDeletion = clip
-                }
+                },
+                isSignedIn: navigation.authViewModel.isSignedIn
             )
         }
         .alert("Couldn't delete clip", isPresented: deleteErrorBinding) {

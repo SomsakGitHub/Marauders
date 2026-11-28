@@ -37,11 +37,40 @@ final class FollowListViewModel {
     /// True while the newest reload is in flight. The list stays on screen, but it must not grow under the refresh.
     @ObservationIgnored private var isReloading = false
     private let loadList: LoadFollowListUseCase
+    /// The accounts the viewer has blocked, shared with every screen that lists people. Without it every row is shown.
+    private let blocked: BlockedHandles?
 
-    init(handle: String, kind: FollowListKind, loadList: LoadFollowListUseCase) {
+    init(handle: String, kind: FollowListKind, loadList: LoadFollowListUseCase, blocked: BlockedHandles? = nil) {
         self.handle = handle
         self.kind = kind
         self.loadList = loadList
+        self.blocked = blocked
+    }
+
+    /// What the screen shows: `entries` without the accounts the viewer has blocked. It is read when drawn, so a block
+    /// takes a row off at once, an unblock brings it back, and a page that was asked for before a block does not show
+    /// the person after it.
+    var visibleEntries: [FollowListEntry] {
+        guard let blocked else { return entries }
+        return entries.filter { !blocked.isHidden($0.handle) }
+    }
+
+    /// Whether the list has nothing to show and never will: no row the viewer can see, and no page left to ask for. A list
+    /// whose loaded rows are all blocked while the Worker holds more is not empty: the screen asks for the next page
+    /// (`loadMoreWhileNothingIsShown()`) instead of saying "No followers yet". Read it when `state` is `.loaded`.
+    var isEmpty: Bool { visibleEntries.isEmpty && !hasMore }
+
+    /// Asks for the next page when every row loaded is one the viewer blocked, and again for as long as what has loaded
+    /// stays hidden. With no row on screen none appears to ask, so `loadMoreIfNeeded(currentItem:)` is never called and
+    /// the list would stop. The screen calls this from a task of its own. It stops at the first page that shows a row, at
+    /// the end of the list, at a page that failed (the screen offers "Try Again") and once its task is cancelled, which
+    /// SwiftUI does when the viewer leaves the list.
+    func loadMoreWhileNothingIsShown() async {
+        while !Task.isCancelled, state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading,
+            visibleEntries.isEmpty
+        {
+            await loadMore()
+        }
     }
 
     func loadIfNeeded() async {
@@ -83,11 +112,14 @@ final class FollowListViewModel {
         }
     }
 
-    /// Called as `entry` appears; fetches the next page when it is near the end of the list.
+    /// Called as `entry` appears; fetches the next page when it is near the end of the list the screen shows. The distance
+    /// is measured over `visibleEntries`: when the last rows loaded are blocked, no row the viewer can see is ever near the
+    /// end of `entries`, and the list would stop paging.
     func loadMoreIfNeeded(currentItem entry: FollowListEntry) async {
-        guard state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading,
-            let index = entries.firstIndex(where: { $0.id == entry.id }),
-            index >= entries.count - FollowListRules.prefetchDistance
+        guard state == .loaded, hasMore, !isLoadingMore, !loadMoreFailed, !isReloading else { return }
+        let shown = visibleEntries
+        guard let index = shown.firstIndex(where: { $0.id == entry.id }),
+            index >= shown.count - FollowListRules.prefetchDistance
         else { return }
         await loadMore()
     }

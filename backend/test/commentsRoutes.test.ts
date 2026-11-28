@@ -130,11 +130,12 @@ describe("GET /v1/videos/:id/comments", () => {
     assert.deepEqual(await res.json(), {
       items: [{
         id: COMMENT_A, body: "Great spot", language: null, createdAt: "2026-10-30T10:00:00.123Z",
-        authorName: "alice", authorAvatarURL: null, canDelete: false,
+        authorName: "alice", authorAvatarURL: null, canDelete: false, postedByViewer: false,
       }],
       nextCursor: null,
     });
-    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, null, null, VIDEO, 31]);
+    // The clip, the cursor twice, the clip again, the hidden rule's three places (null for a guest), the page size.
+    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, null, null, VIDEO, null, null, null, 31]);
     assert.match(sqlOf(/FROM comments c/), /ORDER BY c\.created_at DESC, c\.id DESC/);
   });
 
@@ -158,7 +159,7 @@ describe("GET /v1/videos/:id/comments", () => {
     script({ listRows: [] });
     const res = await call("GET", `/v1/videos/${VIDEO}/comments?limit=2&cursor=${COMMENT_B}`);
     assert.equal(res.status, 200);
-    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, COMMENT_B, COMMENT_B, VIDEO, 3]);
+    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, COMMENT_B, COMMENT_B, VIDEO, null, null, null, 3]);
     // Older than the cursor: a `>` here would page forward into the comments already shown.
     assert.match(sqlOf(/FROM comments c/), /\(c\.created_at, c\.id\) < \(/);
   });
@@ -167,7 +168,7 @@ describe("GET /v1/videos/:id/comments", () => {
     script({ listRows: [] });
     const res = await call("GET", `/v1/videos/${VIDEO}/comments?limit=&cursor=`);
     assert.equal(res.status, 200);
-    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, null, null, VIDEO, 31]);
+    assert.deepEqual(statement(/FROM comments c/)?.values, [VIDEO, null, null, VIDEO, null, null, null, 31]);
   });
 
   it("accepts any page size from 1 to 50 and asks the database for one row more", async () => {
@@ -177,8 +178,8 @@ describe("GET /v1/videos/:id/comments", () => {
       const res = await call("GET", `/v1/videos/${VIDEO}/comments?limit=${limit}`);
       assert.equal(res.status, 200, `limit=${limit}`);
     }
-    // The extra row is how the route knows whether another page exists.
-    const asked = queries.filter((query) => /FROM comments c/.test(query.text)).map((query) => query.values[4]);
+    // The extra row is how the route knows whether another page exists. The page size is the last value, after the hidden rule's.
+    const asked = queries.filter((query) => /FROM comments c/.test(query.text)).map((query) => query.values[7]);
     assert.deepEqual(asked, sizes.map((limit) => limit + 1));
   });
 
@@ -267,7 +268,8 @@ describe("POST /v1/videos/:id/comments", () => {
     assert.equal(json.comment.body, "Nice place");
     assert.equal(json.comment.language, "th");
     assert.equal(json.comment.canDelete, true);
-    assert.deepEqual(statement(/INSERT INTO comments/)?.values, [VIEWER, "Nice place", "th", VIDEO]);
+    // The author, the text, the language, the clip, then the author in the hidden-clip rule's three places.
+    assert.deepEqual(statement(/INSERT INTO comments/)?.values, [VIEWER, "Nice place", "th", VIDEO, VIEWER, VIEWER, VIEWER]);
   });
 
   it("stores no language when the client sends none or an unsupported one", async () => {
@@ -579,11 +581,27 @@ describe("the statements the comments routes run", () => {
   beforeEach(() => resetFakeNeon());
 
   const commentColumns = "u.handle, u.avatar_url, v.owner_user_id AS clip_owner_id";
+  // The hidden rule of the spec's section 7 as these statements write it, whitespace folded: the viewer is the placeholder,
+  // `owner` the column of the person it is compared with (the clip's owner, or a comment's author). test/moderation/
+  // clipActions.test.ts proves what each placeholder holds.
+  const notBlockedBy = (owner: string) => [
+    "NOT EXISTS (SELECT 1 FROM user_blocks b",
+    `WHERE (b.blocker_user_id = ?::uuid AND b.blocked_user_id = ${owner})`,
+    `OR (b.blocker_user_id = ${owner} AND b.blocked_user_id = ?::uuid))`,
+  ].join(" ");
+  const notReportedAs = (target: string, column: string) =>
+    `NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = ?::uuid AND r.${target} = ${column})`;
 
   it("list a clip's comments newest first, each with its author and the clip's owner", async () => {
     script({ listRows: [] });
     await call("GET", `/v1/videos/${VIDEO}/comments`);
-    assert.equal(sqlOf(/SELECT 1 FROM feed_videos/), "SELECT 1 FROM feed_videos WHERE id = ?::uuid LIMIT 1");
+    assert.equal(sqlOf(/SELECT 1 FROM feed_videos/).trim(), [
+      "SELECT 1 FROM feed_videos v",
+      "WHERE v.id = ?::uuid",
+      `AND ${notBlockedBy("v.owner_user_id")}`,
+      `AND ${notReportedAs("target_video_id", "v.id")}`,
+      "LIMIT 1",
+    ].join(" "));
     assert.equal(sqlOf(/FROM comments c/).trim(), [
       `SELECT c.id, c.body, c.language, c.created_at, c.author_user_id, ${commentColumns}`,
       "FROM comments c",
@@ -592,6 +610,8 @@ describe("the statements the comments routes run", () => {
       "WHERE c.video_id = ?::uuid",
       "AND (?::uuid IS NULL OR (c.created_at, c.id) < (",
       "SELECT created_at, id FROM comments WHERE id = ?::uuid AND video_id = ?::uuid))",
+      `AND ${notBlockedBy("c.author_user_id")}`,
+      `AND ${notReportedAs("target_comment_id", "c.id")}`,
       "ORDER BY c.created_at DESC, c.id DESC",
       "LIMIT ?",
     ].join(" "));
@@ -604,6 +624,8 @@ describe("the statements the comments routes run", () => {
       "WITH inserted AS (",
       "INSERT INTO comments (video_id, author_user_id, body, language)",
       "SELECT v.id, ?::uuid, ?, ? FROM feed_videos v WHERE v.id = ?::uuid",
+      `AND ${notBlockedBy("v.owner_user_id")}`,
+      `AND ${notReportedAs("target_video_id", "v.id")}`,
       "RETURNING id, body, language, created_at, author_user_id, video_id)",
       `SELECT i.id, i.body, i.language, i.created_at, i.author_user_id, ${commentColumns}`,
       "FROM inserted i JOIN app_users u ON u.id = i.author_user_id JOIN feed_videos v ON v.id = i.video_id",
