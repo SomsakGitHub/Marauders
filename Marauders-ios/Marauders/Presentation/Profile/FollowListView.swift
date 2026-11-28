@@ -61,6 +61,9 @@ struct FollowListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("followList.root")
+        // A profile pushed from a row pops back to this list when the viewer blocks or reports its person: the banner is
+        // shown here, below the navigation bar.
+        .moderationBanner()
         .task(id: LoadKey(kind: selectedKind, isSignedIn: isSignedIn)) {
             await showSelectedList()
         }

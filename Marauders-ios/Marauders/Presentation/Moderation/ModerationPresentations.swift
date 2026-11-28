@@ -7,14 +7,12 @@ import SwiftUI
 
 extension View {
     /// Everything a screen that offers Report and Block shows when the viewer takes one up: the report sheet for `report`,
-    /// the block alert for `block`, and the banner that tells the viewer what was done. The routes are the host's, so it
-    /// can pause what it plays while either is set. It reads `moderationViewModel` from the environment; without one
-    /// nothing is shown.
+    /// the block alert for `block`, and the banner that tells the viewer what was done (`moderationBanner()`). The routes
+    /// are the host's, so it can pause what it plays while either is set. It reads `moderationViewModel` from the
+    /// environment; without one nothing is shown.
     ///
-    /// The banner belongs to a container, not to a screen: a tab's root or a navigation stack, or a sheet or cover of
-    /// its own. A screen's banner leaves with the screen, and a report or a block often takes the screen with it. So a
-    /// screen that lives inside a container which hosts `moderationBanner()` passes `showsBanner: false`, and the
-    /// container's is the only one.
+    /// Inside a navigation stack, apply it to the screen's content, not around the stack, so the banner sits below the
+    /// navigation bar.
     ///
     /// `onHidden` hears what a finished report or block took off the screen, for the host's own screen only (a comment
     /// list drops the row, a profile closes). It never writes anything global: the feed, the map's pins, the saved
@@ -22,16 +20,18 @@ extension View {
     func moderationPresentations(
         report: Binding<ReportRoute?>,
         block: Binding<BlockRoute?>,
-        onHidden: @escaping ([ModerationEffect]) -> Void = { _ in },
-        showsBanner: Bool = true
+        onHidden: @escaping ([ModerationEffect]) -> Void = { _ in }
     ) -> some View {
-        modifier(ModerationPresentations(report: report, block: block, onHidden: onHidden, showsBanner: showsBanner))
+        modifier(ModerationPresentations(report: report, block: block, onHidden: onHidden))
     }
 
-    /// The banner that tells the viewer what a report or a block did, over the top of the view it is applied to. Host
-    /// it once per container (a tab's root, a navigation stack), as the outermost modifier, so it stays up while a
-    /// screen inside the container closes. It reads `moderationViewModel` from the environment, which clears the text
-    /// after a few seconds; without one nothing is shown.
+    /// The banner that tells the viewer what a report or a block did: a pill at the top of the view, for a few seconds.
+    /// A report or a block often closes or pops the screen it was made on, so what the viewer reads is the banner of the
+    /// screen they land on, and each screen that can be that screen hosts one. Inside a navigation stack the host is the
+    /// screen's own content, below the navigation bar: an overlay around the stack itself is laid out over the bar and
+    /// hides its buttons. Only the top screen of a stack, and the top presentation, is on screen, and so is its copy: a
+    /// covered screen's copy is not, so there is one pill at a time. It reads `moderationViewModel` from the environment;
+    /// without one nothing is shown.
     func moderationBanner() -> some View {
         modifier(ModerationBanner())
     }
@@ -62,14 +62,10 @@ private struct ModerationPresentations: ViewModifier {
     @Binding var report: ReportRoute?
     @Binding var block: BlockRoute?
     let onHidden: ([ModerationEffect]) -> Void
-    /// Constant for a host, so the view's identity never changes under it.
-    let showsBanner: Bool
     @Environment(\.moderationViewModel) private var moderation
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        let presenting =
-            content
+        content
             .sheet(item: reportToPresent) { route in
                 if let moderation {
                     ReportSheet(
@@ -94,11 +90,7 @@ private struct ModerationPresentations: ViewModifier {
             } message: { _ in
                 Text("They won't see your clips, comments or location, and you won't see theirs. They won't be told.")
             }
-        if showsBanner {
-            presenting.moderationBanner()
-        } else {
-            presenting
-        }
+            .moderationBanner()
     }
 
     /// The report to show: none without the model that sends it.
@@ -121,7 +113,7 @@ private struct ModerationPresentations: ViewModifier {
     }
 }
 
-/// The pill at the top of its container that says what a report or a block did. It never takes a tap.
+/// The pill at the top of its view that says what a report or a block did. It never takes a tap.
 private struct ModerationBanner: ViewModifier {
     @Environment(\.moderationViewModel) private var moderation
 

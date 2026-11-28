@@ -72,8 +72,8 @@ struct MapTabView: View {
             guard canAccess else { return }
             mapViewModel.onMapTabBecameActive()
         }
-        // The tab's one banner: a report or a block made in the clip player closes the player, and the banner stays up
-        // over the map it leaves.
+        // A report or a block made in the clip player closes the player, and the map is what the viewer lands on: it hosts
+        // the banner. The map has no navigation bar, so this is the root of the tab.
         .moderationBanner()
     }
 }

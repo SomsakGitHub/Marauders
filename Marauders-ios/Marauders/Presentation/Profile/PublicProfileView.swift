@@ -37,8 +37,5 @@ struct PublicProfileView: View {
                 }
         }
         .accessibilityIdentifier("publicProfile.root")
-        // The sheet's one banner, for every screen in its stack: a block or a report closes the profile it was made on,
-        // and the banner stays up for the viewer to read.
-        .moderationBanner()
     }
 }

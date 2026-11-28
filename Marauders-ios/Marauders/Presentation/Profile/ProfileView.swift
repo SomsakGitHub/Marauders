@@ -38,6 +38,8 @@ struct ProfileView: View {
                     content
                 }
             }
+            // The screen a pushed profile pops back to hosts the banner, below the navigation bar, as the follow list does.
+            .moderationBanner()
             .confirmationDialog(
                 "Delete this clip?",
                 isPresented: deletionBinding,
@@ -88,8 +90,6 @@ struct ProfileView: View {
             }
         }
         .accessibilityIdentifier("profile.root")
-        // The tab's one banner, for a profile pushed from a follow list: a block pops it, and the banner stays up.
-        .moderationBanner()
         .task {
             await viewModel.loadIfNeeded()
         }

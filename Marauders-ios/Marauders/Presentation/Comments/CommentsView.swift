@@ -31,6 +31,11 @@ struct CommentsView: View {
     var body: some View {
         NavigationStack {
             content
+                // A finished report or block takes its row, or every row of the person, off this list. The feed under the
+                // sheet needs nothing: the container's callbacks already take the clip, or the author, off the feed and
+                // the map. On the content, inside the stack, so the banner sits below the navigation bar, not over the
+                // title and Close.
+                .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: viewModel.apply)
                 .navigationTitle("Comments")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -75,9 +80,6 @@ struct CommentsView: View {
         } message: { _ in
             Text("This cannot be undone.")
         }
-        // A finished report or block takes its row, or every row of the person, off this list. The feed under the sheet
-        // needs nothing: the container's callbacks already take the clip, or the author, off the feed and the map.
-        .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: viewModel.apply)
         .onChange(of: isSignedIn) { _, signedIn in
             // A guest cannot report or block, so a sheet or an alert left open has nothing to send.
             guard !signedIn else { return }

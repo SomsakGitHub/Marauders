@@ -1613,7 +1613,7 @@ final class MaraudersUITests: XCTestCase {
     }
 
     /// A clip opened from another person's profile grid has the same "…": reporting it closes the player and takes the
-    /// clip off the grid, under the banner of the profile's sheet.
+    /// clip off the grid, under the profile's own banner.
     @MainActor
     func testAClipOfAProfileGridCanBeReportedFromThePlayer() throws {
         let app = launchApp()
@@ -1656,8 +1656,8 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
     }
 
-    /// A profile pushed from a follow list in the Profile tab, and blocked there, pops back to the list; the banner is
-    /// the Profile tab's, so it stays after the profile that was showing it has gone.
+    /// A profile pushed from a follow list in the Profile tab, and blocked there, pops back to the list: the list shows
+    /// the banner once the profile that was showing it has gone, and it is the only one on screen.
     @MainActor
     func testABlockedProfilePushedFromAFollowListPopsBackAndShowsTheBanner() throws {
         let app = launchApp()
@@ -1679,6 +1679,10 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["followList.root"].exists,
             "the profile popped back to the list it came from")
+        // The list's, and not also one of a screen it covers.
+        XCTAssertEqual(
+            app.staticTexts.matching(identifier: "moderation.banner").count, 1,
+            "more than one banner is on screen: \(app.debugDescription)")
         // Taken while the banner is still up, to see what it covers on the Profile tab.
         attachFeedScreenshot(app, name: "profile-tab-banner")
     }
