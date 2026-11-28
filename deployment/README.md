@@ -211,6 +211,8 @@ npm run db:migrate -- --env production              # ถามให้พิ�
 
 **ก่อน deploy Worker ที่รับ `Idempotency-Key` ต้องรัน migration `023` ก่อนเสมอ:** คำขอ `POST /v1/videos` ที่ส่ง header นี้จะอ่านและเขียนคอลัมน์ `feed_videos.upload_key` ถ้ายังไม่มีคอลัมน์ Worker จะตอบ 500 `upload lookup failed` ส่วนคำขอที่ไม่มี header ไม่แตะคอลัมน์นี้ (แอปรุ่นเก่าที่ไม่ส่ง header จึงไม่เสีย) ตรวจหลังรัน migration แบบอ่านอย่างเดียว: ต้องมีคอลัมน์ `feed_videos.upload_key` และ index `feed_videos_owner_upload_key_uidx` คอลัมน์ที่เพิ่มปล่อยไว้ได้เพราะ Worker รุ่นเก่าไม่แตะมัน ถ้าต้องการเอาออกจริง: `ALTER TABLE feed_videos DROP COLUMN upload_key` (index หายไปพร้อมกัน)
 
+**ก่อน deploy Worker ที่มี report และ block ต้องรัน migration `024` ก่อนเสมอ** (`deploy:<env>` ทำตามลำดับนี้ให้ แต่ถ้าสลับลำดับเอง): SQL ของฟีดและแผนที่ โปรไฟล์ ความคิดเห็น ไลก์ ติดตาม รายชื่อผู้ติดตาม พิน friend-locations และการเช็ก deny list ตอน sign in ด้วย Apple อ้างตาราง `user_blocks`, `reports` และ `banned_apple_subs` ถ้า deploy ก่อนรัน migration ทั้งหมดนี้ตอบ 500 (ฟีดตอบ 500 กับ guest ด้วย และ **ทุกการ sign in ด้วย Apple ล้ม** เพราะการเช็ก deny list ล้มแบบปิด ส่วน `/v1/auth/dev` กับ `/v1/auth/refresh` ยังใช้ได้) ตรวจหลัง deploy: `curl "$URL/v1/feed?limit=1"` ต้องได้ 200 ถ้าได้ 500 ให้เปิด `npx wrangler tail` จะเห็น `42P01` migration นี้สร้างตารางใหม่สามตารางเท่านั้น (`CREATE TABLE IF NOT EXISTS` รันซ้ำได้ และไม่แตะตารางเดิม) ปล่อยไว้ได้เพราะ Worker รุ่นเก่าไม่แตะ ลำดับทั้งหมดอยู่ในหัวข้อ "Report และ Block" ข้างล่าง
+
 ### ลบบัญชี: กุญแจ Sign in with Apple และลำดับขึ้นระบบ
 
 `DELETE /v1/users/me` (Settings → Delete Account) ลบบัญชีและทุกอย่างในบัญชีทันที และตามกฎของ Apple ต้องให้ Apple เพิกถอน token ของ Sign in with Apple ด้วย (ไม่งั้น Marauders ยังค้างอยู่ในรายการ Sign in with Apple ของผู้ใช้) Worker จึงต้องมีกุญแจของ Sign in with Apple เพื่อลงชื่อ client secret ที่ Apple รับ ใช้ secret สามตัว **ไม่บังคับ**: ถ้าไม่ตั้ง Worker ทำงานอื่นได้ปกติ แต่เส้นทางนี้ตอบ `503` สำหรับบัญชี Apple และแอปบอกว่า "ตอนนี้ยังลบบัญชีไม่ได้" (บัญชีทดสอบ `dev:` ไม่ใช้ Apple จึงลบได้เสมอ) เหตุผลและทางเลือกอยู่ใน [ADR-011](../docs/adr/011-account-deletion.md)
@@ -245,13 +247,80 @@ npm run db:migrate -- --env production              # ถามให้พิ�
 
 ลำดับมีผล: Worker ที่ยังไม่มีเส้นทางนี้ตอบ `405` และ Worker ที่มีเส้นทางแต่ยังไม่มี secret ตอบ `503` สำหรับบัญชี Apple ทุกบัญชี ทั้งสองกรณีแอปบอกว่า "ตอนนี้ยังลบบัญชีไม่ได้" App Review จะเจอข้อความนี้ถ้า build ไปถึงมือ reviewer ก่อนตั้ง secret จึงต้องทำ R1 ก่อน R2 และทำ R2 ถึง R4 ให้ครบก่อน R5
 
+### Report และ Block: คำสั่งของเจ้าของและลำดับขึ้นระบบ
+
+ในแอป Report / Block อยู่ที่ปุ่ม More ("…") บน rail ของฟีดและข้าง Close ในเพลเยอร์เต็มจอ (คลิปของคนอื่น), "…" ข้างความคิดเห็นของคนอื่น และ "…" มุมขวาบนของโปรไฟล์คนอื่น; รายชื่อที่บล็อกอยู่ที่ Settings → Account → Blocked accounts (ปุ่ม Unblock อยู่ที่นั่น) คลิปหรือความคิดเห็นที่รายงานหายจากหน้าของผู้รายงานทันที และคนที่บล็อกหายทั้งสองทิศ (รายงานคนจะซ่อนคนนั้นเมื่อเปิด "Also block" ซึ่งเปิดไว้เป็นค่าเริ่มต้น) แต่ **ของที่ถูกรายงานยังอยู่บน production สำหรับคนอื่นจนกว่าเจ้าของจะสั่งลบ**: ดูรายงาน ลบ และแบนทำด้วย `npm run reports` เท่านั้น (ไม่มี route สำหรับ admin และไม่มีการแจ้งเตือนเมื่อมีรายงานใหม่ เจ้าของต้องเปิด `list` เอง) เหตุผล ทางเลือกที่ไม่เอา และข้อจำกัดทั้ง 26 ข้ออยู่ใน [ADR-013](../docs/adr/013-report-and-block.md) — Guideline 1.2 ของ App Review ยัง**ไม่ครบ**: ยังไม่มีการกรองเนื้อหาก่อนโพสต์ และยังไม่มีข้อมูลติดต่อที่เผยแพร่
+
+**เจ้าของเป็นผู้รันทุกขั้นบน production** Claude ไม่ลบข้อมูลของ production และไม่รันคำสั่งข้างล่างกับ production สคริปต์พิมพ์ banner บอก environment (worker, url, bucket, host กับชื่อฐานข้อมูล ไม่พิมพ์ URL เต็ม) ก่อนทำอะไร อ่าน `DATABASE_URL` จาก `backend/.dev.vars.<env>` ที่เดียว และ `remove` กับ `ban` (สองคำสั่งที่ลบข้อมูล) ไม่เขียนหรือลบอะไรก่อนได้ phrase: พิมพ์เอง หรือ `--confirm "<phrase>"` เมื่อไม่มีเทอร์มินัล ส่วน `dismiss` กับ `unban` เขียนทันทีโดยไม่ถาม phrase ตอนนี้ไม่มี staging จึงใช้ได้แต่ `--env production`
+
+```bash
+cd backend
+npm run reports -- --env production list           # รายงานที่ยังเปิดอยู่ (อ่านอย่างเดียว)
+npm run reports -- --env production remove <เลข>   # ลบคลิปหรือความคิดเห็นของรายงานนั้น ต้องพิมพ์ "remove production"
+npm run reports -- --env production ban @handle    # ลบบัญชี + ห้าม Apple ID นั้น sign in ต้องพิมพ์ "ban production"
+```
+
+| คำสั่ง (ต่อท้าย `npm run reports -- --env <env>`) | ทำอะไร | ต้องพิมพ์ |
+|---|---|---|
+| `list` / `list --all` | แสดงรายงานที่ยังเปิดอยู่ จัดกลุ่มตามเป้าหมาย (คลิป ความคิดเห็น หรือคน) เรียงเป้าหมายที่มีรายงานเก่าสุดก่อน แต่ละกลุ่มขึ้นต้นด้วย `#<เลข>` ซึ่งเป็นเลขของรายงานที่ยังเปิดอยู่เก่าที่สุดของเป้าหมายนั้นและเป็นเลขที่ `remove` กับ `dismiss` ใช้ แล้วตามด้วยชนิด จำนวนที่เปิดอยู่ เหตุผลพร้อมจำนวน ตัวเป้าหมาย (handle, caption และ id ของคลิป หรือข้อความของความคิดเห็น) หมายเหตุ ผู้รายงาน และเวลาของรายงานแรก (UTC) `--all` รวมรายงานที่ปิดแล้วด้วย | ไม่ต้อง |
+| `remove <เลข>` | ลบสิ่งที่รายงานนั้นชี้ถึง: คลิป = แสดงจำนวนไฟล์ใน R2 ที่จะลอง ถาม phrase ลบไฟล์ทีละ key แล้วจึงลบแถว; ความคิดเห็น = ลบแถว รายงานทุกอันของเป้าหมายนั้นหายไปพร้อมกัน (`ON DELETE CASCADE`) รายงานของ "คน" ใช้ไม่ได้ สคริปต์บอกให้ใช้ `ban @handle` | `remove <env>` |
+| `dismiss <เลข>` | ปิดรายงานที่ยังเปิดอยู่ทั้งหมดของเป้าหมายเดียวกับรายงานนั้น (หายจาก `list` ปกติ) ไม่ลบอะไร และสิ่งที่ผู้รายงานซ่อนไว้ยังซ่อนอยู่สำหรับเขา | ไม่ต้อง (เขียนทันที) |
+| `ban @handle` | แสดงจำนวนคลิป ความคิดเห็น รายงานที่ชี้มาที่บัญชีนี้ และจำนวนไฟล์ R2 ที่จะลอง → ถาม phrase → เขียนแถว deny list ของ Apple ID **ก่อน** → ลบไฟล์ใน R2 ของทุกคลิปกับรูปโปรไฟล์ทีละ key → ลบคลิปและบัญชีในคำสั่งเดียว (statement เดียวกับ `deleteUserAndClips` ของการลบบัญชีใน ADR-011) ถ้าลบไฟล์ไม่ครบจะหยุดโดยเก็บบัญชีกับคลิปไว้ (แถว deny list เขียนไปแล้ว จึง sign in ใหม่ไม่ได้) แล้วรัน `ban @handle` ซ้ำเพื่อทำต่อ | `ban <env>` |
+| `bans` | รายการ Apple ID ที่ถูกห้าม เรียงเก่าก่อน แสดงด้วย handle ที่เก็บไว้ตอนแบนกับเวลา (ไม่พิมพ์ Apple user id) | ไม่ต้อง |
+| `unban @handle` | เอาแถว deny list ที่เก็บไว้ใต้ handle นั้นออกทั้งหมดและบอกจำนวน (ปกติหนึ่งแถว) Apple ID นั้น sign in ได้อีก แต่จะได้บัญชีใหม่ที่ว่างเปล่า เอาออกแล้วใส่คืนด้วยสคริปต์ไม่ได้จนกว่า Apple ID นั้นจะสมัครใหม่แล้วถูก `ban` อีกครั้ง | ไม่ต้อง (เขียนทันที) |
+
+ข้อควรรู้:
+
+- **`remove` และ `ban` ย้อนไม่ได้:** `unban` เปิดทางให้ Apple ID นั้น sign in ได้อีก แต่บัญชี คลิป ความคิดเห็น และไฟล์ที่ลบไปแล้วกู้ไม่ได้ ตรวจ handle กับตัวเลขที่สคริปต์พิมพ์ก่อนพิมพ์ phrase
+- **deny list เก็บ Apple user id ของคนที่ถูกแบนไว้ต่อไปหลังบัญชีหาย** (กับ handle ตอนแบนและเวลา) เป็นข้อยกเว้นของหลักใน ADR-011 ว่าไม่มีอะไรที่ระบุตัวคนเหลืออยู่ Privacy Policy ต้องบอกข้อนี้ (ADR-013 ข้อ 7; Policy เป็นงานแยก)
+- **คนที่ถูกแบนยังอ่านได้จนกว่า token จะหมดอายุ:** access token ถูกตรวจโดยไม่ถามฐานข้อมูล อายุ 1 วันในแอปรุ่นปัจจุบัน หรือ 30 วันในรุ่นเก่าที่ไม่ส่ง `supportsRefreshTokens` แต่เขียนอะไรไม่ได้เมื่อบัญชีหายไปแล้ว และขอ token ใหม่ไม่ได้ (sign in ด้วย Apple ถูกปฏิเสธ `403` และ refresh token หายไปพร้อมบัญชี) (ADR-013 ข้อ 6)
+- **R2 ที่ไม่มี key:** ยังไม่เคยเห็นว่า `wrangler r2 object delete --remote` ตอบอย่างไรเมื่อ key ไม่มีอยู่ (คำถามเดียวกับ `db:purge`) สคริปต์จึงนับ key ที่ไม่มีเป็นลบไม่สำเร็จ: `remove` กับ `ban` ลองลบครบทุก key แล้วหยุดโดยเก็บแถวไว้ ดังนั้นคลิป HLS ที่มี segment น้อยกว่า 200 หรือรูปโปรไฟล์ที่ไม่มีไฟล์ อาจทำให้ทุกรอบหยุดแบบนี้ ส่วนคลิป MP4 เดี่ยว (1 key) ไม่กระทบ ยังไม่มี staging ให้ดูข้อความจริง การดูครั้งแรกจึงต้องมาจากคลิป HLS ทดลองบน production ที่เจ้าของสร้างและลบเอง (ADR-013 ข้อ 20)
+- **ไฟล์ที่คำสั่งไม่ลบ:** เสียงพากย์ของคลิป (`translations/<id คลิป>/`) และไฟล์ MP4 ต้นฉบับที่อยู่ข้างโฟลเดอร์ HLS เพราะ command line ลิสต์ prefix ไม่ได้ ไม่มีอะไรในแอปชี้ไปที่ไฟล์เหล่านั้น (ADR-013 ข้อ 5)
+
+**ลำดับขึ้นระบบ** — ทีละขั้น ต้องรอเจ้าของสั่งทุกขั้น:
+
+| ขั้น | ทำอะไร |
+|---|---|
+| RB1 migration | `cd backend && npm run db:migrate -- --env production --dry-run` (อ่านอย่างเดียว) ต้องเห็น `pending: 024_reports_blocks_bans.sql` ถ้ามีไฟล์อื่นเป็น pending ด้วย หรือมีบรรทัด `changed:` ให้หยุดและดูก่อน แล้ว `npm run db:migrate -- --env production` (พิมพ์ `production`) migration นี้สร้างแค่ตารางใหม่สามตารางและรันซ้ำได้ **ต้องมาก่อน Worker เสมอ** |
+| RB2 Worker | merge ให้ `backend/` ไม่มีการแก้ค้าง (production ไม่ deploy จากโฟลเดอร์ที่มีการแก้ที่ยังไม่ commit); จด version ที่ใช้งานอยู่ด้วย `npx wrangler deployments list --name marauders-api` (เป็นเป้า rollback); `npm run deploy:production -- --confirm production` (script เช็ก login ของ Cloudflare รันเทสต์ทั้งชุด แสดงแผน migration ถาม phrase แล้วรัน migration, deploy และเช็ก `/health` เอง และพิมพ์คำสั่ง rollback ให้ตอนจบ) |
+| RB3 ตรวจหลัง deploy | คำสั่งอ่านอย่างเดียวข้างล่าง |
+| RB4 TestFlight | หลัง RB3 ผ่านเท่านั้น เจ้าของตรวจภาษาไทยของ string ใหม่ใน `Marauders-ios/Marauders/Resources/Localizable.xcstrings` แล้วเริ่ม Jenkins และกด Build Now (push ไม่สร้าง build เอง) ก่อนส่ง App Review ใส่ **Notes** ใน App Review Information ว่า Report และ Block อยู่ตรงไหน (ตัวอย่างข้างล่าง) |
+| RB5 ทุกวัน | `npm run reports -- --env production list` (อ่านอย่างเดียว) แล้ว `remove <เลข>`, `ban @handle` หรือ `dismiss <เลข>` ตามที่เห็นสมควร |
+
+```bash
+URL=https://marauders-api.js6ctz7gtj.workers.dev
+curl "$URL/health"                  # environment production กับ version ของ commit ที่เพิ่ง deploy
+curl "$URL/v1/feed?limit=1"         # ต้องได้ 200 (500 = ยังไม่ได้รัน 024: npx wrangler tail จะเห็น 42P01)
+curl -i -X POST "$URL/v1/reports"   # ต้องได้ 401 (Worker รุ่นเก่าได้ 405)
+curl -i "$URL/v1/users/me/blocks"   # ต้องได้ 401 (Worker รุ่นเก่าได้ 400)
+```
+
+สองคำสั่งสุดท้ายไม่ส่ง Bearer จึงถูกปฏิเสธ `401 authentication required` ก่อนแตะฐานข้อมูล ไม่เขียนอะไร
+
+**check A ของ Report/Block** (หลัง RB2 ทำเมื่อเจ้าของสั่งเท่านั้น): Claude ขับ Simulator ด้วย build `Marauders Staging` (ตอนนี้คุยกับ production) ล็อกอินเป็นผู้ใช้ทดสอบ `dev:` สองคนกับ Worker ที่ deploy แล้ว เพื่อดู report, block, unblock และ Blocked accounts จริง ข้อมูลทดสอบที่เกิดขึ้นบน production (บัญชี `dev:` สองบัญชีกับของที่สร้างไว้) **เจ้าของเป็นคนลบเอง** ด้วย `reports remove`, `dismiss` และ `ban` — Claude ไม่ลบข้อมูล production (`ban` ของบัญชี `dev:` เขียนแถว deny list ด้วย ซึ่ง `/v1/auth/dev` ไม่เช็ก จึงไม่กระทบอะไร และ `unban` เอาออกได้)
+
+ตัวอย่างข้อความใน App Review Notes (ปรับให้ตรงกับสิ่งที่เจ้าของจะทำจริงก่อนส่ง):
+
+```text
+Report and Block (App Review Guideline 1.2). Both need a signed-in account; a guest who taps them is asked to sign in.
+- Report a clip, or block its author: the "..." (More) button on the right side of the feed, and at the top right of the full-screen clip player.
+- Report a comment, or block its author: the "..." button beside a comment.
+- Report or block a person: the "..." button at the top right of their profile.
+- The list of blocked accounts, with Unblock: Settings > Account > Blocked accounts.
+A reported clip or comment disappears for the person who reported it at once. The developer reviews the reports, removes content that breaks the rules and bans the account behind it.
+```
+
+ลำดับมีผล: Worker ที่ deploy ก่อนรัน 024 ทำให้ฟีด แผนที่ โปรไฟล์ ความคิดเห็น ไลก์ ติดตาม รายชื่อผู้ติดตาม พิน และ **ทุกการ sign in ด้วย Apple** ตอบ `500` ส่วนแอปรุ่นใหม่ที่ไปถึงมือผู้ใช้ก่อน Worker ที่มี route จะได้ `405` จาก `POST /v1/reports` กับ `PUT` / `DELETE .../block` และ `400` จาก `GET /v1/users/me/blocks` แอปแสดง "Couldn't send your report. Please try again.", "Couldn't block @handle. Please try again." และ "Couldn't load this list" โดยไม่มีอะไรถูกเก็บหรือซ่อน (ไม่ใช่ "That's no longer available." ซึ่งเป็นข้อความของ `404` ที่ Worker ใหม่ตอบเมื่อเป้าหมายถูกซ่อนหรือไม่มีแล้ว) ถ้าแอปที่มีปุ่มเหล่านี้ไปถึง App Review ก่อน Worker reviewer จะเจอข้อความล้มเหลวนี้ จึงต้องทำ RB1 ถึง RB3 ให้ครบก่อน RB4
+
+Rollback (`npx wrangler rollback <version id>`): ตารางของ 024 ปล่อยไว้ได้ เพราะ Worker รุ่นเก่าไม่แตะ และการลบบัญชีของ ADR-011 ยังทำงาน (ทุก reference เป็น `ON DELETE CASCADE`) แต่ระหว่างที่ย้อน: (1) Apple ID ที่เคยแบนไว้ sign in ได้อีก เพราะ Worker เก่าไม่เช็ก deny list (แถวยังอยู่ และบังคับอีกครั้งเมื่อ deploy ใหม่) (2) ฟีดกลับไปแสดงคลิปที่ผู้ดูรายงานไว้และของคนที่บล็อกกัน (ข้อมูลยังอยู่ในตาราง) (3) แอปรุ่นที่มี Report / Block แสดงข้อความล้มเหลวข้างบน เพราะ route กลับเป็น `405` / `400`
+
 ### ตรวจก่อน deploy
 
 ```bash
 cd backend
 npm test                 # ทั้งชุด — deploy:<env> รันให้เองก่อนทุกครั้ง
 npm run typecheck        # tsc --noEmit
-npm run test:scripts     # script และ guard ของ environment (targets, migrations, deploy, r2, purge, workflow)
+npm run test:scripts     # script และ guard ของ environment (targets, migrations, deploy, r2, purge, workflow, reports)
 npm run test:health
 npm run test:feed
 npm run test:dubbed-audio
@@ -261,6 +330,7 @@ npm run test:likes
 npm run test:auth-refresh
 npm run test:upload-idempotency
 npm run test:account-deletion
+npm run test:moderation  # report / block / deny list: กฎซ่อนในทุก SQL, route ของ report และ block, การเช็ก deny list ตอน sign in (test/moderation/*.test.ts)
 ```
 
 ทั้งหมดทำงานออฟไลน์ (database เป็นของปลอมในเครื่อง) นอกจากนี้มี `scripts/test-audio-assessment.mjs` (ไม่มี npm script รันด้วย `node scripts/test-audio-assessment.mjs`, ทำงานในเครื่อง) ส่วน `scripts/test-upload.mjs` **ไม่ใช่เช็คก่อน deploy** — ยิง POST ไฟล์ปลอมไปที่ URL ของ environment ที่เลือกโดยไม่มี Authorization จึงได้ 401 (ต้องใส่ `--env` เสมอ ตอนนี้จึงเป็น `--env production` ซึ่งต้องพิมพ์ phrase `production`)
@@ -271,9 +341,10 @@ npm run test:account-deletion
 cd backend
 npm run db:purge -- --env staging                   # ลบทุกแถว feed_videos + ไฟล์ใน R2 ของ environment นั้น ต้องพิมพ์ "purge staging"
 npm run video:hls -- --env staging <feed_videos.id> # สร้าง HLS แล้วอัปโหลดขึ้น bucket ของ environment นั้น
+npm run reports -- --env staging list              # รายงานที่ยังเปิดอยู่ (อ่านอย่างเดียว) ส่วน remove / ban ลบจริง ต้องพิมพ์ "remove staging" / "ban staging" ดูหัวข้อ Report และ Block
 ```
 
-ตอนนี้ยังไม่มี staging จึงใช้ได้แต่ `--env production`: `db:purge --env production` ลบทุกแถวของฟีดจริงและไฟล์ใน R2 ของ production (ต้องพิมพ์ `purge production`) — ไม่ควรรันถ้าไม่ได้ตั้งใจ
+ตอนนี้ยังไม่มี staging จึงใช้ได้แต่ `--env production`: `db:purge --env production` ลบทุกแถวของฟีดจริงและไฟล์ใน R2 ของ production (ต้องพิมพ์ `purge production`) — ไม่ควรรันถ้าไม่ได้ตั้งใจ ส่วน `reports --env production remove` / `ban` ลบคลิปหรือบัญชีจริงของ production ทีละรายการ (ต้องพิมพ์ `remove production` / `ban production`) และ `reports list` อ่านอย่างเดียว
 
 `db:purge` แสดงว่าจะลบเท่าไหร่ แล้วถาม phrase `purge <env>` **ก่อน**ลบ และถ้าลบไฟล์ใน R2 ไม่สำเร็จจะเก็บแถวไว้ให้รันซ้ำได้ — คำสั่ง R2 ใช้ `--remote` แล้ว (ก่อนหน้านี้ wrangler 4.150.0 ทำกับ simulator ในเครื่องแทน purge ครั้งก่อน ๆ จึงลบแต่แถวใน database) การ purge ครั้งแรกหลังแก้จึงลบไฟล์จริง ไม่รันกับ production ถ้าไม่จำเป็น การลบที่ wrangler ปฏิเสธนับเป็นความล้มเหลวทุกกรณี รวมถึงคีย์ที่ไม่มีอยู่จริง เพราะยังไม่เคยเห็นข้อความของ R2 ฝั่ง remote และแถวคือรายการเดียวที่บอกว่ามีไฟล์อะไร (ดู `scripts/lib/r2.mjs`): ถ้า R2 ปฏิเสธการลบคีย์ที่ไม่มี คลิป HLS ที่มี segment น้อยกว่า 200 จะหยุดที่ segment แรกที่ไม่มีและเก็บแถวไว้ จนกว่าจะเห็นข้อความจริงบน staging แล้วแยกมันออกจากความล้มเหลวจริงได้
 
