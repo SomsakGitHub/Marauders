@@ -1399,6 +1399,9 @@ final class MaraudersUITests: XCTestCase {
         app.buttons["report.reason.spam"].tap()
         XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
         send.tap()
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
 
         let gone = NSPredicate(format: "label != %@", "Open @stream0 profile")
         XCTAssertEqual(
@@ -1406,7 +1409,6 @@ final class MaraudersUITests: XCTestCase {
             .completed, "the reported clip is still on screen: \(app.debugDescription)")
         XCTAssertTrue(avatar.label.hasPrefix("Open @stream"), avatar.label)
         XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
-        XCTAssertEqual(moderationBanner(app).label, "Thanks. We hid this for you and will review it.")
         XCTAssertTrue(app.buttons["feed.more"].exists, "the next clip has its rail: \(app.debugDescription)")
     }
 
