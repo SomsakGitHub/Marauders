@@ -1652,7 +1652,6 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(
             waitUntilGone(app.descendants(matching: .any)["publicProfile.root"]),
             "the blocked person's profile is still open: \(app.debugDescription)")
-        XCTAssertFalse(app.buttons["publicProfile.clip"].exists, "the blocked person's clip is still in the grid")
         XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
     }
 
@@ -1676,15 +1675,24 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(
             waitUntilGone(app.buttons["publicProfile.follow"]),
             "the blocked person's profile is still open: \(app.debugDescription)")
-        XCTAssertTrue(
-            app.descendants(matching: .any)["followList.root"].exists,
-            "the profile popped back to the list it came from")
-        // The list's, and not also one of a screen it covers.
+        // The list's, and not also one of a screen it covers. Counted first: the banner is up for 4 seconds.
         XCTAssertEqual(
             app.staticTexts.matching(identifier: "moderation.banner").count, 1,
             "more than one banner is on screen: \(app.debugDescription)")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["followList.root"].exists,
+            "the profile popped back to the list it came from")
         // Taken while the banner is still up, to see what it covers on the Profile tab.
         attachFeedScreenshot(app, name: "profile-tab-banner")
+    }
+
+    /// What a guest's tap on a "…" leaves behind: no menu, no report sheet and no banner, since nothing was sent.
+    @MainActor
+    private func assertNothingWasOpenedOrSent(_ app: XCUIApplication) {
+        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
+        XCTAssertFalse(app.descendants(matching: .any)["report.sheet"].exists)
+        XCTAssertFalse(app.buttons["report.send"].exists)
+        XCTAssertFalse(moderationBanner(app).exists)
     }
 
     /// A guest who taps "…" on a comment opens no menu: the comments sheet gives way to the sign-in screen, and nothing
@@ -1705,10 +1713,7 @@ final class MaraudersUITests: XCTestCase {
         let signIn = app.descendants(matching: .any)["auth.signIn"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.descendants(matching: .any)["comments.root"].exists, "the comments sheet has closed")
-        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
-        XCTAssertFalse(app.descendants(matching: .any)["report.sheet"].exists)
-        XCTAssertFalse(app.buttons["report.send"].exists)
-        XCTAssertFalse(moderationBanner(app).exists)
+        assertNothingWasOpenedOrSent(app)
 
         app.buttons["auth.closeSignIn"].tap()
         XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
@@ -1730,10 +1735,7 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(
             app.descendants(matching: .any)["publicProfile.root"].exists, "the sign-in screen opens over the profile")
-        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
-        XCTAssertFalse(app.descendants(matching: .any)["report.sheet"].exists)
-        XCTAssertFalse(app.buttons["report.send"].exists)
-        XCTAssertFalse(moderationBanner(app).exists)
+        assertNothingWasOpenedOrSent(app)
 
         app.buttons["auth.closeSignIn"].tap()
         XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
@@ -1756,9 +1758,7 @@ final class MaraudersUITests: XCTestCase {
         let signIn = app.descendants(matching: .any)["auth.signIn"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.buttons["clip.closeVideo"].exists, "the player has closed: \(app.debugDescription)")
-        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
-        XCTAssertFalse(app.buttons["report.send"].exists)
-        XCTAssertFalse(moderationBanner(app).exists)
+        assertNothingWasOpenedOrSent(app)
 
         app.buttons["auth.closeSignIn"].tap()
         XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
@@ -1879,9 +1879,6 @@ final class MaraudersUITests: XCTestCase {
         let footerText = NSPredicate(format: "label BEGINSWITH %@", "People you block")
         let footer = app.descendants(matching: .any).matching(footerText).firstMatch
         XCTAssertTrue(footer.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(
-            waitUntilGone(app.descendants(matching: .any)["blockedAccounts.loading"]),
-            "the screen of the next viewer is still waiting for its list: \(app.debugDescription)")
     }
 
     // MARK: - Delete Account

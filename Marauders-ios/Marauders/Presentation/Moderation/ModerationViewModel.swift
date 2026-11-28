@@ -55,9 +55,10 @@ final class ModerationViewModel {
     private let bannerDuration: Duration
     /// Takes the banner down when its time is up. A newer banner ends it and starts its own.
     @ObservationIgnored private var bannerTimer: Task<Void, Never>?
-    /// Counts the resets. A block or a report is asked for under one count: if `reset()` has moved it on by the time the
-    /// answer lands, the answer belongs to the viewer before and changes nothing. Observed, so that the screen made for
-    /// one viewer (Blocked accounts) is updated, and closes, when the count moves on.
+    /// Counts the resets. A block takes the count when its request is sent, a report sheet and the Blocked accounts
+    /// screen when they are made: if `reset()` has moved it on by the time an answer lands, the answer belongs to the
+    /// viewer before and changes nothing. Observed, so that the screen made for one viewer (Blocked accounts) is
+    /// updated, and closes, when the count moves on.
     private var generation = 0
 
     init(

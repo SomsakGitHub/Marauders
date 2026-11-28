@@ -233,10 +233,11 @@ struct PublicProfileViewModelTests {
     /// The grid drops the clip and the count keeps counting it, as the Worker's count does: counts are not filtered.
     @Test func aReportedClipLeavesTheGridAndTheCountStays() async {
         let clips = [clip("a"), clip("b"), clip("c")]
+        let avatar = URL(string: "https://example.com/friend.jpg")
         let (viewModel, _) = makeSUT(
             result: .success(
                 PublicUserProfile(
-                    handle: "@friend", country: "TH", videoCount: 3, videos: clips,
+                    handle: "@friend", country: "TH", avatarURL: avatar, videoCount: 3, videos: clips,
                     followerCount: 4, followingCount: 5, followedByViewer: true, isViewer: false)))
         await viewModel.loadIfNeeded()
 
@@ -244,9 +245,11 @@ struct PublicProfileViewModelTests {
 
         #expect(viewModel.clips.map(\.id) == [clips[0].id, clips[2].id])
         #expect(
+            viewModel.profile?.avatarURL == avatar, "the profile that is rebuilt without the clip keeps the picture")
+        #expect(
             viewModel.profile
                 == PublicUserProfile(
-                    handle: "@friend", country: "TH", videoCount: 3, videos: [clips[0], clips[2]],
+                    handle: "@friend", country: "TH", avatarURL: avatar, videoCount: 3, videos: [clips[0], clips[2]],
                     followerCount: 4, followingCount: 5, followedByViewer: true, isViewer: false))
     }
 

@@ -74,7 +74,9 @@ struct MapTabView: View {
             mapViewModel.onMapTabBecameActive()
         }
         // A report or a block made in the clip player closes the player, and the map is what the viewer lands on: it hosts
-        // the banner. The map has no navigation bar, so this is the root of the tab.
+        // the banner, at the top of the tab, as the map has no navigation bar. With location access off the tab shows
+        // `MapLocationRequiredView` instead, which has its own navigation stack and an inline "Map" title: a banner there
+        // covers only that title, and it cannot be a landing, since no clip player opens from it.
         .moderationBanner()
     }
 }

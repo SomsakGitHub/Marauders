@@ -106,6 +106,8 @@ struct BlockedAccountsView: View {
         // Never squeezed by a long handle: the handle gives way, not the button.
         .fixedSize(horizontal: true, vertical: false)
         .disabled(viewModel.isUnblocking(account))
+        // VoiceOver reads "Unblock, @handle, button": every row's button is the same word otherwise.
+        .accessibilityValue(account.handle)
         .accessibilityIdentifier("blockedAccounts.unblock")
     }
 

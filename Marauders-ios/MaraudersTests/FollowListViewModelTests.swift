@@ -26,25 +26,30 @@ struct FollowListViewModelTests {
 
     private func makeSUT(
         kind: FollowListKind = .followers,
-        fetchResults: [Result<FollowListPage, Error>] = [.success(FollowListPage(entries: [], nextCursor: nil))]
+        fetchResults: [Result<FollowListPage, Error>] = [.success(FollowListPage(entries: [], nextCursor: nil))],
+        blocked: BlockedHandles? = nil
     ) -> (FollowListViewModel, StubFollowListRepository) {
         let repository = StubFollowListRepository(fetchResults: fetchResults)
         let viewModel = FollowListViewModel(
             handle: Self.handle,
             kind: kind,
-            loadList: LoadFollowListUseCase(repository: repository)
+            loadList: LoadFollowListUseCase(repository: repository),
+            blocked: blocked
         )
         return (viewModel, repository)
     }
 
-    /// A model that has loaded `first`, with the Worker's cursor "c1" when `hasMore`, and whose later answers are `then`.
+    /// A model that has loaded `first` and reads `blocked`, the set the screens share. With `hasMore` (the default: the
+    /// Worker holds a page after `first`) the first page carries the cursor "c1"; `then` is what it answers to the next
+    /// requests.
     private func loadedSUT(
         _ first: [FollowListEntry],
+        blocked: BlockedHandles? = nil,
         hasMore: Bool = true,
         then: [Result<FollowListPage, Error>] = []
     ) async -> (FollowListViewModel, StubFollowListRepository) {
         let firstPage: Result<FollowListPage, Error> = .success(page(first, nextCursor: hasMore ? "c1" : nil))
-        let (viewModel, repository) = makeSUT(fetchResults: [firstPage] + then)
+        let (viewModel, repository) = makeSUT(fetchResults: [firstPage] + then, blocked: blocked)
         await viewModel.loadIfNeeded()
         return (viewModel, repository)
     }
@@ -426,25 +431,10 @@ struct FollowListViewModelTests {
 
     // MARK: - People the viewer blocked
 
-    /// A model over `rows`, loaded, that reads `blocked`: the set the screens share. With `hasMore` the Worker holds a
-    /// page after them (cursor "c1"), and `then` is what it answers to the next requests.
-    private func loadedSUT(
-        _ rows: [FollowListEntry], blocked: BlockedHandles?, hasMore: Bool = false,
-        then: [Result<FollowListPage, Error>] = []
-    ) async -> (FollowListViewModel, StubFollowListRepository) {
-        let first: Result<FollowListPage, Error> = .success(page(rows, nextCursor: hasMore ? "c1" : nil))
-        let repository = StubFollowListRepository(fetchResults: [first] + then)
-        let viewModel = FollowListViewModel(
-            handle: Self.handle, kind: .followers, loadList: LoadFollowListUseCase(repository: repository),
-            blocked: blocked)
-        await viewModel.loadIfNeeded()
-        return (viewModel, repository)
-    }
-
     @Test func visibleEntriesLeaveOutWhomTheViewerBlockedAndHaveThemBackOnceUnblocked() async {
         let rows = [entry("@bob"), entry("@carol"), entry("@dave")]
         let blocked = BlockedHandles()
-        let (viewModel, _) = await loadedSUT(rows, blocked: blocked)
+        let (viewModel, _) = await loadedSUT(rows, blocked: blocked, hasMore: false)
         #expect(viewModel.visibleEntries == rows)
 
         blocked.hide("@carol")
@@ -462,7 +452,7 @@ struct FollowListViewModelTests {
     func visibleEntriesCompareHandlesTheWayTheWorkerStoresThem(rowHandle: String, blockedHandle: String) async {
         let rows = [entry("@bob"), entry(rowHandle)]
         let blocked = BlockedHandles()
-        let (viewModel, _) = await loadedSUT(rows, blocked: blocked)
+        let (viewModel, _) = await loadedSUT(rows, blocked: blocked, hasMore: false)
 
         blocked.hide(blockedHandle)
 
@@ -471,7 +461,7 @@ struct FollowListViewModelTests {
 
     @Test func withoutTheBlockedHandlesEveryEntryIsVisible() async {
         let rows = [entry("@bob"), entry("@carol")]
-        let (viewModel, _) = await loadedSUT(rows, blocked: nil)
+        let (viewModel, _) = await loadedSUT(rows, blocked: nil, hasMore: false)
 
         #expect(viewModel.visibleEntries == viewModel.entries)
         #expect(viewModel.visibleEntries == rows)

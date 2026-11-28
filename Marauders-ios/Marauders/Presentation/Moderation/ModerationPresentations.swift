@@ -29,9 +29,10 @@ extension View {
     /// A report or a block often closes or pops the screen it was made on, so what the viewer reads is the banner of the
     /// screen they land on, and each screen that can be that screen hosts one. Inside a navigation stack the host is the
     /// screen's own content, below the navigation bar: an overlay around the stack itself is laid out over the bar and
-    /// hides its buttons. Only the top screen of a stack, and the top presentation, is on screen, and so is its copy: a
-    /// covered screen's copy is not, so there is one pill at a time. It reads `moderationViewModel` from the environment;
-    /// without one nothing is shown.
+    /// hides its buttons. A screen that a push or a full-screen cover hides shows no copy of it. A sheet leaves the
+    /// screen under it in view, though, so that screen's copy can show, dimmed, beside the sheet's own: both read the
+    /// same banner, so the viewer still reads one message. It reads `moderationViewModel` from the environment; without
+    /// one nothing is shown.
     func moderationBanner() -> some View {
         modifier(ModerationBanner())
     }
@@ -114,6 +115,10 @@ private struct ModerationPresentations: ViewModifier {
 }
 
 /// The pill at the top of its view that says what a report or a block did. It never takes a tap.
+///
+/// It is its own pill, not the map's `floatingStatusPill()`: that is a system material, which follows the colour scheme,
+/// and a banner shows over a black clip, a white sheet and a white list alike. White text on black at 75% reads on all of
+/// them: over white the pill is a dark grey, over black it is nearly black.
 private struct ModerationBanner: ViewModifier {
     @Environment(\.moderationViewModel) private var moderation
 
@@ -123,7 +128,13 @@ private struct ModerationBanner: ViewModifier {
                 ZStack {
                     if let banner = moderation?.banner {
                         Text(banner)
-                            .floatingStatusPill()
+                            // The font and the padding of `floatingStatusPill()`; a banner that wraps stays centred.
+                            .font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(Color.black.opacity(0.75), in: Capsule())
                             .padding(.top, 8)
                             .padding(.horizontal, 16)
                             .allowsHitTesting(false)

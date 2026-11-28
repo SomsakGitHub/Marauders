@@ -129,6 +129,8 @@ struct CommentRow: View {
             // A button in a list row would otherwise answer a tap anywhere on the row.
             .buttonStyle(.borderless)
             .accessibilityLabel("More")
+            // VoiceOver reads "More, @friend, button": the label alone cannot say which comment's menu this is.
+            .accessibilityValue(comment.authorName ?? "")
             .accessibilityIdentifier("comments.more")
         }
     }
