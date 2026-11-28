@@ -12,6 +12,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "video:hls": "node scripts/hls-transcode-r2.mjs",
     "db:purge": "node scripts/purge-videos.mjs",
+    "reports": "node scripts/reports.mjs",
     "test:scripts": "node --test test/scripts/*.test.mjs",
     "test:health": "node scripts/test-health.mjs",
     "test:feed": "node scripts/test-feed.mjs",

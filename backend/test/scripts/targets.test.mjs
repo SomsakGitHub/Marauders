@@ -48,7 +48,7 @@ test("the table holds staging and production with every field", () => {
     varsFile: ".dev.vars.production",
     devLogin: true,
     rateLimitNamespace: "1001",
-    confirm: { write: "production", purge: "purge production" },
+    confirm: { write: "production", purge: "purge production", remove: "remove production", ban: "ban production" },
   });
   assert.deepEqual(table.staging, {
     wranglerEnv: "staging",
@@ -58,7 +58,7 @@ test("the table holds staging and production with every field", () => {
     varsFile: ".dev.vars.staging",
     devLogin: true,
     rateLimitNamespace: "1002",
-    confirm: { write: null, purge: "purge staging" },
+    confirm: { write: null, purge: "purge staging", remove: "remove staging", ban: "ban staging" },
   });
   for (const field of ["url", "worker", "bucket", "varsFile", "rateLimitNamespace"]) {
     assert.notEqual(table.staging[field], table.production[field], `${field} must differ between environments`);

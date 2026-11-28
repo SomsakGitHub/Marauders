@@ -1,0 +1,601 @@
+// Tests of backend/scripts/lib/reports.mjs: what `npm run reports` reads, asks and deletes, and in which order. The
+// database is a small in-memory fake that answers each statement by its text (and keeps the cascades of migration 024),
+// the bucket is a fake deleter, and every step goes into a journal of events; nothing here touches a network.
+//
+// Usage: npm run test:scripts
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  banAccount,
+  dismissReports,
+  listBans,
+  listReports,
+  removeReported,
+  unbanAccount,
+} from "../../scripts/lib/reports.mjs";
+import { BACKEND_DIR, UsageError, loadEnvironments } from "../../scripts/lib/targets.mjs";
+
+const ENVIRONMENTS = loadEnvironments();
+
+const ALICE = "a11ce000-0000-4000-8000-000000000001";
+const BOB = "b0b00000-0000-4000-8000-000000000002";
+const CAROL = "ca201000-0000-4000-8000-000000000003";
+const CLIP_MP4 = "c1100000-0000-4000-8000-0000000000a1";
+const CLIP_HLS = "c1100000-0000-4000-8000-0000000000a2";
+const CLIP_BOB = "c1100000-0000-4000-8000-0000000000b1";
+const COMMENT_ALICE = "c0000000-0000-4000-8000-0000000000c1";
+const AVATAR = "a0a0a0a0-0000-4000-8000-0000000000f1";
+
+const fold = (text) => text.replace(/\s+/g, " ").trim();
+const at = (minute) => new Date(Date.UTC(2026, 10, 28, 9, minute));
+
+/** Alice owns an MP4 clip, an HLS clip, an avatar and a comment; Bob and Carol report her things. */
+function seed(config) {
+  return {
+    users: [
+      { id: ALICE, apple_sub: "apple.alice", handle: "@alice", avatar_url: `${config.url}/v1/media/avatars/${AVATAR}.jpg` },
+      { id: BOB, apple_sub: "apple.bob", handle: "@bob", avatar_url: null },
+      { id: CAROL, apple_sub: "apple.carol", handle: "@carol", avatar_url: null },
+    ],
+    clips: [
+      { id: CLIP_MP4, owner_user_id: ALICE, author_name: "@alice", caption: "my dog", stream_url: `${config.url}/v1/media/videos/${CLIP_MP4}.mp4`, created_at: at(1) },
+      { id: CLIP_HLS, owner_user_id: ALICE, author_name: "@alice", caption: "the beach", stream_url: `${config.url}/v1/media/videos/${CLIP_HLS}/master.m3u8`, created_at: at(2) },
+      { id: CLIP_BOB, owner_user_id: BOB, author_name: "@bob", caption: "lunch", stream_url: `${config.url}/v1/media/videos/${CLIP_BOB}.mp4`, created_at: at(3) },
+    ],
+    comments: [{ id: COMMENT_ALICE, video_id: CLIP_BOB, author_user_id: ALICE, body: "you are awful" }],
+    reports: [
+      { id: "1", reporter_user_id: BOB, target_video_id: CLIP_MP4, target_comment_id: null, target_user_id: null, reason: "spam", note: "again and again", created_at: at(10), dismissed_at: null },
+      { id: "2", reporter_user_id: BOB, target_video_id: null, target_comment_id: COMMENT_ALICE, target_user_id: null, reason: "harassment", note: null, created_at: at(11), dismissed_at: null },
+      { id: "3", reporter_user_id: CAROL, target_video_id: CLIP_MP4, target_comment_id: null, target_user_id: null, reason: "spam", note: null, created_at: at(12), dismissed_at: null },
+      { id: "4", reporter_user_id: BOB, target_video_id: null, target_comment_id: null, target_user_id: ALICE, reason: "hate", note: "line one\nline two", created_at: at(13), dismissed_at: null },
+      { id: "5", reporter_user_id: CAROL, target_video_id: CLIP_BOB, target_comment_id: null, target_user_id: null, reason: "other", note: "old", created_at: at(5), dismissed_at: at(6) },
+      { id: "6", reporter_user_id: CAROL, target_video_id: CLIP_MP4, target_comment_id: null, target_user_id: null, reason: "violence", note: null, created_at: at(14), dismissed_at: null },
+    ],
+    bans: [],
+  };
+}
+
+/** The fake database, the bucket and the journal. `deleteResult(key)` answers for each object delete. */
+function world(name = "staging", { deleteResult = () => "deleted", confirmFails = false, mutate = () => {} } = {}) {
+  const config = ENVIRONMENTS[name];
+  const db = seed(config);
+  mutate(db);
+  const events = [];
+  const statements = [];
+  const deletions = [];
+  const logs = [];
+  const handleOf = (id) => db.users.find((user) => user.id === id)?.handle ?? null;
+
+  const deleteClips = (predicate) => {
+    const gone = db.clips.filter(predicate).map((clip) => clip.id);
+    db.clips = db.clips.filter((clip) => !gone.includes(clip.id));
+    const goneComments = db.comments.filter((comment) => gone.includes(comment.video_id)).map((comment) => comment.id);
+    db.comments = db.comments.filter((comment) => !goneComments.includes(comment.id));
+    db.reports = db.reports.filter(
+      (report) => !gone.includes(report.target_video_id) && !goneComments.includes(report.target_comment_id),
+    );
+    return gone;
+  };
+  const deleteUser = (id) => {
+    if (db.clips.some((clip) => clip.owner_user_id === id)) {
+      throw new Error("feed_videos.owner_user_id has no ON DELETE action: the clips must go first");
+    }
+    const goneComments = db.comments.filter((comment) => comment.author_user_id === id).map((comment) => comment.id);
+    db.comments = db.comments.filter((comment) => !goneComments.includes(comment.id));
+    db.reports = db.reports.filter(
+      (report) =>
+        report.reporter_user_id !== id && report.target_user_id !== id && !goneComments.includes(report.target_comment_id),
+    );
+    db.users = db.users.filter((user) => user.id !== id);
+  };
+
+  const sql = async (strings, ...values) => {
+    const text = fold(strings.join("?"));
+    statements.push({ text, values });
+    if (text.startsWith("SELECT r.id, r.reason")) {
+      events.push("select-reports");
+      assert.match(text, /\?::boolean OR r\.dismissed_at IS NULL/);
+      return db.reports
+        .filter((report) => values[0] === true || report.dismissed_at === null)
+        .sort((a, b) => a.created_at - b.created_at)
+        .map((report) => {
+          const clip = db.clips.find((row) => row.id === report.target_video_id);
+          const comment = db.comments.find((row) => row.id === report.target_comment_id);
+          const person = db.users.find((row) => row.id === report.target_user_id);
+          return {
+            ...report,
+            reporter_handle: handleOf(report.reporter_user_id),
+            clip_handle: clip?.author_name ?? null,
+            clip_caption: clip?.caption ?? null,
+            comment_body: comment?.body ?? null,
+            comment_author_handle: comment ? handleOf(comment.author_user_id) : null,
+            person_handle: person?.handle ?? null,
+            person_clips: String(db.clips.filter((row) => person && row.owner_user_id === person.id).length),
+            person_comments: String(db.comments.filter((row) => person && row.author_user_id === person.id).length),
+          };
+        });
+    }
+    if (text.startsWith("SELECT r.id, r.target_video_id")) {
+      events.push("select-report");
+      const report = db.reports.find((row) => row.id === values[0]);
+      if (!report) return [];
+      const clip = db.clips.find((row) => row.id === report.target_video_id);
+      const comment = db.comments.find((row) => row.id === report.target_comment_id);
+      return [
+        {
+          ...report,
+          stream_url: clip?.stream_url ?? null,
+          clip_handle: clip?.author_name ?? null,
+          clip_caption: clip?.caption ?? null,
+          comment_body: comment?.body ?? null,
+          comment_author_handle: comment ? handleOf(comment.author_user_id) : null,
+          person_handle: handleOf(report.target_user_id),
+        },
+      ];
+    }
+    if (text.startsWith("DELETE FROM feed_videos WHERE id =")) {
+      events.push("delete-clip-row");
+      return deleteClips((clip) => clip.id === values[0]).map((id) => ({ id }));
+    }
+    if (text.startsWith("DELETE FROM comments WHERE id =")) {
+      events.push("delete-comment-row");
+      const gone = db.comments.filter((comment) => comment.id === values[0]);
+      db.comments = db.comments.filter((comment) => comment.id !== values[0]);
+      db.reports = db.reports.filter((report) => report.target_comment_id !== values[0]);
+      return gone.map(({ id }) => ({ id }));
+    }
+    if (text.startsWith("UPDATE reports AS r SET dismissed_at = now()")) {
+      events.push("dismiss");
+      const chosen = db.reports.find((row) => row.id === values[0]);
+      if (!chosen) return [];
+      const touched = db.reports.filter(
+        (row) =>
+          row.dismissed_at === null &&
+          row.target_video_id === chosen.target_video_id &&
+          row.target_comment_id === chosen.target_comment_id &&
+          row.target_user_id === chosen.target_user_id,
+      );
+      for (const row of touched) row.dismissed_at = at(59);
+      return touched.map(({ id }) => ({ id }));
+    }
+    if (text.startsWith("SELECT u.id, u.apple_sub")) {
+      events.push("select-account");
+      const user = db.users.find((row) => row.handle === values[0]);
+      if (!user) return [];
+      const clipIds = db.clips.filter((row) => row.owner_user_id === user.id).map((row) => row.id);
+      const commentIds = db.comments.filter((row) => row.author_user_id === user.id).map((row) => row.id);
+      return [
+        {
+          ...user,
+          comments: String(commentIds.length),
+          reports_against: String(
+            db.reports.filter(
+              (row) =>
+                row.target_user_id === user.id ||
+                clipIds.includes(row.target_video_id) ||
+                commentIds.includes(row.target_comment_id),
+            ).length,
+          ),
+          denied: db.bans.some((ban) => ban.apple_sub === user.apple_sub),
+        },
+      ];
+    }
+    if (text.startsWith("SELECT id, stream_url FROM feed_videos WHERE owner_user_id =")) {
+      events.push("select-clips");
+      return db.clips.filter((row) => row.owner_user_id === values[0]).map(({ id, stream_url }) => ({ id, stream_url }));
+    }
+    if (text.startsWith("SELECT handle, banned_at FROM banned_apple_subs WHERE handle =")) {
+      events.push("select-ban");
+      return db.bans.filter((ban) => ban.handle === values[0]).map(({ handle, banned_at }) => ({ handle, banned_at }));
+    }
+    if (text.startsWith("INSERT INTO banned_apple_subs")) {
+      events.push("insert-ban");
+      const [appleSub, handle] = values;
+      const onConflictDoNothing = text.endsWith("ON CONFLICT DO NOTHING");
+      if (!onConflictDoNothing || !db.bans.some((ban) => ban.apple_sub === appleSub)) {
+        db.bans.push({ apple_sub: appleSub, handle, banned_at: at(30 + db.bans.length) });
+      }
+      return [];
+    }
+    if (text.startsWith("WITH deleted_clips AS")) {
+      events.push("delete-account");
+      assert.equal(values[0], values[1], "one person's clips and that person");
+      deleteClips((clip) => clip.owner_user_id === values[0]);
+      deleteUser(values[1]);
+      return [];
+    }
+    if (text.startsWith("SELECT handle, banned_at FROM banned_apple_subs ORDER BY")) {
+      events.push("select-bans");
+      return [...db.bans].sort((a, b) => a.banned_at - b.banned_at).map(({ handle, banned_at }) => ({ handle, banned_at }));
+    }
+    if (text.startsWith("DELETE FROM banned_apple_subs WHERE handle =")) {
+      events.push("unban");
+      const gone = db.bans.filter((ban) => ban.handle === values[0]);
+      db.bans = db.bans.filter((ban) => ban.handle !== values[0]);
+      return gone.map(({ handle, banned_at }) => ({ handle, banned_at }));
+    }
+    throw new Error(`unexpected statement: ${text}`);
+  };
+
+  return {
+    config,
+    db,
+    events,
+    statements,
+    deletions,
+    logs,
+    output: () => logs.join("\n"),
+    sql,
+    confirm: async (phrase) => {
+      events.push(`confirm(${phrase})`);
+      if (confirmFails) throw new UsageError("the phrase did not match — nothing was changed");
+    },
+    deleteObject: async (bucket, key) => {
+      if (events.at(-1) !== "delete-objects") events.push("delete-objects");
+      deletions.push({ bucket, key });
+      return deleteResult(key);
+    },
+    log: (line) => logs.push(line),
+  };
+}
+
+const writes = (w) => w.statements.filter(({ text }) => !text.startsWith("SELECT"));
+
+// ---------------------------------------------------------------- list
+
+test("list shows open reports grouped by target, the oldest waiting first, with no dismissed one", async () => {
+  const w = world();
+  await listReports({ sql: w.sql, all: false, log: w.log });
+  const out = w.output();
+  assert.deepEqual(w.events, ["select-reports"]);
+  assert.deepEqual(w.statements[0].values, [false]);
+
+  const clip = out.indexOf("#1 ");
+  const comment = out.indexOf("#2 ");
+  const person = out.indexOf("#4 ");
+  assert.ok(clip >= 0 && comment > clip && person > comment, out);
+  assert.ok(!out.includes("#3 ") && !out.includes("#6 "), "one entry per target, numbered by its oldest open report");
+  assert.ok(!out.includes("#5 ") && !out.includes("lunch") && !out.includes('"old"'), "a dismissed report needs --all");
+
+  const clipBlock = out.slice(clip, comment);
+  assert.match(clipBlock, /clip/);
+  assert.match(clipBlock, /spam 2/);
+  assert.match(clipBlock, /violence 1/);
+  assert.ok(clipBlock.includes("@alice") && clipBlock.includes('"my dog"') && clipBlock.includes(CLIP_MP4), clipBlock);
+  assert.ok(clipBlock.includes('"again and again"'), clipBlock);
+  assert.ok(clipBlock.includes("@bob") && clipBlock.includes("@carol"), clipBlock);
+
+  const commentBlock = out.slice(comment, person);
+  assert.match(commentBlock, /comment/);
+  assert.match(commentBlock, /harassment 1/);
+  assert.ok(commentBlock.includes('"you are awful"') && commentBlock.includes("@alice"), commentBlock);
+
+  const personBlock = out.slice(person);
+  assert.match(personBlock, /person/);
+  assert.match(personBlock, /hate 1/);
+  assert.ok(personBlock.includes("@alice") && /2 clips/.test(personBlock) && /1 comment/.test(personBlock), personBlock);
+  assert.ok(personBlock.includes('"line one\\nline two"'), "a note is printed on one line, quoted");
+});
+
+test("list --all adds the dismissed reports and says they are dismissed", async () => {
+  const w = world();
+  await listReports({ sql: w.sql, all: true, log: w.log });
+  const out = w.output();
+  assert.deepEqual(w.statements[0].values, [true]);
+  const dismissed = out.indexOf("#5 ");
+  assert.ok(dismissed >= 0 && dismissed < out.indexOf("#1 "), "the dismissed clip report is older, so it comes first");
+  assert.match(out.slice(dismissed, out.indexOf("#1 ")), /dismissed/);
+  assert.ok(out.includes('"lunch"') && out.includes('"old"'), out);
+});
+
+test("list with nothing open says so", async () => {
+  const w = world("staging", { mutate: (db) => (db.reports = []) });
+  await listReports({ sql: w.sql, all: false, log: w.log });
+  assert.match(w.output(), /no open reports/);
+});
+
+// ---------------------------------------------------------------- remove
+
+test("remove of a clip report asks its phrase, deletes each object one call at a time, then the row", async () => {
+  const w = world("staging");
+  await removeReported({ sql: w.sql, config: w.config, number: "3", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log });
+  assert.deepEqual(w.events, ["select-report", "confirm(remove staging)", "delete-objects", "delete-clip-row"]);
+  assert.deepEqual(w.deletions, [{ bucket: w.config.bucket, key: `videos/${CLIP_MP4}.mp4` }]);
+  assert.ok(!w.db.clips.some((clip) => clip.id === CLIP_MP4));
+  assert.ok(!w.db.reports.some((report) => report.target_video_id === CLIP_MP4), "the reports on it go with it");
+});
+
+test("remove of an HLS clip tries the playlist and its 200 segments, each alone, in the environment's bucket", async () => {
+  for (const name of ["staging", "production"]) {
+    const w = world(name, {
+      mutate: (db) =>
+        db.reports.push({ id: "7", reporter_user_id: BOB, target_video_id: CLIP_HLS, target_comment_id: null, target_user_id: null, reason: "spam", note: null, created_at: at(20), dismissed_at: null }),
+    });
+    await removeReported({ sql: w.sql, config: w.config, number: "7", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log });
+    assert.equal(w.deletions.length, 201, name);
+    assert.ok(w.deletions.every((entry) => entry.bucket === w.config.bucket), name);
+    assert.deepEqual(w.deletions[0].key, `videos/${CLIP_HLS}/master.m3u8`);
+    assert.deepEqual(w.deletions.at(-1).key, `videos/${CLIP_HLS}/seg199.ts`);
+    assert.equal(w.events.at(-1), "delete-clip-row");
+  }
+});
+
+test("a failed object delete in remove throws and the row statement never runs", async () => {
+  const w = world("staging", { deleteResult: () => "error: not logged in" });
+  await assert.rejects(
+    removeReported({ sql: w.sql, config: w.config, number: "1", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log }),
+    (error) => /1 object delete/.test(error.message) && /re-run/.test(error.message),
+  );
+  assert.ok(!w.events.includes("delete-clip-row"));
+  assert.ok(w.db.clips.some((clip) => clip.id === CLIP_MP4));
+});
+
+test("remove of a comment report deletes the comment row only", async () => {
+  const w = world("production");
+  await removeReported({ sql: w.sql, config: w.config, number: "2", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log });
+  assert.deepEqual(w.events, ["select-report", "confirm(remove production)", "delete-comment-row"]);
+  assert.deepEqual(w.deletions, []);
+  assert.deepEqual(w.db.comments, []);
+  assert.equal(w.db.clips.length, 3);
+});
+
+test("a refused phrase in remove deletes nothing", async () => {
+  const w = world("production", { confirmFails: true });
+  await assert.rejects(
+    removeReported({ sql: w.sql, config: w.config, number: "1", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log }),
+    UsageError,
+  );
+  assert.deepEqual(w.events, ["select-report", "confirm(remove production)"]);
+  assert.deepEqual(writes(w), []);
+  assert.deepEqual(w.deletions, []);
+});
+
+test("remove of a person report is refused with 'use ban' before anything is asked or written", async () => {
+  const w = world();
+  await assert.rejects(
+    removeReported({ sql: w.sql, config: w.config, number: "4", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log }),
+    (error) => error instanceof UsageError && error.message.includes("use ban @alice"),
+  );
+  assert.deepEqual(w.events, ["select-report"]);
+  assert.deepEqual(w.deletions, []);
+});
+
+test("remove of an unknown number says so and asks and writes nothing", async () => {
+  const w = world();
+  await assert.rejects(
+    removeReported({ sql: w.sql, config: w.config, number: "99", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log }),
+    (error) => error instanceof UsageError && /no report #99/.test(error.message),
+  );
+  assert.deepEqual(w.events, ["select-report"]);
+});
+
+test("remove and dismiss refuse a number that is not a report number before any statement", async () => {
+  for (const number of ["", "0", "-1", "1.5", "12abc", "1; DROP TABLE reports"]) {
+    const w = world();
+    await assert.rejects(
+      removeReported({ sql: w.sql, config: w.config, number, confirm: w.confirm, deleteObject: w.deleteObject, log: w.log }),
+      UsageError,
+      JSON.stringify(number),
+    );
+    await assert.rejects(dismissReports({ sql: w.sql, number, log: w.log }), UsageError, JSON.stringify(number));
+    assert.deepEqual(w.statements, []);
+  }
+});
+
+// ---------------------------------------------------------------- dismiss
+
+test("dismiss closes every open report on the same target in one UPDATE and asks nothing", async () => {
+  const w = world();
+  await dismissReports({ sql: w.sql, number: "3", log: w.log });
+  assert.deepEqual(w.events, ["dismiss"]);
+  assert.equal(w.statements.length, 1);
+  const closed = w.db.reports.filter((report) => report.dismissed_at !== null).map((report) => report.id).sort();
+  assert.deepEqual(closed, ["1", "3", "5", "6"], "reports 1, 3 and 6 are on the same clip; 5 was dismissed already");
+  assert.ok(w.db.reports.find((report) => report.id === "5").dismissed_at.getTime() === at(6).getTime(), "5 keeps its time");
+  assert.match(w.output(), /3 report/);
+});
+
+test("dismiss of an unknown or already dismissed number says nothing was open", async () => {
+  const w = world();
+  await dismissReports({ sql: w.sql, number: "99", log: w.log });
+  assert.match(w.output(), /no open report/);
+});
+
+// ---------------------------------------------------------------- ban
+
+const banInput = (w, handle = "@alice") => ({
+  sql: w.sql,
+  config: w.config,
+  handle,
+  confirm: w.confirm,
+  deleteObject: w.deleteObject,
+  log: w.log,
+});
+
+test("ban shows the account, asks its phrase, then writes the deny row, deletes every object, then the account", async () => {
+  const w = world("staging");
+  await banAccount(banInput(w));
+  assert.deepEqual(w.events, [
+    "select-account",
+    "select-clips",
+    "confirm(ban staging)",
+    "insert-ban",
+    "delete-objects",
+    "delete-account",
+  ]);
+  const shown = w.logs.slice(0, w.logs.findIndex((line) => /deny row written/.test(line))).join("\n");
+  assert.match(shown, /ban @alice/);
+  assert.match(shown, /clips\s+2/);
+  assert.match(shown, /comments\s+1/);
+  assert.match(shown, /reports against\s+5/);
+
+  assert.deepEqual(w.db.bans.map(({ apple_sub, handle }) => ({ apple_sub, handle })), [
+    { apple_sub: "apple.alice", handle: "@alice" },
+  ]);
+  const keys = w.deletions.map((entry) => entry.key);
+  assert.equal(keys.length, 1 + 201 + 1, "the MP4, the HLS playlist and 200 segments, and the avatar");
+  assert.equal(keys[0], `videos/${CLIP_MP4}.mp4`);
+  assert.equal(keys[1], `videos/${CLIP_HLS}/master.m3u8`);
+  assert.equal(keys.at(-1), `avatars/${AVATAR}.jpg`);
+  assert.ok(w.deletions.every((entry) => entry.bucket === w.config.bucket));
+  assert.ok(!w.db.users.some((user) => user.id === ALICE));
+  assert.ok(!w.db.clips.some((clip) => clip.owner_user_id === ALICE));
+  assert.equal(w.db.clips.length, 1, "Bob's clip stays");
+});
+
+test("ban in production asks the production phrase", async () => {
+  const w = world("production");
+  await banAccount(banInput(w));
+  assert.ok(w.events.includes("confirm(ban production)"), w.events.join(","));
+});
+
+test("ban reads the handle the way the Worker does: with or without @, any case", async () => {
+  const w = world();
+  await banAccount(banInput(w, " Alice "));
+  assert.deepEqual(w.statements[0].values, ["@alice"]);
+  assert.ok(!w.db.users.some((user) => user.id === ALICE));
+  const bad = world();
+  await assert.rejects(banAccount(banInput(bad, "@no spaces")), UsageError);
+  assert.deepEqual(bad.statements, []);
+});
+
+test("a refused phrase in ban writes and deletes nothing", async () => {
+  const w = world("production", { confirmFails: true });
+  await assert.rejects(banAccount(banInput(w)), UsageError);
+  assert.deepEqual(w.events, ["select-account", "select-clips", "confirm(ban production)"]);
+  assert.deepEqual(writes(w), []);
+  assert.deepEqual(w.deletions, []);
+  assert.deepEqual(w.db.bans, []);
+});
+
+test("RF 5: a failed object delete in ban keeps the account and clips, keeps the deny row, and says a re-run finishes it", async () => {
+  const w = world("staging", { deleteResult: (key) => (key.startsWith("avatars/") ? "error: network" : "deleted") });
+  await assert.rejects(
+    banAccount(banInput(w)),
+    (error) => /1 object delete/.test(error.message) && /ban @alice/.test(error.message) && /again/.test(error.message),
+  );
+  assert.ok(!w.events.includes("delete-account"));
+  assert.ok(w.db.users.some((user) => user.id === ALICE));
+  assert.equal(w.db.clips.filter((clip) => clip.owner_user_id === ALICE).length, 2);
+  assert.equal(w.db.bans.length, 1, "sign-in is already refused");
+});
+
+test("RF 5: the re-run of a ban stopped halfway finds the account, adds no second deny row and finishes", async () => {
+  let failing = true;
+  const w = world("staging", { deleteResult: () => (failing ? "error: network" : "deleted") });
+  await assert.rejects(banAccount(banInput(w)));
+  failing = false;
+  w.events.length = 0;
+  await banAccount(banInput(w));
+  assert.deepEqual(w.events, [
+    "select-account",
+    "select-clips",
+    "confirm(ban staging)",
+    "insert-ban",
+    "delete-objects",
+    "delete-account",
+  ]);
+  assert.equal(w.db.bans.length, 1, "one deny row");
+  assert.match(w.output(), /already on the deny list/);
+  assert.ok(!w.db.users.some((user) => user.id === ALICE));
+});
+
+test("RF 5: a handle already gone with a deny row says 'already banned', asks nothing and writes nothing", async () => {
+  const w = world("staging", {
+    mutate: (db) => {
+      db.bans.push({ apple_sub: "apple.gone", handle: "@gone", banned_at: at(40) });
+    },
+  });
+  await banAccount(banInput(w, "@gone"));
+  assert.deepEqual(w.events, ["select-account", "select-ban"]);
+  assert.match(w.output(), /@gone is already banned/);
+  assert.deepEqual(writes(w), []);
+  assert.deepEqual(w.deletions, []);
+});
+
+test("RF 5: a handle with no account and no deny row says so, asks nothing and writes nothing", async () => {
+  const w = world();
+  await assert.rejects(
+    banAccount(banInput(w, "@nobody")),
+    (error) => error instanceof UsageError && /no account @nobody/.test(error.message),
+  );
+  assert.deepEqual(w.events, ["select-account", "select-ban"]);
+  assert.deepEqual(writes(w), []);
+  assert.deepEqual(w.deletions, []);
+});
+
+test("ban of an account with no clips and no avatar writes the row and deletes the account", async () => {
+  const w = world();
+  await banAccount(banInput(w, "@carol"));
+  assert.deepEqual(w.deletions, []);
+  assert.deepEqual(w.events, ["select-account", "select-clips", "confirm(ban staging)", "insert-ban", "delete-account"]);
+  assert.ok(!w.db.users.some((user) => user.handle === "@carol"));
+});
+
+test("the ban's account delete is the statement of deleteUserAndClips, word for word", async () => {
+  const source = readFileSync(path.join(BACKEND_DIR, "src", "db", "accountDeletion.ts"), "utf8");
+  const match = /export async function deleteUserAndClips\([\s\S]*?await sql`([\s\S]*?)`;/.exec(source);
+  assert.ok(match, "deleteUserAndClips and its sql`…` statement were found");
+  const original = fold(match[1].replace(/\$\{[^}]*\}/g, "?"));
+  assert.match(original, /^WITH deleted_clips AS \( DELETE FROM feed_videos .* \) DELETE FROM app_users /);
+
+  const w = world();
+  await banAccount(banInput(w));
+  const copy = w.statements.find(({ text }) => text.startsWith("WITH deleted_clips"));
+  assert.equal(copy.text, original);
+  assert.deepEqual(copy.values, [ALICE, ALICE]);
+});
+
+// ---------------------------------------------------------------- bans and unban
+
+test("bans prints the handle stored at ban time and the date, and no Apple id", async () => {
+  const w = world("staging", {
+    mutate: (db) => db.bans.push({ apple_sub: "apple.gone", handle: "@gone", banned_at: at(40) }),
+  });
+  await listBans({ sql: w.sql, log: w.log });
+  assert.deepEqual(w.events, ["select-bans"]);
+  assert.match(w.output(), /@gone/);
+  assert.match(w.output(), /2026-11-28 09:40/);
+  assert.ok(!w.output().includes("apple.gone"));
+});
+
+test("bans with none says so", async () => {
+  const w = world();
+  await listBans({ sql: w.sql, log: w.log });
+  assert.match(w.output(), /no banned accounts/);
+});
+
+test("unban deletes that row and says so, or says there is none", async () => {
+  const w = world("staging", {
+    mutate: (db) => db.bans.push({ apple_sub: "apple.gone", handle: "@gone", banned_at: at(40) }),
+  });
+  await unbanAccount({ sql: w.sql, handle: "@gone", log: w.log });
+  assert.deepEqual(w.events, ["unban"]);
+  assert.deepEqual(w.db.bans, []);
+  assert.match(w.output(), /@gone may sign in again/);
+
+  const again = world();
+  await unbanAccount({ sql: again.sql, handle: "@gone", log: again.log });
+  assert.match(again.output(), /@gone is not banned/);
+});
+
+// ---------------------------------------------------------------- phrases and secrets
+
+test("each environment has its own remove and ban phrases", () => {
+  assert.equal(ENVIRONMENTS.staging.confirm.remove, "remove staging");
+  assert.equal(ENVIRONMENTS.staging.confirm.ban, "ban staging");
+  assert.equal(ENVIRONMENTS.production.confirm.remove, "remove production");
+  assert.equal(ENVIRONMENTS.production.confirm.ban, "ban production");
+});
+
+test("nothing the commands print holds an Apple id", async () => {
+  const w = world();
+  await listReports({ sql: w.sql, all: true, log: w.log });
+  await banAccount(banInput(w));
+  await listBans({ sql: w.sql, log: w.log });
+  assert.ok(!/apple\./.test(w.output()), w.output());
+});
