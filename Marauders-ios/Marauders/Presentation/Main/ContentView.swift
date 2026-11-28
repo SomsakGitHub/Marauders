@@ -174,10 +174,10 @@ struct ContentView: View {
         }
     }
 
-    /// A test user of the Simulator's debug sign in has no Apple ID to confirm a deletion with, so a Debug build offers
-    /// it a button of its own. A Release build has no test users.
+    /// A test user of the Simulator's sign in has no Apple ID to confirm a deletion with, so a Simulator build offers
+    /// it a button of its own. A build for a device has no test users.
     private var signedInAsTestUser: Bool {
-        #if DEBUG
+        #if DEBUG || targetEnvironment(simulator)
             authViewModel.isSignedInAsTestUser
         #else
             false

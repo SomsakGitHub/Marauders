@@ -127,7 +127,7 @@ final class AppDependencyContainer {
         }
         dubbedAudioCache = DubbedAudioCacheClient(
             client: APITransportComposition.quiet(base: URLSessionHTTPClient(), refresher: Self.tokenRefresher))
-        #if DEBUG
+        #if DEBUG || targetEnvironment(simulator)
             let devAuth: (any DevAuthExchanging)? = DevAuthAPIClient()
         #else
             let devAuth: (any DevAuthExchanging)? = nil

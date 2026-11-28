@@ -51,11 +51,11 @@ final class AuthViewModel {
     private let revokeRefreshTokenOnSignOut: RevokeRefreshTokenOnSignOutUseCase
     /// How long a sign out waits for the Worker in all: the location sharing call and the refresh token revoke share it.
     private let signOutWindow: Duration
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
         private let signInAsDevUserUseCase: SignInAsDevUserUseCase?
     #endif
     private let credentialState: CredentialStateProvider
-    /// Debug Simulator builds with a dev login secret: no session means becoming the test user, until a sign out.
+    /// Simulator builds with a dev login secret: no session means becoming the test user, until a sign out.
     private var signsInAsTestUserOnSimulator: Bool
     /// Moves whenever the stored session is ended or replaced: a sign out, a rejection, a new sign in. A refresh never
     /// moves it, because that renews the session that is stored. `restoreSession()` compares it across Apple's answer
@@ -80,7 +80,7 @@ final class AuthViewModel {
             authAPI: authAPI, sessionStore: sessionStore, tokenStore: tokenStore, refreshTokenStore: refreshTokenStore)
         self.revokeRefreshTokenOnSignOut = RevokeRefreshTokenOnSignOutUseCase(
             authAPI: authAPI, refreshTokenStore: refreshTokenStore)
-        #if DEBUG
+        #if DEBUG || targetEnvironment(simulator)
             self.signInAsDevUserUseCase = devAuth.map {
                 SignInAsDevUserUseCase(
                     devAuth: $0, sessionStore: sessionStore, tokenStore: tokenStore,
@@ -120,7 +120,7 @@ final class AuthViewModel {
             storedSessionIsUnavailable = false
             clearStoredSession()
             isSignedIn = false
-            #if DEBUG
+            #if DEBUG || targetEnvironment(simulator)
                 if signsInAsTestUserOnSimulator && DevLogin.isAvailable {
                     // Once: a failure leaves the sign-in screen and its test user button, not a retry on every tab.
                     signsInAsTestUserOnSimulator = false
@@ -130,7 +130,7 @@ final class AuthViewModel {
             return
         }
 
-        #if DEBUG
+        #if DEBUG || targetEnvironment(simulator)
             // A simulator test user has no Apple credential to check; its access token is the only proof.
             if DevLogin.isDevUserID(userID) {
                 isSignedIn = true
@@ -219,7 +219,7 @@ final class AuthViewModel {
         }
     }
 
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
         /// Simulator only: becomes the test user named by `DevLogin.label`, a different account from any Apple ID.
         func signInAsDevUser() async {
             guard let secret = DevLogin.secret, let useCase = signInAsDevUserUseCase else { return }
@@ -249,7 +249,7 @@ final class AuthViewModel {
             isCheckingCredential = false
         }
 
-        /// The stored session belongs to a test user of the Simulator's debug sign-in. It has no Apple ID behind it, so
+        /// The stored session belongs to a test user of the Simulator's sign-in. It has no Apple ID behind it, so
         /// deleting its account has nothing to confirm with Apple.
         var isSignedInAsTestUser: Bool {
             guard case .value(let userID) = sessionStore.readUserID() else { return false }

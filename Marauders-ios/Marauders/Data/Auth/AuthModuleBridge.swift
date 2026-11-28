@@ -38,7 +38,7 @@ extension AuthAPIClient {
     }
 }
 
-#if DEBUG
+#if DEBUG || targetEnvironment(simulator)
     extension DevAuthAPIClient {
         init(client: any HTTPClient = URLSessionHTTPClient()) {
             self.init(transport: HTTPClientAuthTransport(client), baseURL: { try APIConfiguration.apiBaseURL() })

@@ -126,9 +126,9 @@ struct DeleteAccountSheet: View {
 
     @ViewBuilder
     private var confirmButton: some View {
-        #if DEBUG
-            // Developer-only texts are `verbatim`, not catalog keys: a Release build does not have these buttons, and a
-            // catalog sync from it would drop their keys (see LocalizationCatalogTests).
+        #if DEBUG || targetEnvironment(simulator)
+            // Developer-only texts are `verbatim`, not catalog keys: a Release build for a device does not have these
+            // buttons, and a catalog sync from it would drop their keys (see LocalizationCatalogTests).
             if AppRuntimeConfiguration.isUITesting {
                 // Apple's sheet cannot be driven by a UI test, so a plain button stands in for Apple's.
                 plainButton(identifier: "deleteAccount.appleButton") { Text(verbatim: "Confirm deletion (UI test)") }
@@ -153,7 +153,7 @@ struct DeleteAccountSheet: View {
         .accessibilityIdentifier("deleteAccount.appleButton")
     }
 
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
         /// A plain button that asks for no Apple confirmation, so it deletes with no code.
         private func plainButton<Label: View>(identifier: String, @ViewBuilder label: () -> Label) -> some View {
             Button {

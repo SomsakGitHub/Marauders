@@ -28,7 +28,7 @@ The moved files used six names of the app. Four seams replace them:
 | Seam | Replaces | How |
 |------|----------|-----|
 | `AuthTransport` and the marker `AuthTransportFailure` | `HTTPClient`, `URLSessionHTTPClient`, `HTTPClientError` | The package declares what it needs to send a request. The app wraps its own `HTTPClient` and marks `HTTPClientError` as a transport failure, so the refresher asks again after the errors it asked again after before |
-| A `baseURL` closure | `APIConfiguration` | The two clients form the four `/v1/auth/*` addresses themselves, under the origin the app supplies. The fourth, `/v1/auth/dev`, exists in Debug builds only, as before |
+| A `baseURL` closure | `APIConfiguration` | The two clients form the four `/v1/auth/*` addresses themselves, under the origin the app supplies. The fourth, `/v1/auth/dev`, exists in Debug builds as before and, since 2026-11-29, in builds for the Simulator too ([ADR-010](010-environments.md), third amendment), never in a build for a device |
 | `AuthLog` with one `sink` | `AppLog` | `MaraudersApp` points the sink at `AppLog` first thing at launch. Categories, texts and levels are unchanged |
 | `InstallationSessionGuard.bootstrap(isUITesting:)` | `AppRuntimeConfiguration.isUITesting` | The app passes the flag |
 

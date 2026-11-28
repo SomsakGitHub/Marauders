@@ -10,8 +10,9 @@ enum AuthRoute: String {
     case apple = "v1/auth/apple"
     case refresh = "v1/auth/refresh"
     case signOut = "v1/auth/signout"
-    #if DEBUG
-        /// The test-user sign-in of Debug builds. A Release build has no such route.
+    #if DEBUG || targetEnvironment(simulator)
+        /// The test-user sign-in, in Debug builds and in builds for the Simulator. A build for a device has no such
+        /// route.
         case dev = "v1/auth/dev"
     #endif
 

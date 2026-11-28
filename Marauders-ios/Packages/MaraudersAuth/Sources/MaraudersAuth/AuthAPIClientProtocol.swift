@@ -51,9 +51,10 @@ public protocol AuthAPIClientProtocol: Sendable {
     func revokeRefreshToken(_ refreshToken: String) async throws
 }
 
-/// Signs in a named test user, for the Simulator where Sign in with Apple has no account. Only a Debug build has an
-/// implementation (`DevAuthAPIClient`), but the protocol exists in every configuration because `AuthViewModel`'s
-/// initializer names it, and a Release build has to compile that initializer too.
+/// Signs in a named test user, for the Simulator where Sign in with Apple has no account. Only a Debug build and a
+/// build for the Simulator have an implementation (`DevAuthAPIClient`), but the protocol exists in every
+/// configuration because `AuthViewModel`'s initializer names it, and a build for a device has to compile that
+/// initializer too.
 public protocol DevAuthExchanging: Sendable {
     func tokens(secret: String, label: String, countryCode: String) async throws -> AuthTokens
 }

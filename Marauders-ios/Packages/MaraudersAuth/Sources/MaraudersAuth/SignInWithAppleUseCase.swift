@@ -41,7 +41,7 @@ public struct SignInWithAppleUseCase {
     }
 }
 
-#if DEBUG
+#if DEBUG || targetEnvironment(simulator)
     /// Simulator only: becomes a named test user instead of an Apple account.
     public struct SignInAsDevUserUseCase {
         private let devAuth: any DevAuthExchanging

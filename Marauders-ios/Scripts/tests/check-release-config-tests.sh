@@ -31,7 +31,9 @@ write_table() {
 EOF
 }
 
-# write_plist <value>: a built Info.plist whose MARAUDERS_API_BASE_URL is <value>, written as it is (no expansion).
+# write_plist <value> [<platform>]: a built Info.plist whose MARAUDERS_API_BASE_URL is <value>, written as it is (no
+# expansion). With a <platform> it also holds DTPlatformName, the key Xcode writes into every built app ("iphoneos" or
+# "iphonesimulator"); without one the key is missing, as in the cases that do not care.
 write_plist() {
     {
         printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>'
@@ -39,6 +41,9 @@ write_plist() {
         printf '%s\n' '<plist version="1.0"><dict>'
         printf '%s\n' '<key>CFBundleIdentifier</key><string>com.somsak.Marauders</string>'
         printf '<key>MARAUDERS_API_BASE_URL</key><string>%s</string>\n' "$1"
+        if [ -n "${2:-}" ]; then
+            printf '<key>DTPlatformName</key><string>%s</string>\n' "$2"
+        fi
         printf '%s\n' '</dict></plist>'
     } >"$INFO_PLIST"
 }
@@ -82,6 +87,14 @@ expect_text() {
     case "$OUT" in
     *"$1"*) ;;
     *) fail "expected the output to contain: $1" ;;
+    esac
+}
+
+# expect_no_text <text>: the output does not hold it.
+expect_no_text() {
+    case "$OUT" in
+    *"$1"*) fail "expected the output not to contain: $1" ;;
+    *) ;;
     esac
 }
 
@@ -240,6 +253,54 @@ expect_failure "DebugLogView"
 begin "passes with the neighbours of the names but not the names"
 run
 expect_status 0
+
+# The dev login is compiled into every build for the Simulator, a Production build included, and into no build for a
+# device (TestFlight and the App Store only take builds for a device). The guard tells the two apart by the
+# DTPlatformName Xcode writes into the built Info.plist, so it judges what would ship. Only the dev login is allowed on
+# the Simulator: the in-app log stays Staging's alone, the other checks stay as they are, and a platform the guard
+# cannot name counts as a device.
+begin "passes when a build for the Simulator holds the dev login"
+write_plist "$PRODUCTION_URL" iphonesimulator
+printf 'x DevAuthAPIClient y' >>"$EXECUTABLE"
+run
+expect_status 0
+expect_text "release config ok: $PRODUCTION_URL"
+
+begin "fails when a build for a device holds the dev login"
+write_plist "$PRODUCTION_URL" iphoneos
+printf 'x DevAuthAPIClient y' >>"$EXECUTABLE"
+run
+expect_failure "DevAuthAPIClient"
+
+begin "fails when a build for the Simulator holds the in-app log"
+write_plist "$PRODUCTION_URL" iphonesimulator
+printf 'x DebugLogView y' >>"$EXECUTABLE"
+run
+expect_failure "DebugLogView"
+
+begin "names only the in-app log when a build for the Simulator holds both"
+write_plist "$PRODUCTION_URL" iphonesimulator
+printf 'DebugLogView DevAuthAPIClient' >>"$EXECUTABLE"
+run
+expect_failure "DebugLogView"
+expect_no_text "DevAuthAPIClient"
+
+begin "treats a platform it does not know as a device"
+write_plist "$PRODUCTION_URL" appletvsimulator
+printf 'x DevAuthAPIClient y' >>"$EXECUTABLE"
+run
+expect_failure "DevAuthAPIClient"
+
+begin "a build for the Simulator still has to be built for production"
+write_plist "$STAGING_URL" iphonesimulator
+run
+expect_failure "$STAGING_URL"
+
+begin "a build for the Simulator still fails with a debug dylib in the bundle"
+write_plist "$PRODUCTION_URL" iphonesimulator
+: >"$BUNDLE/Marauders.debug.dylib"
+run
+expect_failure "Marauders.debug.dylib"
 
 begin "fails when the executable does not exist"
 rm "$EXECUTABLE"

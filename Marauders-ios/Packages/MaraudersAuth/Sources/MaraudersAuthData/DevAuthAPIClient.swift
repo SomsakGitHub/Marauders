@@ -3,12 +3,12 @@
 //  Marauders
 //
 
-#if DEBUG
+#if DEBUG || targetEnvironment(simulator)
     import Foundation
     import MaraudersAuth
 
     /// Signs in a named test user through `/v1/auth/dev` (`DevLogin` in `Shared/Configuration` holds its settings).
-    /// Compiled into debug builds only.
+    /// Compiled into debug builds and into builds for the Simulator, never into a build for a device.
     public struct DevAuthAPIClient: DevAuthExchanging {
         private let transport: any AuthTransport
         private let baseURL: @MainActor () throws -> URL

@@ -88,9 +88,10 @@ struct SignInWithAppleGateView: View {
                 .frame(maxWidth: 320, minHeight: 48, maxHeight: 48)
                 .padding(.top, 8)
 
-                #if DEBUG
-                    // Developer-only texts are `verbatim`, not catalog keys: a Release build does not have these
-                    // buttons, and a catalog sync from it would drop their keys (see LocalizationCatalogTests).
+                #if DEBUG || targetEnvironment(simulator)
+                    // Developer-only texts are `verbatim`, not catalog keys: a Release build for a device does not
+                    // have these buttons, and a catalog sync from it would drop their keys (see
+                    // LocalizationCatalogTests).
                     if DevLogin.isAvailable {
                         Button {
                             if let code = locationGate.countryCode {
