@@ -88,6 +88,8 @@ struct ProfileView: View {
             }
         }
         .accessibilityIdentifier("profile.root")
+        // The tab's one banner, for a profile pushed from a follow list: a block pops it, and the banner stays up.
+        .moderationBanner()
         .task {
             await viewModel.loadIfNeeded()
         }

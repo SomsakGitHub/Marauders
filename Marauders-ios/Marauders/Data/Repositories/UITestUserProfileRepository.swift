@@ -6,7 +6,8 @@
 import Foundation
 
 /// In-memory profile for UI tests — no network. Deletion mutates the store so
-/// the grid can be asserted after a delete. Any other handle is someone else's profile, showing the viewer's clips.
+/// the grid can be asserted after a delete. Any other handle is someone else's profile, showing the viewer's clips as
+/// that person's: they have an owner account, so a player opened from the grid can block it.
 final class UITestUserProfileRepository: UserProfileRepository, @unchecked Sendable {
     private var handle = "@marauders"
     private var avatarURL: URL?
@@ -51,11 +52,27 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             country: "TH",
             avatarURL: avatarURL,
             videoCount: videos.count,
-            videos: videos,
+            videos: isViewer ? videos : videos.map { authored(by: handle, followedByViewer: following, clip: $0) },
             followerCount: following ? 1 : 0,
             followingCount: 0,
             followedByViewer: following,
             isViewer: isViewer
+        )
+    }
+
+    /// `clip` as `handle`'s own clip, the way the Worker answers for another person's profile: someone else's, with the
+    /// account that owns it and whether the viewer follows them.
+    private func authored(by handle: String, followedByViewer: Bool, clip: FeedVideo) -> FeedVideo {
+        FeedVideo(
+            id: clip.id,
+            streamURL: clip.streamURL,
+            latitude: clip.latitude,
+            longitude: clip.longitude,
+            country: clip.country,
+            authorName: handle,
+            caption: clip.caption,
+            postedByViewer: false,
+            authorFollowedByViewer: followedByViewer
         )
     }
 

@@ -84,8 +84,10 @@ struct PublicProfileScreen: View {
             SignInSheet(authViewModel: authViewModel, onClose: { showingSignIn = false })
         }
         // A finished report or block takes a reported clip off the grid, and a person who was reported or blocked takes
-        // this screen with them. The feed, the map and the saved copy are the container's.
-        .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: hidden)
+        // this screen with them. The feed, the map and the saved copy are the container's. So is the banner: this
+        // screen is in the stack of a sheet (`PublicProfileView`) and in the Profile tab's (`ProfileView`), each of which
+        // hosts it, and a banner of the screen's own would leave with the screen.
+        .moderationPresentations(report: $reportRoute, block: $blockRoute, onHidden: hidden, showsBanner: false)
         .onChange(of: authViewModel.isSignedIn) { _, signedIn in
             if signedIn {
                 showingSignIn = false

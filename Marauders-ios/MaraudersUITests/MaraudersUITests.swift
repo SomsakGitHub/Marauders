@@ -1576,7 +1576,8 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
     }
 
-    /// A clip opened from a map pin has a "…" beside Close: reporting it closes the player and takes the pin off.
+    /// A clip opened from a map pin has a "…" beside Close: reporting it closes the player and takes the pin off, and the
+    /// banner says so on the map the player leaves, which is where it must be once the player's own copy has gone.
     @MainActor
     func testAClipOfTheMapCanBeReportedFromThePlayer() throws {
         let app = launchApp()
@@ -1585,11 +1586,15 @@ final class MaraudersUITests: XCTestCase {
         chooseFromMore(app, button: "clip.more", identifier: "moderation.report", label: "Report this clip")
         sendReport(app, reason: "spam")
 
+        // Read at once: the banner lives four seconds.
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
         XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
         XCTAssertTrue(waitUntilGone(app.buttons["map.clipPin"]), "the reported clip's pin is still there")
     }
 
-    /// The same "…" blocks the clip's author, which also closes the player and takes the pin off.
+    /// The same "…" blocks the clip's author, which also closes the player and takes the pin off, under the same banner.
     @MainActor
     func testAClipOfTheMapCanBeBlockedFromThePlayer() throws {
         let app = launchApp()
@@ -1598,12 +1603,17 @@ final class MaraudersUITests: XCTestCase {
         chooseFromMore(app, button: "clip.more", identifier: "moderation.block", label: "Block @traveler")
         confirmBlock(app, handle: "@traveler")
 
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
         XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        // Taken while the banner is still up, to see what it covers on the map.
+        attachFeedScreenshot(app, name: "map-banner")
         XCTAssertTrue(waitUntilGone(app.buttons["map.clipPin"]), "the blocked person's pin is still there")
     }
 
     /// A clip opened from another person's profile grid has the same "…": reporting it closes the player and takes the
-    /// clip off the grid.
+    /// clip off the grid, under the banner of the profile's sheet.
     @MainActor
     func testAClipOfAProfileGridCanBeReportedFromThePlayer() throws {
         let app = launchApp()
@@ -1613,10 +1623,118 @@ final class MaraudersUITests: XCTestCase {
         chooseFromMore(app, button: "clip.more", identifier: "moderation.report", label: "Report this clip")
         sendReport(app, reason: "spam")
 
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
         XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        // Taken while the banner is still up, to see what it covers on the profile's sheet.
+        attachFeedScreenshot(app, name: "profile-sheet-banner")
         XCTAssertTrue(waitUntilGone(app.buttons["publicProfile.clip"]), "the reported clip is still in the grid")
         XCTAssertTrue(
             app.descendants(matching: .any)["publicProfile.root"].exists, "reporting a clip leaves the profile open")
+    }
+
+    /// The same "…" blocks the grid clip's author, who is the profile's person: the player closes by itself while the
+    /// screen it was opened from closes with its person, and the banner says so as they leave.
+    @MainActor
+    func testAClipOfAProfileGridCanBeBlockedFromThePlayer() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+        openProfileGridPlayer(app)
+
+        chooseFromMore(app, button: "clip.more", identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
+        XCTAssertTrue(playerClosed(app), "the player is still open: \(app.debugDescription)")
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["publicProfile.root"]),
+            "the blocked person's profile is still open: \(app.debugDescription)")
+        XCTAssertFalse(app.buttons["publicProfile.clip"].exists, "the blocked person's clip is still in the grid")
+        XCTAssertTrue(clipLeftTheFeed(app), "the blocked person's clip is still there: \(app.debugDescription)")
+    }
+
+    /// A profile pushed from a follow list in the Profile tab, and blocked there, pops back to the list; the banner is
+    /// the Profile tab's, so it stays after the profile that was showing it has gone.
+    @MainActor
+    func testABlockedProfilePushedFromAFollowListPopsBackAndShowsTheBanner() throws {
+        let app = launchApp()
+        _ = openFollowingListAfterFollowingTheFeedAuthor(app)
+        let row = app.buttons["followList.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(app.buttons["publicProfile.follow"].waitForExistence(timeout: 15), app.debugDescription)
+
+        chooseFromMore(app, button: "publicProfile.more", identifier: "moderation.block", label: "Block @traveler")
+        confirmBlock(app, handle: "@traveler")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
+        XCTAssertTrue(
+            waitUntilGone(app.buttons["publicProfile.follow"]),
+            "the blocked person's profile is still open: \(app.debugDescription)")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["followList.root"].exists,
+            "the profile popped back to the list it came from")
+        // Taken while the banner is still up, to see what it covers on the Profile tab.
+        attachFeedScreenshot(app, name: "profile-tab-banner")
+    }
+
+    /// A guest who taps "…" on a comment opens no menu: the comments sheet gives way to the sign-in screen, and nothing
+    /// is reported.
+    @MainActor
+    func testAGuestWhoTapsMoreOnACommentIsAskedToSignIn() throws {
+        let app = launchApp(extraArguments: ["UITEST_GUEST"])
+        let open = app.buttons["feed.comments"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15), app.debugDescription)
+        open.tap()
+        XCTAssertTrue(
+            commentRow(app, containing: "UI test comment from a friend").waitForExistence(timeout: 10),
+            app.debugDescription)
+        let more = app.buttons["comments.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        more.tap()
+
+        let signIn = app.descendants(matching: .any)["auth.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["comments.root"].exists, "the comments sheet has closed")
+        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
+        XCTAssertFalse(app.descendants(matching: .any)["report.sheet"].exists)
+        XCTAssertFalse(app.buttons["report.send"].exists)
+        XCTAssertFalse(moderationBanner(app).exists)
+
+        app.buttons["auth.closeSignIn"].tap()
+        XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the viewer is back on the feed: \(app.debugDescription)")
+        XCTAssertFalse(moderationBanner(app).exists, "a guest's tap reported nothing")
+    }
+
+    /// A guest who taps "…" in a person's profile opens no menu: the sign-in screen opens over the profile, and nothing
+    /// is reported.
+    @MainActor
+    func testAGuestWhoTapsMoreInAProfileIsAskedToSignIn() throws {
+        let app = launchApp(extraArguments: ["UITEST_GUEST"])
+        openTravelersProfile(app)
+        let more = app.buttons["publicProfile.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
+        more.tap()
+
+        let signIn = app.descendants(matching: .any)["auth.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].exists, "the sign-in screen opens over the profile")
+        XCTAssertFalse(app.buttons["moderation.report"].exists, "a guest gets the sign-in screen, not the menu")
+        XCTAssertFalse(app.descendants(matching: .any)["report.sheet"].exists)
+        XCTAssertFalse(app.buttons["report.send"].exists)
+        XCTAssertFalse(moderationBanner(app).exists)
+
+        app.buttons["auth.closeSignIn"].tap()
+        XCTAssertTrue(waitUntilGone(signIn), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].exists, "the viewer is still on the profile")
     }
 
     /// A guest who taps "…" in a profile grid's player opens no menu: the player closes and, once it has, the sign-in
