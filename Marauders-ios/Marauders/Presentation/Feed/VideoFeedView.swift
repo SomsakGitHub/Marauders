@@ -53,6 +53,11 @@ struct VideoFeedView: View {
         installedValue(installedListening, forKey: "\\.listeningLanguageStore") { .standalone() }
     }
     @State private var resumeAfterComments = false
+    /// The report sheet and the block alert for a clip: each keeps the clip stopped while it is up.
+    @State private var reportRoute: ReportRoute?
+    @State private var blockRoute: BlockRoute?
+    /// Set when the report sheet or the block alert stops a clip that was playing: it plays again once both are gone.
+    @State private var resumeAfterModeration = false
     /// The comments the viewer posted and deleted here, on top of the counts the feed brought.
     @State private var commentCounts = ClipCommentCounts()
     /// Set when a guest taps "Sign in to comment": the sheet closes first, then the sign-in screen opens.
@@ -148,6 +153,11 @@ struct VideoFeedView: View {
             // A solid sheet: the glass one let the clip show through the comments' text.
             .presentationBackground(Color(uiColor: .systemBackground))
         }
+        // The feed's own screen needs nothing from a finished report or block: the container's callbacks already take
+        // the clip, or the author, off the feed, the map's pins and the saved copy.
+        .moderationPresentations(report: $reportRoute, block: $blockRoute)
+        .onChange(of: reportRoute) { _, _ in resumeAfterModerationIfNeeded() }
+        .onChange(of: blockRoute) { _, _ in resumeAfterModerationIfNeeded() }
         .onChange(of: signInDismissalID) { _, _ in
             guard isWaitingForSignIn else { return }
             isWaitingForSignIn = false
@@ -184,6 +194,9 @@ struct VideoFeedView: View {
         .onChange(of: viewModel.videos) { _, _ in
             syncPageIndex()
             applyFocusRequestIfNeeded()
+            // A report or a block took a clip off the feed while its sheet or alert was up, and the guard of
+            // `applyPlayback` kept the clip that took its place from starting: it plays once they are gone.
+            if reportRoute != nil || blockRoute != nil { resumeAfterModeration = true }
             guard isFeedTabSelected else { return }
             applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
         }
@@ -195,7 +208,12 @@ struct VideoFeedView: View {
         .onChange(of: isSignedIn) { _, signedIn in
             // The comments sheet stays: guests can read there, and a session that ends under it (a 401 on the
             // read, or on a post) turns its composer into the Sign in to comment button.
-            if !signedIn { audioRoute = nil }
+            if !signedIn {
+                audioRoute = nil
+                // A guest cannot report or block, so a sheet or an alert left open has nothing to send.
+                reportRoute = nil
+                blockRoute = nil
+            }
         }
         .onChange(of: isFeedTabSelected) { _, isSelected in
             if isSelected {
@@ -304,7 +322,8 @@ struct VideoFeedView: View {
                                 audioRoute = AudioRoute(clip: video, requestDubbingTarget: target)
                             }, onAuthorTap: onOpenProfile, canChooseAudio: isSignedIn,
                             onRequireSignIn: {
-                                isWaitingForSignIn = true; onSignIn()
+                                // Choose audio has stopped the clip already; More has not, and this does it for both.
+                                askGuestToSignIn()
                             },
                             onAudioSelectionChanged: { open in
                                 if open {
@@ -328,7 +347,12 @@ struct VideoFeedView: View {
                             followsAuthor: followsAuthor(of: video),
                             onFollowAuthor: followsViewModel.map { follows in
                                 { followAuthor(of: video, using: follows) }
-                            }
+                            },
+                            // A clip the viewer posted is not theirs to report, and a clip with no owner account has
+                            // nobody to block.
+                            onReportClip: video.postedByViewer == true ? nil : { openReport(for: video) },
+                            onBlockAuthor: video.ownerHandle == nil ? nil : { openBlock(for: video) },
+                            isSignedIn: isSignedIn
                         )
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
@@ -448,8 +472,8 @@ struct VideoFeedView: View {
         follows.follow(handle, fallback: clip.authorFollowedByViewer ?? false)
     }
 
-    /// A guest's like or follow opens the sign-in screen instead. It covers the feed like the audio choice does, so the
-    /// clip stops the same way and comes back through the same flag when the viewer is done there.
+    /// A guest's like, follow or More opens the sign-in screen instead. It covers the feed like the audio choice does, so
+    /// the clip stops the same way and comes back through the same flag when the viewer is done there.
     private func askGuestToSignIn() {
         resumeAfterAudioChoice = resumeAfterAudioChoice || playerEngine.phase.shouldResumeAfterInterruption
         playerEngine.pause()
@@ -493,10 +517,40 @@ struct VideoFeedView: View {
         applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
     }
 
+    /// Opens the report sheet for `clip`. The clip stops for it, as it does for the comments.
+    private func openReport(for clip: FeedVideo) {
+        guard reportRoute == nil, blockRoute == nil else { return }
+        pauseForModeration()
+        reportRoute = ReportRoute(target: .clip(clip.id), ownerHandle: clip.ownerHandle)
+    }
+
+    /// Asks whether to block the author of `clip`. The clip stops for the alert, as it does for the comments.
+    private func openBlock(for clip: FeedVideo) {
+        guard reportRoute == nil, blockRoute == nil, let handle = clip.ownerHandle else { return }
+        pauseForModeration()
+        blockRoute = BlockRoute(handle: handle)
+    }
+
+    private func pauseForModeration() {
+        // A tap while the last sheet is still closing finds the clip paused by that sheet; keep what it noted.
+        resumeAfterModeration = resumeAfterModeration || playerEngine.phase.shouldResumeAfterInterruption
+        playerEngine.pause()
+    }
+
+    private func resumeAfterModerationIfNeeded() {
+        guard resumeAfterModeration, reportRoute == nil, blockRoute == nil, !isWaitingForSignIn,
+            isFeedTabSelected, scenePhase == .active
+        else { return }
+        resumeAfterModeration = false
+        applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
+    }
+
     private func applyPlayback(for videos: [FeedVideo], pageIndex: Int) {
         // The sign-in screen the viewer is on the way to covers the feed like a sheet does. Coming back from a system
         // alert or the Apple sign-in sheet would otherwise start the clip, sound and all, behind it.
-        guard audioRoute == nil, !isChoosingAudio, commentsRoute == nil, !isWaitingForSignIn else {
+        guard audioRoute == nil, !isChoosingAudio, commentsRoute == nil, reportRoute == nil, blockRoute == nil,
+            !isWaitingForSignIn
+        else {
             playerEngine.pause()
             return
         }

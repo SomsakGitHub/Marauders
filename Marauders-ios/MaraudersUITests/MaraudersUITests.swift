@@ -1231,6 +1231,185 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
     }
 
+    // MARK: - Report and block
+
+    /// The banner that tells the viewer what a report or a block did. It can exist in two hosts at once (the feed under
+    /// the comments sheet), so the first one is read.
+    @MainActor
+    private func moderationBanner(_ app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(identifier: "moderation.banner").firstMatch
+    }
+
+    /// Opens the rail's More menu and picks one item: by its identifier, or by its English label where XCUITest does not
+    /// expose the identifier of a menu item.
+    @MainActor
+    private func chooseFromMore(_ app: XCUIApplication, identifier: String, label: String) {
+        let more = app.buttons["feed.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
+        more.tap()
+        let item = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", identifier, label))
+            .firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        item.tap()
+    }
+
+    /// The fixture feed has one clip, so once it is hidden the rail, and its More, is gone with it.
+    @MainActor
+    private func clipLeftTheFeed(_ app: XCUIApplication) -> Bool {
+        waitUntilGone(app.buttons["feed.more"])
+    }
+
+    /// The reason sheet of the fixture clip, with its Send button: More, then "Report this clip".
+    @MainActor
+    private func openReportSheet(_ app: XCUIApplication) -> XCUIElement {
+        chooseFromMore(app, identifier: "moderation.report", label: "Report this clip")
+        let send = app.buttons["report.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+        return send
+    }
+
+    /// A viewer reports the clip from the rail: Send waits for a reason, the sheet closes on the Worker's answer, the clip
+    /// goes with it (the fixture feed has one) and a banner says so.
+    @MainActor
+    func testAClipCanBeReportedFromTheRail() throws {
+        let app = launchApp()
+        let send = openReportSheet(app)
+        XCTAssertFalse(send.isEnabled, "a report needs a reason first")
+
+        app.buttons["report.reason.spam"].tap()
+        XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
+        send.tap()
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
+        XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
+        XCTAssertTrue(clipLeftTheFeed(app), "the reported clip is still there: \(app.debugDescription)")
+        attachFeedScreenshot(app, name: "clip-reported")
+    }
+
+    /// `UITEST_REPORT_FAILS_ONCE`: the first report fails the way an unreachable Worker does. The sheet stays open and
+    /// says so, nothing is hidden, and Try Again sends the same report, which the second answer takes.
+    @MainActor
+    func testAFailedReportKeepsTheSheetAndCanBeRetried() throws {
+        let app = launchApp(extraArguments: ["UITEST_REPORT_FAILS_ONCE"])
+        let send = openReportSheet(app)
+        app.buttons["report.reason.harassment"].tap()
+        XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
+        send.tap()
+
+        let error = app.staticTexts["report.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(error.label, "Couldn't send your report. Please try again.")
+        XCTAssertTrue(send.exists, "the sheet stays open: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilLabel(send, is: "Try Again"), app.debugDescription)
+        XCTAssertTrue(send.isEnabled, "the report can be sent again")
+        XCTAssertFalse(moderationBanner(app).exists, "nothing is hidden before the Worker has taken the report")
+        attachFeedScreenshot(app, name: "report-failed")
+
+        send.tap()
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We hid this for you and will review it.")
+        XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
+        XCTAssertFalse(error.exists)
+        XCTAssertTrue(clipLeftTheFeed(app), "the reported clip is still there: \(app.debugDescription)")
+    }
+
+    /// The clip has an owner account, so the sheet offers "Also block @traveler", off for a clip; switched on, the banner
+    /// says the person was blocked too.
+    @MainActor
+    func testReportingAClipCanAlsoBlockItsAuthor() throws {
+        let app = launchApp()
+        let send = openReportSheet(app)
+        let alsoBlock = app.switches["report.alsoBlock"]
+        XCTAssertTrue(alsoBlock.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(alsoBlock.value as? String, "0", "reporting one clip does not block its author by itself")
+
+        app.buttons["report.reason.hate"].tap()
+        XCTAssertTrue(waitUntilHittable(alsoBlock), app.debugDescription)
+        alsoBlock.switches.firstMatch.tap()
+        XCTAssertTrue(waitUntilValue(alsoBlock, is: "1"), app.debugDescription)
+        send.tap()
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Thanks. We blocked @traveler and will review it.")
+        XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
+        XCTAssertTrue(clipLeftTheFeed(app), "the author's clip is still there: \(app.debugDescription)")
+    }
+
+    /// Block asks first. Cancel leaves everything as it was; Block takes the author's clip off the feed and says so.
+    @MainActor
+    func testBlockingFromTheRailAsksFirst() throws {
+        let app = launchApp()
+        chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
+
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(alert.staticTexts["Block @traveler?"].exists, app.debugDescription)
+        let message = "They won't see your clips, comments or location, and you won't see theirs. They won't be told."
+        XCTAssertTrue(alert.staticTexts[message].exists, app.debugDescription)
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(waitUntilGone(alert), app.debugDescription)
+        XCTAssertTrue(app.buttons["feed.more"].exists, "Cancel keeps the clip")
+        XCTAssertFalse(moderationBanner(app).exists, "Cancel blocks nobody")
+
+        chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
+        let confirm = app.alerts.buttons["Block"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), app.debugDescription)
+        confirm.tap()
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @traveler. You can undo this in Settings.")
+        XCTAssertTrue(clipLeftTheFeed(app), "the author's clip is still there: \(app.debugDescription)")
+        attachFeedScreenshot(app, name: "author-blocked")
+    }
+
+    /// A guest who taps More is sent to sign in: no menu opens and nothing is sent. Closing the sign-in leaves the feed as
+    /// it was.
+    @MainActor
+    func testAGuestWhoTapsMoreIsAskedToSignIn() throws {
+        let app = launchApp(extraArguments: ["UITEST_GUEST"])
+        let more = app.buttons["feed.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
+        more.tap()
+
+        let signIn = app.descendants(matching: .any)["auth.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["Report this clip"].exists, "a guest gets the sign-in screen, not the menu")
+        XCTAssertFalse(app.buttons["moderation.report"].exists)
+        XCTAssertFalse(app.buttons["report.send"].exists)
+
+        app.buttons["auth.closeSignIn"].tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(moderationBanner(app).exists)
+    }
+
+    /// The clip on screen is the one reported: the next clip takes its place and the author on the rail changes with it.
+    @MainActor
+    func testReportingTheClipOnScreenShowsTheNextOne() throws {
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        let avatar = app.buttons["feed.avatar"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(avatar.label, "Open @stream0 profile")
+
+        let send = openReportSheet(app)
+        app.buttons["report.reason.spam"].tap()
+        XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
+        send.tap()
+
+        let gone = NSPredicate(format: "label != %@", "Open @stream0 profile")
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: avatar)], timeout: 15),
+            .completed, "the reported clip is still on screen: \(app.debugDescription)")
+        XCTAssertTrue(avatar.label.hasPrefix("Open @stream"), avatar.label)
+        XCTAssertTrue(waitUntilGone(send), "the sheet is still up: \(app.debugDescription)")
+        XCTAssertEqual(moderationBanner(app).label, "Thanks. We hid this for you and will review it.")
+        XCTAssertTrue(app.buttons["feed.more"].exists, "the next clip has its rail: \(app.debugDescription)")
+    }
+
     // MARK: - Delete Account
 
     /// Settings builds its rows as they come into view, and the Account section is its last: swipes up until the Delete
@@ -1435,6 +1614,12 @@ final class MaraudersUITests: XCTestCase {
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
         return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    private func waitUntilEnabled(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
+        return XCTWaiter().wait(for: [enabled], timeout: timeout) == .completed
     }
 
     @MainActor

@@ -257,6 +257,14 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    /// The sheet that reports a clip, as it opens: the seven reasons, the note, the switch that also blocks the author.
+    @MainActor
+    func testReportSheetPassesTheStableAudits() throws {
+        let app = launch()
+        XCTAssertTrue(toReportSheet(app), app.debugDescription)
+        try audit(app)
+    }
+
     @MainActor
     func testTheMapPassesTheStableAudits() throws {
         let app = launch()
@@ -454,6 +462,22 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         guard button.waitForExistence(timeout: 10) else { return false }
         button.tap()
         return app.descendants(matching: .any)["comments.root"].waitForExistence(timeout: 15)
+    }
+
+    /// The rail's More, then "Report this clip": the report sheet of the fixture clip. The menu item is found by its
+    /// identifier, or by its English label where XCUITest does not expose the identifier of a menu item.
+    @MainActor
+    private func toReportSheet(_ app: XCUIApplication) -> Bool {
+        guard toFeed(app) else { return false }
+        let more = app.buttons["feed.more"]
+        guard more.waitForExistence(timeout: 10) else { return false }
+        more.tap()
+        let report = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "moderation.report", "Report this clip")
+        ).firstMatch
+        guard report.waitForExistence(timeout: 10) else { return false }
+        report.tap()
+        return app.descendants(matching: .any)["report.sheet"].waitForExistence(timeout: 15)
     }
 
     @MainActor

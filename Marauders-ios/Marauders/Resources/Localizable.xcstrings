@@ -114,6 +114,16 @@
         }
       }
     },
+    "Add details (optional)" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มรายละเอียด (ไม่บังคับ)"
+          }
+        }
+      }
+    },
     "AI audio in %@ · Change audio" : {
       "localizations" : {
         "th" : {
@@ -264,6 +274,16 @@
         }
       }
     },
+    "Also block %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ด้วย"
+          }
+        }
+      }
+    },
     "An upload is already in progress" : {
       "localizations" : {
         "th" : {
@@ -330,6 +350,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เป็นคนแรกที่แสดงความคิดเห็น"
+          }
+        }
+      }
+    },
+    "Block" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก"
+          }
+        }
+      }
+    },
+    "Block %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@"
+          }
+        }
+      }
+    },
+    "Block %@?" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บล็อก %@ ไหม?"
           }
         }
       }
@@ -1366,6 +1416,26 @@
         }
       }
     },
+    "Harassment or bullying" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การคุกคามหรือการกลั่นแกล้ง"
+          }
+        }
+      }
+    },
+    "Hate" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ความเกลียดชัง"
+          }
+        }
+      }
+    },
     "Installed" : {
       "localizations" : {
         "th" : {
@@ -1629,6 +1699,16 @@
         }
       }
     },
+    "More" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มเติม"
+          }
+        }
+      }
+    },
     "Names the language of a clip and transcribes Dutch · about %lld MB" : {
       "localizations" : {
         "th" : {
@@ -1815,6 +1895,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เครื่องนี้ไม่รองรับ"
+          }
+        }
+      }
+    },
+    "Nudity or sexual content" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาพเปลือยหรือเนื้อหาทางเพศ"
           }
         }
       }
@@ -2069,12 +2159,42 @@
         }
       }
     },
+    "Report" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงาน"
+          }
+        }
+      }
+    },
+    "Report %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงาน %@"
+          }
+        }
+      }
+    },
     "Report this audio" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "รายงานเสียงนี้"
+          }
+        }
+      }
+    },
+    "Report this clip" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายงานคลิปนี้"
           }
         }
       }
@@ -2159,6 +2279,16 @@
         }
       }
     },
+    "Send" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่ง"
+          }
+        }
+      }
+    },
     "Server responded with status %lld" : {
       "localizations" : {
         "th" : {
@@ -2225,6 +2355,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แชร์ตำแหน่งของคุณไหม?"
+          }
+        }
+      }
+    },
+    "Shares private information" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดเผยข้อมูลส่วนตัว"
           }
         }
       }
@@ -2386,6 +2526,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ออกจากระบบ"
+          }
+        }
+      }
+    },
+    "Something else" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อย่างอื่น"
+          }
+        }
+      }
+    },
+    "Spam" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สแปม"
           }
         }
       }
@@ -2586,6 +2746,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "พื้นที่ว่างไม่พอสำหรับโมเดลตรวจภาษา เคลียร์พื้นที่แล้วลองอีกครั้ง ตอนนี้ลองฟังเสียงต้นฉบับ"
+          }
+        }
+      }
+    },
+    "They won't see your clips, comments or location, and you won't see theirs. They won't be told." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "พวกเขาจะไม่เห็นคลิป ความคิดเห็น หรือตำแหน่งของคุณ และคุณจะไม่เห็นของพวกเขา พวกเขาจะไม่ได้รับแจ้ง"
           }
         }
       }
@@ -3156,6 +3326,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "วิดีโอต้องมีขนาดไม่เกิน 100 MB"
+          }
+        }
+      }
+    },
+    "Violence or dangerous acts" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ความรุนแรงหรือการกระทำที่อันตราย"
           }
         }
       }
