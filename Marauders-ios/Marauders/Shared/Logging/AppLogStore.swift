@@ -105,6 +105,14 @@ enum AppLog {
         #endif
     }
 
+    /// Logs the id of the clip in play, so Xcode's console says which one it is. It goes through `debug` like the other
+    /// player lines (`prepared item`), which Xcode shows on a phone Run too: a Run of the Production scheme is a
+    /// `Release-Production` build with no DEBUG, so a `print` behind `#if DEBUG` is not in it. The id is lowercase, the
+    /// way the Worker compares ids. `surface` names the player: "feed" or "player".
+    static func logPlaying(clip id: UUID, in surface: String) {
+        debug("player", "[\(surface).playing] clip=\(id.uuidString.lowercased())")
+    }
+
     static func debug(_ category: String, _ message: String) {
         #if DEBUG
             if category == "startup.cache" { print("[startup.cache] \(message)") }

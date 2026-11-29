@@ -66,6 +66,8 @@ struct VideoFeedView: View {
     /// Set when a guest taps "Sign in to comment": the sheet closes first, then the sign-in screen opens.
     @State private var signInAfterComments = false
     @State private var currentPageIndex = 0
+    /// The clip last logged as playing, so a stall, a loop or a pause on the same clip does not log it again.
+    @State private var lastLoggedPlayingClipID: UUID?
     @State private var playerEngine: FeedPlayerEngine
     /// The hearts double taps have left on the clip that are still fading.
     @State private var heartBursts: [FeedHeartBurst] = []
@@ -195,6 +197,7 @@ struct VideoFeedView: View {
             guard playerEngine.phase == .playing, isFeedTabSelected else { return }
             viewModel.prepareStartupCache(currentIndex: currentPageIndex)
         }
+        .onChange(of: playerEngine.phase) { _, phase in logPlayingClip(phase) }
         .onChange(of: viewModel.videos) { _, _ in
             syncPageIndex()
             applyFocusRequestIfNeeded()
@@ -563,6 +566,15 @@ struct VideoFeedView: View {
         defer { resumeAfterModeration = false }
         guard resumeAfterModeration, !isWaitingForSignIn, isFeedTabSelected, scenePhase == .active else { return }
         applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
+    }
+
+    /// Logs the id of the clip that has started to play (`AppLog.logPlaying` says where it shows). The page index
+    /// moves only when the pager settles, in the same step that tells the engine which clip to play, so the clip on
+    /// the current page is the one the engine is playing.
+    private func logPlayingClip(_ phase: FeedPlayerPhase) {
+        guard phase == .playing, let clip = currentVideo, clip.id != lastLoggedPlayingClipID else { return }
+        lastLoggedPlayingClipID = clip.id
+        AppLog.logPlaying(clip: clip.id, in: "feed")
     }
 
     private func applyPlayback(for videos: [FeedVideo], pageIndex: Int) {

@@ -604,5 +604,6 @@ private struct ClipPlayerContent: View {
         newPlayer.actionAtItemEnd = .none
         player = newPlayer
         newPlayer.play()
+        AppLog.logPlaying(clip: clip.id, in: "player")
     }
 }
