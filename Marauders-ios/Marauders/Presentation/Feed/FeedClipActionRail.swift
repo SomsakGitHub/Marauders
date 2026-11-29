@@ -147,7 +147,8 @@ struct FeedClipActionRail: View {
                 .confirmationDialog(
                     "Choose audio for this clip", isPresented: $choosingAudio, titleVisibility: .visible
                 ) {
-                    Button("Original audio") {}
+                    // No "Original audio" button: the feed always plays it, so the button would do nothing.
+                    // The full-screen player, where an AI track can be playing, has one.
                     ForEach(listening.targets(for: clip)) { target in
                         Button("Listen in \(target.sentenceName()) (AI)") { onChooseAIAudio(target) }
                     }

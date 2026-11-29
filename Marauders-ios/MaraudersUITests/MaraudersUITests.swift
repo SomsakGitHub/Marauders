@@ -295,13 +295,31 @@ final class MaraudersUITests: XCTestCase {
         }
     }
 
+    /// The feed always plays the original audio, so a button for it would do nothing. The menu lists only what changes
+    /// the sound: a "Listen in …" button per language, and the language picker.
+    @MainActor
+    func testTheFeedAudioMenuHasNoOriginalAudioButton() throws {
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        let choose = app.buttons["feed.chooseAudio"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 20))
+        choose.tap()
+        // The menu is up once its AI choice is; without this the next check would pass on a menu that never opened.
+        XCTAssertTrue(app.buttons["Listen in Thai (AI)"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Original audio"].exists, app.debugDescription)
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 20))
         choose.tap()
-        app.buttons["Original audio"].tap()
+        // The menu has no button for the original audio, which the feed already plays,
+        // so the viewer declines with a tap outside it.
+        let outside = app.otherElements["PopoverDismissRegion"]
+        XCTAssertTrue(outside.waitForExistence(timeout: 5), app.debugDescription)
+        outside.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(waitUntilGone(app.buttons["Listen in Thai (AI)"]), app.debugDescription)
         XCTAssertFalse(app.buttons["clip.chooseAudio"].exists)
         choose.tap()
         app.buttons["Listen in Thai (AI)"].tap()
