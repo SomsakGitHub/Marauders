@@ -1,11 +1,12 @@
 // The app and the Worker must agree on which URL belongs to which environment. The app's URL lives in the Xcode
 // project (a build setting per configuration, handed to Info.plist by Config/Info-Additions.plist); the Workers' URLs
 // live in backend/environments.json. This test reads both and fails when they drift apart: the Production build
-// (configuration Release-Production) must talk to production, the Staging build (configuration Debug-Staging) to the
+// (configuration Release-Production) must talk to production, the Debug build the tests use (configuration Debug) to the
 // environment DEBUG_ENVIRONMENT names (and the dev login must read that environment's vars file), and nothing else may
-// carry the URL (the bundled APIConfiguration.plist used to). It also checks what separates the two builds: the two
-// configurations in each of the project's four lists, the two shared schemes and what each action of them builds, the
-// Run Script phases and the guard's wiring (docs/superpowers/specs/2026-11-20-app-environments-design.md).
+// carry the URL (the bundled APIConfiguration.plist used to). It also checks what the app's one scheme does with the two
+// configurations: the two configurations in each of the project's four lists, the one shared scheme and what each action
+// of it builds, the Run Script phases and the guard's wiring (docs/superpowers/specs/2026-11-20-app-environments-design.md,
+// and the Fourth amendment of docs/adr/010-environments.md, which removed the Staging build on 2026-11-29).
 //
 // Usage: npm run test:scripts
 
@@ -25,15 +26,16 @@ const GUARD_SCRIPT = path.join(IOS_DIR, "Scripts", "check-release-config.sh");
 const APP_BUNDLE_ID = "com.somsak.Marauders";
 const URL_SETTING = "MARAUDERS_API_BASE_URL";
 const SCHEMES_DIR = path.join(IOS_DIR, "Marauders.xcodeproj", "xcshareddata", "xcschemes");
-const STAGING_CONFIGURATION = "Debug-Staging";
+// The name must contain "Debug": Xcode hands the DEBUG flag to the local Swift packages (MaraudersAuth) only to a
+// configuration whose name does (tried on 2026-11-20: a configuration named just "Staging" did not compile).
+const DEBUG_CONFIGURATION = "Debug";
 const PRODUCTION_CONFIGURATION = "Release-Production";
-const STAGING_SCHEME = "Marauders Staging";
 const PRODUCTION_SCHEME = "Marauders Production";
 
-// The environment the app's Staging builds (configuration Debug-Staging, the DEBUG flag) talk to. ADR 010 (decision of
-// 2026-11-20): there is one backend, production, until the owner provisions staging, so Staging uses production too.
-// To point Staging at staging, change this constant, the Debug-Staging build setting MARAUDERS_API_BASE_URL and the
-// vars file DevLogin reads (the tests below check all three), and create staging's resources first
+// The environment the app's Debug build (configuration Debug, the DEBUG flag: the build the tests run in) talks to. ADR
+// 010 (decision of 2026-11-20): there is one backend, production, until the owner provisions staging, so the Debug build
+// uses production too. To point it at staging, change this constant, the Debug build setting MARAUDERS_API_BASE_URL and
+// the vars file DevLogin reads (the tests below check all three), and create staging's resources first
 // (docs/superpowers/plans/2026-11-19-environments.md, Task 13 steps 3 to 6).
 const DEBUG_ENVIRONMENT = "production";
 
@@ -103,11 +105,11 @@ test("parseBuildConfigurations reads the names and the one-line settings of each
   assert.deepEqual(parseBuildConfigurations("nothing to see here"), []);
 });
 
-test("the Staging build of the app is built for the environment the Staging builds use", () => {
-  assert.equal(appConfiguration(STAGING_CONFIGURATION).settings[URL_SETTING], loadEnvironments()[DEBUG_ENVIRONMENT].url);
+test("the Debug build of the app is built for the environment the Debug build uses", () => {
+  assert.equal(appConfiguration(DEBUG_CONFIGURATION).settings[URL_SETTING], loadEnvironments()[DEBUG_ENVIRONMENT].url);
 });
 
-test("the dev login reads the vars file of the environment the Staging builds use", () => {
+test("the dev login reads the vars file of the environment the Debug build uses", () => {
   const source = readFileSync(DEV_LOGIN_SOURCE, "utf8");
   const files = [...source.matchAll(/"backend\/(\.dev\.vars\.[a-z]+)"/g)].map((match) => match[1]);
   assert.deepEqual(files, [loadEnvironments()[DEBUG_ENVIRONMENT].varsFile]);
@@ -130,7 +132,7 @@ test("the bundled APIConfiguration.plist, a second place for the URL, is gone", 
   assert.equal(existsSync(BUNDLED_PLIST), false, "Marauders-ios/Marauders/APIConfiguration.plist must be deleted");
 });
 
-/** What each action of a scheme builds with, e.g. { TestAction: "Debug-Staging", ... }, and the scheme's text. */
+/** What each action of a scheme builds with, e.g. { TestAction: "Debug", ... }, and the scheme's text. */
 function schemeConfigurations(schemeName) {
   const xml = readFileSync(path.join(SCHEMES_DIR, `${schemeName}.xcscheme`), "utf8");
   const actions = {};
@@ -140,9 +142,24 @@ function schemeConfigurations(schemeName) {
   return { xml, actions };
 }
 
-test("the project has exactly two configurations, Debug-Staging and Release-Production, in each of its four lists", () => {
+test("the project has exactly two configurations, Debug and Release-Production, in each of its four lists", () => {
   const names = parseBuildConfigurations(readFileSync(PBXPROJ, "utf8")).map((configuration) => configuration.name);
-  assert.deepEqual(names.sort(), [...Array(4).fill(STAGING_CONFIGURATION), ...Array(4).fill(PRODUCTION_CONFIGURATION)]);
+  assert.deepEqual(names.sort(), [...Array(4).fill(DEBUG_CONFIGURATION), ...Array(4).fill(PRODUCTION_CONFIGURATION)]);
+});
+
+// What the tests need from Debug (BuildNumberTests.theTestConfigurationIsADebugBuild): the DEBUG flag, which switches on
+// the Debug aids and the force-update exemption, and testability, which `@testable import` needs.
+test("Debug is the configuration that defines DEBUG and enables testability, and Release-Production has neither", () => {
+  const all = parseBuildConfigurations(readFileSync(PBXPROJ, "utf8"));
+  const definesDebug = ({ settings }) => /(^|\s)DEBUG(\s|$)/.test(settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? "");
+  const testable = ({ settings }) => settings.ENABLE_TESTABILITY === "YES";
+  const debug = all.filter(({ name }) => name === DEBUG_CONFIGURATION);
+  assert.ok(debug.some(definesDebug), "a Debug configuration must put DEBUG into SWIFT_ACTIVE_COMPILATION_CONDITIONS");
+  assert.ok(debug.some(testable), "a Debug configuration must set ENABLE_TESTABILITY = YES");
+  for (const configuration of all.filter(({ name }) => name === PRODUCTION_CONFIGURATION)) {
+    assert.equal(definesDebug(configuration), false, "Release-Production must not define DEBUG");
+    assert.equal(testable(configuration), false, "Release-Production must not enable testability");
+  }
 });
 
 test("a build that names no configuration gets Production, the default of every list", () => {
@@ -150,37 +167,63 @@ test("a build that names no configuration gets Production, the default of every 
   assert.deepEqual(defaults, Array(4).fill(PRODUCTION_CONFIGURATION));
 });
 
-test("the shared schemes are exactly Marauders Staging and Marauders Production", () => {
+test("the one shared scheme is Marauders Production", () => {
   const files = readdirSync(SCHEMES_DIR).filter((name) => name.endsWith(".xcscheme")).sort();
-  assert.deepEqual(files, [`${PRODUCTION_SCHEME}.xcscheme`, `${STAGING_SCHEME}.xcscheme`]);
+  assert.deepEqual(files, [`${PRODUCTION_SCHEME}.xcscheme`]);
 });
 
-test("Marauders Staging runs, tests and analyzes as Staging, and profiles and archives as Production", () => {
-  const { actions, xml } = schemeConfigurations(STAGING_SCHEME);
-  assert.deepEqual(actions, {
-    TestAction: STAGING_CONFIGURATION,
-    LaunchAction: STAGING_CONFIGURATION,
-    AnalyzeAction: STAGING_CONFIGURATION,
-    ProfileAction: PRODUCTION_CONFIGURATION,
-    ArchiveAction: PRODUCTION_CONFIGURATION,
-  });
-  assert.match(xml, /BuildableName = "MaraudersTests\.xctest"/);
-  assert.match(xml, /BuildableName = "MaraudersUITests\.xctest"/);
-  assert.match(xml, /argument = "-AppleLanguages \(en\)"/);
-  assert.match(xml, /argument = "-AppleLocale en_US"/);
-});
+/** The text of one action of a scheme, from its opening tag to its closing tag. */
+function schemeAction(xml, action) {
+  const match = new RegExp(`<${action}\\b[\\s\\S]*?</${action}>`).exec(xml);
+  assert.ok(match, `the scheme has no ${action}`);
+  return match[0];
+}
 
-test("Marauders Production builds every action as Production and has no test target", () => {
+test("Marauders Production runs, profiles, archives and analyzes as Production, and tests as Debug", () => {
   const { actions, xml } = schemeConfigurations(PRODUCTION_SCHEME);
   assert.deepEqual(actions, {
-    TestAction: PRODUCTION_CONFIGURATION,
+    TestAction: DEBUG_CONFIGURATION,
     LaunchAction: PRODUCTION_CONFIGURATION,
     AnalyzeAction: PRODUCTION_CONFIGURATION,
     ProfileAction: PRODUCTION_CONFIGURATION,
     ArchiveAction: PRODUCTION_CONFIGURATION,
   });
-  assert.equal(xml.includes("<TestableReference"), false);
   assert.match(xml, /BuildableName = "Marauders\.app"/);
+});
+
+test("the Test action holds both test targets, builds the app for testing and starts the test host in English", () => {
+  const { xml } = schemeConfigurations(PRODUCTION_SCHEME);
+  const testAction = schemeAction(xml, "TestAction");
+  assert.match(testAction, /BuildableName = "MaraudersTests\.xctest"/);
+  assert.match(testAction, /BuildableName = "MaraudersUITests\.xctest"/);
+  // The unit tests are hosted in the app and many pin English texts: the arguments reach the test host only while the
+  // Test action does not borrow the Run action's arguments.
+  assert.match(testAction, /shouldUseLaunchSchemeArgsEnv = "NO"/);
+  assert.match(testAction, /argument = "-AppleLanguages \(en\)"/);
+  assert.match(testAction, /argument = "-AppleLocale en_US"/);
+  const entry = /<BuildActionEntry[\s\S]*?<\/BuildActionEntry>/.exec(xml)?.[0] ?? "";
+  assert.match(entry, /BuildableName = "Marauders\.app"/);
+  assert.match(entry, /buildForTesting = "YES"/);
+});
+
+// The owner's plain Run of this scheme stays the Production build (their choice on 2026-11-29): whatever only the tests
+// need lives in the Test action, and a Run starts the app with no argument, no environment and no test target.
+test("a Run of Marauders Production is the Production build: the tests' arguments and targets are in the Test action alone", () => {
+  const { xml } = schemeConfigurations(PRODUCTION_SCHEME);
+  const launch = schemeAction(xml, "LaunchAction");
+  assert.equal(launch.includes("<CommandLineArguments"), false, "a Run must start the app with no arguments");
+  assert.equal(launch.includes("<EnvironmentVariables"), false, "a Run must start the app with no environment variables");
+  const outsideTheTestAction = xml.replace(schemeAction(xml, "TestAction"), "");
+  assert.equal(outsideTheTestAction.includes("-AppleLanguages"), false);
+  assert.equal(outsideTheTestAction.includes("<TestableReference"), false);
+});
+
+test("nothing in the project is called Staging any more", () => {
+  assert.equal(/staging/i.test(readFileSync(PBXPROJ, "utf8")), false, "project.pbxproj still says Staging");
+  for (const file of readdirSync(SCHEMES_DIR)) {
+    assert.equal(/staging/i.test(file), false, `the scheme file ${file}`);
+    assert.equal(/staging/i.test(readFileSync(path.join(SCHEMES_DIR, file), "utf8")), false, `${file} still says Staging`);
+  }
 });
 
 test("the Run Script phases that look at the configuration look at Release-Production, never at Release", () => {
@@ -201,7 +244,7 @@ function runScriptPhase(name) {
 }
 
 // The test above only looks for the name Release-Production. A flipped operator keeps the name and turns the guard
-// off for Production (and on for Staging), with every test green: so the operator and the order are pinned too.
+// off for Production (and on for Debug), with every test green: so the operator and the order are pinned too.
 test("the Run Script phases gate on Production in the right direction, before they do their work", () => {
   const runsOnlyForProduction = `if [ \\"$CONFIGURATION\\" != \\"${PRODUCTION_CONFIGURATION}\\" ]; then exit 0; fi`;
   const skipsProduction = `if [ \\"$CONFIGURATION\\" = \\"${PRODUCTION_CONFIGURATION}\\" ]; then exit 0; fi`;

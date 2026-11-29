@@ -40,7 +40,7 @@ test("bothAppConfigurationsHoldThePass", () => {
   const appBlocks = buildSettingBlocks(read("Marauders-ios/Marauders.xcodeproj/project.pbxproj")).filter(
     ({ settings }) => settings.includes(`${URL_SETTING} = `),
   );
-  assert.deepEqual(appBlocks.map(({ name }) => name).sort(), ["Debug-Staging", "Release-Production"]);
+  assert.deepEqual(appBlocks.map(({ name }) => name).sort(), ["Debug", "Release-Production"]);
   for (const { name, settings } of appBlocks) {
     const value = new RegExp(`^\\t\\t\\t\\t${SETTING} = "?([^";]*)"?;$`, "m").exec(settings)?.[1];
     assert.equal(value, PASS, `${name}: the app runs only with the pass, so the project must hold exactly "${PASS}"`);

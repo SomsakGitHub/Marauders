@@ -14,8 +14,8 @@
 #   - no APIConfiguration.plist, the file that used to hold the URL, is anywhere inside the app bundle,
 #   - no *.debug.dylib is anywhere inside the app bundle: with one, the app's code lives in it and the executable is
 #     only a small stub, so the search of the executable below would find nothing whatever the code holds, and
-#   - the executable holds none of the names in DEBUG_ONLY_TYPES: the in-app log exists only in Staging (DEBUG) builds,
-#     and the dev login only in Staging builds and in builds for the Simulator. A build for the Simulator (its built
+#   - the executable holds none of the names in DEBUG_ONLY_TYPES: the in-app log exists only in Debug (DEBUG) builds,
+#     and the dev login only in Debug builds and in builds for the Simulator. A build for the Simulator (its built
 #     Info.plist says DTPlatformName iphonesimulator) may hold the names in SIMULATOR_ALLOWED_TYPES, because
 #     TestFlight and the App Store only take builds for a device. Any other build, one whose platform cannot be read
 #     included, may not.
@@ -24,15 +24,15 @@
 # not there and an executable that grep cannot search are failures, never a pass. It reads files and prints; it
 # changes nothing.
 
-# The types a build for a device must not hold: the in-app log screen, which exists only in Staging (DEBUG) builds, and
-# the dev login's API client, which exists in Staging builds and in builds for the Simulator. They must stay declared in
+# The types a build for a device must not hold: the in-app log screen, which exists only in Debug (DEBUG) builds, and
+# the dev login's API client, which exists in Debug builds and in builds for the Simulator. They must stay declared in
 # the Swift sources: backend/test/scripts/iosEnvironments.test.mjs fails when one is not, so this list can never look
 # for a name that no longer exists.
 DEBUG_ONLY_TYPES="DebugLogView DevAuthAPIClient"
 
 # What a build for the Simulator may hold of the names above. The dev login is compiled into every build for the
 # Simulator, whatever its configuration, so that the Production scheme can sign in as a test user there; the in-app log
-# stays Staging's alone.
+# stays in Debug builds alone.
 SIMULATOR_ALLOWED_TYPES="DevAuthAPIClient"
 
 problems=0

@@ -66,7 +66,7 @@ struct CopyableStatusBanner: View {
         .buttonStyle(.bordered)
     }
 
-    /// The way into the in-app log, which only a Staging build has: a Production build shows Copy Message alone.
+    /// The way into the in-app log, which only a Debug build has: a Production build shows Copy Message alone.
     @ViewBuilder
     private var viewLogLink: some View {
         #if DEBUG

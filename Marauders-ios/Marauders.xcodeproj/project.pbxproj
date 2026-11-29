@@ -317,7 +317,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Production only: the app being built must carry production's URL, no second copy of it and no Debug-only type (Scripts/check-release-config.sh). A Staging build skips this.\nif [ \"$CONFIGURATION\" != \"Release-Production\" ]; then exit 0; fi\nsh \"$SRCROOT/Scripts/check-release-config.sh\" --info-plist \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" --environments \"$SRCROOT/../backend/environments.json\" --bundle \"$TARGET_BUILD_DIR/$WRAPPER_NAME\" --executable \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\" 2>&1\n";
+			shellScript = "# Production only: the app being built must carry production's URL, no second copy of it and no Debug-only type (Scripts/check-release-config.sh). A Debug build skips this.\nif [ \"$CONFIGURATION\" != \"Release-Production\" ]; then exit 0; fi\nsh \"$SRCROOT/Scripts/check-release-config.sh\" --info-plist \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" --environments \"$SRCROOT/../backend/environments.json\" --bundle \"$TARGET_BUILD_DIR/$WRAPPER_NAME\" --executable \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\" 2>&1\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -359,7 +359,7 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		06BC2C4B3075A7FC0064F635 /* Debug-Staging */ = {
+		06BC2C4B3075A7FC0064F635 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -421,7 +421,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
-			name = "Debug-Staging";
+			name = Debug;
 		};
 		06BC2C4C3075A7FC0064F635 /* Release-Production */ = {
 			isa = XCBuildConfiguration;
@@ -480,7 +480,7 @@
 			};
 			name = "Release-Production";
 		};
-		06BC2C4E3075A7FC0064F635 /* Debug-Staging */ = {
+		06BC2C4E3075A7FC0064F635 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -524,7 +524,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				UIStatusBarStyle = UIStatusBarStyleLightContent;
 			};
-			name = "Debug-Staging";
+			name = Debug;
 		};
 		06BC2C4F3075A7FC0064F635 /* Release-Production */ = {
 			isa = XCBuildConfiguration;
@@ -572,7 +572,7 @@
 			};
 			name = "Release-Production";
 		};
-		06BC2C513075A7FC0064F635 /* Debug-Staging */ = {
+		06BC2C513075A7FC0064F635 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -592,7 +592,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Marauders.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Marauders";
 			};
-			name = "Debug-Staging";
+			name = Debug;
 		};
 		06BC2C523075A7FC0064F635 /* Release-Production */ = {
 			isa = XCBuildConfiguration;
@@ -616,7 +616,7 @@
 			};
 			name = "Release-Production";
 		};
-		06BC2C543075A7FC0064F635 /* Debug-Staging */ = {
+		06BC2C543075A7FC0064F635 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
@@ -634,7 +634,7 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Marauders;
 			};
-			name = "Debug-Staging";
+			name = Debug;
 		};
 		06BC2C553075A7FC0064F635 /* Release-Production */ = {
 			isa = XCBuildConfiguration;
@@ -662,7 +662,7 @@
 		06BC2C253075A7FB0064F635 /* Build configuration list for PBXProject "Marauders" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				06BC2C4B3075A7FC0064F635 /* Debug-Staging */,
+				06BC2C4B3075A7FC0064F635 /* Debug */,
 				06BC2C4C3075A7FC0064F635 /* Release-Production */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -671,7 +671,7 @@
 		06BC2C4D3075A7FC0064F635 /* Build configuration list for PBXNativeTarget "Marauders" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				06BC2C4E3075A7FC0064F635 /* Debug-Staging */,
+				06BC2C4E3075A7FC0064F635 /* Debug */,
 				06BC2C4F3075A7FC0064F635 /* Release-Production */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -680,7 +680,7 @@
 		06BC2C503075A7FC0064F635 /* Build configuration list for PBXNativeTarget "MaraudersTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				06BC2C513075A7FC0064F635 /* Debug-Staging */,
+				06BC2C513075A7FC0064F635 /* Debug */,
 				06BC2C523075A7FC0064F635 /* Release-Production */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -689,7 +689,7 @@
 		06BC2C533075A7FC0064F635 /* Build configuration list for PBXNativeTarget "MaraudersUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				06BC2C543075A7FC0064F635 /* Debug-Staging */,
+				06BC2C543075A7FC0064F635 /* Debug */,
 				06BC2C553075A7FC0064F635 /* Release-Production */,
 			);
 			defaultConfigurationIsVisible = 0;

@@ -6,7 +6,7 @@
 import SwiftUI
 import UIKit
 
-// The in-app log is a Staging feature (the DEBUG flag). A Production build does not contain this type, and the guard
+// The in-app log is a Debug-build feature (the DEBUG flag). A Production build does not contain this type, and the guard
 // Scripts/check-release-config.sh fails a build that does. Its texts are `Text(verbatim:)`, not catalog keys: a
 // Production build does not have this screen, and a catalog sync from it would drop their keys (see
 // LocalizationCatalogTests). "Copied" and "OK" stay localized, other screens use them too.

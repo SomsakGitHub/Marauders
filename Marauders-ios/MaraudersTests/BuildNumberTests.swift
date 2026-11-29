@@ -21,7 +21,7 @@ struct BuildNumberTests {
         #expect(BuildNumber.current != nil)
     }
 
-    /// The unit tests run in the Debug-Staging configuration, which defines `DEBUG`: if that stopped being true, a
+    /// The unit tests run in the Debug configuration, which defines `DEBUG`: if that stopped being true, a
     /// developer's build with a number above 1 could be stopped by the gate.
     @Test func theTestConfigurationIsADebugBuild() {
         #expect(BuildNumber.isDebugBuild)

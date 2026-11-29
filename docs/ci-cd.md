@@ -36,8 +36,7 @@ Checkout ─▶ Install dependencies ─▶ Resolve Swift packages ─▶ [เ�
 | `Marauders-ios/Gemfile` | ประกาศ `fastlane` (เวอร์ชันถูก pin โดย `Gemfile.lock` ที่ commit ไว้ เพื่อให้ Jenkins ใช้เวอร์ชันเดียวกัน) |
 | `Marauders-ios/fastlane/Appfile` | `app_identifier` + `team_id` |
 | `Marauders-ios/fastlane/Fastfile` | lane `test` (ไม่ได้ใช้ใน CI ตอนนี้), `build` (archive `.ipa` ไม่อัปโหลด), `beta` (เรียก `build` แล้วอัปโหลดด้วย `pilot`) |
-| `Marauders-ios/Marauders.xcodeproj/xcshareddata/xcschemes/Marauders Production.xcscheme` | shared scheme ของ build Production (configuration `Release-Production`, ไม่มี test target) — Jenkins กับ lane `build` ใช้ตัวนี้ส่ง TestFlight (จำเป็นสำหรับ clean checkout) |
-| `Marauders-ios/Marauders.xcodeproj/xcshareddata/xcschemes/Marauders Staging.xcscheme` | shared scheme ของ build Staging (configuration `Debug-Staging`, มี `MaraudersTests` กับ `MaraudersUITests`) — ใช้รันจาก Xcode และ lane `test` |
+| `Marauders-ios/Marauders.xcodeproj/xcshareddata/xcschemes/Marauders Production.xcscheme` | shared scheme เดียวของแอป: Run, Profile, Analyze และ Archive ใช้ `Release-Production` ส่วน Test action ใช้ `Debug` และมี `MaraudersTests` กับ `MaraudersUITests` — Jenkins กับ lane `build` ใช้ตัวนี้ส่ง TestFlight, lane `test` ใช้รันเทสต์ (จำเป็นสำหรับ clean checkout) |
 
 ---
 
@@ -202,8 +201,9 @@ lane `build` อ่าน env `BUILD_NUMBER` (Jenkins ตั้งให้) →
 - เลขต้อง**เพิ่มขึ้นอย่างเดียว** ห้ามรีเซ็ตหรือถอยหลัง (เช่น ย้ายไป Jenkins job ใหม่ที่เริ่มนับจาก 1) เพราะ build ใหม่จะต่ำกว่าค่าขั้นต่ำที่เคยตั้งไว้
   และผู้ที่ลงรุ่นใหม่จะเจอหน้า "ต้องอัปเดตแอป" ทั้งที่เป็นรุ่นล่าสุด
 - **build 1 คือทุก build ในเครื่อง** (กด Run หรือ Archive จาก Xcode ที่ไม่มี `BUILD_NUMBER`) และ**ถูกบล็อกเหมือน build อื่น**เมื่อ `minimum_build` เกิน 1
-  (เดิม build 1 ได้รับยกเว้น เปลี่ยนเมื่อ 2026-11-22 เพื่อให้ลองหน้าอัปเดตจาก Xcode บนเครื่องจริงได้) มีแต่ build Debug (Run ของ scheme Staging) ที่ไม่ถูกบล็อกเลย
-  ก่อนกด Run scheme Production บนเครื่องเพื่องานอื่น ให้ตั้ง `minimum_build` เป็น `0` หรือใช้ scheme Staging
+  (เดิม build 1 ได้รับยกเว้น เปลี่ยนเมื่อ 2026-11-22 เพื่อให้ลองหน้าอัปเดตจาก Xcode บนเครื่องจริงได้) มีแต่ build Debug (ที่ Test action สร้าง) ที่ไม่ถูกบล็อกเลย
+  Run ของ scheme Production เป็น `Release-Production` เสมอ จึงถูกบล็อกด้วย ก่อนกด Run บนเครื่องเพื่องานอื่น ให้ตั้ง `minimum_build` เป็น `0`
+  หรือสลับ Run action ของ scheme เป็น `Debug` ชั่วคราว (Edit Scheme → Run → Info → Build Configuration) แล้วสลับกลับก่อน commit
 - อ่านเลขจาก build ที่ archive ไว้ (ต้องได้จำนวนเต็ม; .ipa อยู่ใน artifacts ของ build ใน Jenkins):
 
   ```bash
@@ -217,7 +217,7 @@ lane `build` อ่าน env `BUILD_NUMBER` (Jenkins ตั้งให้) →
 ไม่เริ่มติดตามตำแหน่งเบื้องหลัง ไม่เปิด session อัปโหลด ไม่ยิงเครือข่าย) และขึ้นหน้า "บิลด์นี้ใช้งานไม่ได้" (`ClientKeyBlockedView`) หน้าเดียว
 ไม่มีอะไรส่งค่านี้ไปที่ไหน แอปแค่เทียบกับ `run by pass` ค่าเดินทางแบบเดียวกับ `MARAUDERS_API_BASE_URL`:
 
-- **ในโปรเจค:** build setting `MARAUDERS_CLIENT_KEY` ของ target แอป (ทั้ง `Debug-Staging` และ `Release-Production`) มีค่า `run by pass`
+- **ในโปรเจค:** build setting `MARAUDERS_CLIENT_KEY` ของ target แอป (ทั้ง `Debug` และ `Release-Production`) มีค่า `run by pass`
   จึงกด Run จาก Xcode, รัน unit test และ archive เองได้เลยโดยไม่ต้องตั้งอะไร
   `Config/Info-Additions.plist` ส่ง setting นี้เข้า Info.plist
 - **ใน Jenkins:** stage Deploy ผูก credential `marauders-client-key` เข้ากับตัวแปร `MARAUDERS_CLIENT_KEY` lane `build`
@@ -246,7 +246,7 @@ lane `build` อ่าน env `BUILD_NUMBER` (Jenkins ตั้งให้) →
   จึงต้องใส่สองบรรทัดกลับแล้ว push ทันทีหลัง Build Now เสร็จ
 
 **อ่านค่ากลับจาก .ipa ที่ archive ไว้** (.ipa อยู่ใน artifacts ของ build ใน Jenkins; build Production ไม่มีแท็บ Log จึงดูในแอปไม่ได้
-ส่วน build Staging บอกแค่ `client key: set` หรือ `client key: missing` ที่ subtitle ของแท็บ Log):
+ส่วน build Debug บอกแค่ `client key: set` หรือ `client key: missing` ที่ subtitle ของแท็บ Log):
 
 ```bash
 unzip -p Marauders.ipa 'Payload/Marauders.app/Info.plist' | plutil -extract MARAUDERS_CLIENT_KEY raw -o - -
@@ -337,7 +337,7 @@ bundle exec fastlane beta
 ## Troubleshooting
 
 - **`No profiles for 'com.somsak.Marauders' were found`** → ตรวจว่า API key มีสิทธิ์ App Manager และ `ASC_*` ถูกส่งเข้า xcodebuild
-- **`Scheme 'Marauders Production' not found`** (หรือ `'Marauders Staging'`) → ตรวจว่า commit `Marauders Production.xcscheme` และ `Marauders Staging.xcscheme` (shared) แล้ว ชื่อ scheme เดิม `Marauders` ไม่มีอีกแล้ว
+- **`Scheme 'Marauders Production' not found`** → ตรวจว่า commit `Marauders Production.xcscheme` (shared) แล้ว ชื่อ scheme เดิม `Marauders` ไม่มีอีกแล้ว
 - **`Simulator device failed to launch … Busy/preflight`** → simulator ตอน cold boot ถี่เกินไป (เกิดตอนรัน `fastlane test`; stage Unit tests ที่ปิดอยู่มี `retry(2)`); ถ้าซ้ำให้รัน `xcrun simctl shutdown all`
 - **Resolve Swift packages ล้ม / หา `poc-sdk.waypointsdk` ไม่เจอ** → ตรวจ credential `jfrog-sdk-swift-token` ว่ายังไม่หมดอายุ
 - **`Command not found: bundle` / Ruby เก่าเกิน** → ตั้ง `PATH` ให้ใช้ Homebrew Ruby (ขั้นที่ 0)
@@ -364,7 +364,7 @@ Jenkins ดูแลเฉพาะแอป iOS — ไม่มี stage ใ�
 - ทุกคำสั่งที่แตะข้อมูลมี `--env` และไม่มีค่า default; เขียนลง production ต้องพิมพ์ phrase ยืนยัน; **ห้ามรัน `wrangler deploy` เปล่า ๆ** (ชี้ production)
 - secrets ตั้งแยกต่อ Worker ด้วย `wrangler secret` (`DATABASE_URL`, `JWT_SIGNING_SECRET`, `APPLE_CLIENT_ID`; `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` ใช้เฉพาะตอนลบบัญชีและไม่บังคับ — ไม่ตั้งแล้วบัญชี Apple ลบไม่ได้ (`503`) วิธีสร้างกุญแจและลำดับขึ้นระบบอยู่ใน [deployment/README.md](../deployment/README.md) หัวข้อ "ลบบัญชี"; `DEV_LOGIN_SECRET` ตอนนี้อยู่ที่ production เพราะมี backend ตัวเดียว เมื่อสร้าง staging แล้วเฉพาะ staging — production ต้องไม่มี); ไฟล์ vars ในเครื่องคือ `backend/.dev.vars.staging` / `.dev.vars.production` (ดู `backend/.dev.vars.example`)
 - bindings ใน `wrangler.toml`: R2 `VIDEOS` → `marauders-videos` (production) / `marauders-videos-staging` (prefix `videos/`, `avatars/`, `translations/`) และ rate limit `RATE_LIMITER`, `AUTH_RATE_LIMITER` — `[env.staging]` เขียนซ้ำทั้งหมด เพราะ wrangler environment ไม่สืบทอดอะไรจากระดับบน และเทสต์ `parity` จะล้มถ้าสองฝั่งไม่ตรงกัน
-- **ฝั่งแอป:** แอปมีสอง build บน backend production ตัวเดียวกัน (เพราะมี backend ตัวเดียว): **Staging** (scheme `Marauders Staging`, configuration `Debug-Staging`, รันจาก Xcode, มีแท็บ Log ในแอปและ dev login) กับ **Production** (scheme `Marauders Production`, configuration `Release-Production`, ที่ Jenkins ใช้ส่ง TestFlight) build Production มี Run Script phase `Run Script release config check` ที่ทำให้ build ล้มถ้า URL ในแอปไม่ใช่ของ production ใน `backend/environments.json` หรือถ้า executable มี type ที่ใช้เฉพาะ Debug (`DebugLogView` = แท็บ Log ในแอป, `DevAuthAPIClient` = dev login; build สำหรับ Simulator มี `DevAuthAPIClient` ได้ เพราะ TestFlight รับเฉพาะ build สำหรับเครื่องจริง และ guard อ่านแพลตฟอร์มจาก `DTPlatformName` ใน Info.plist) — build ที่ชี้ผิดที่หรือมี log ในแอปจึงอัปโหลดขึ้น TestFlight ไม่ได้ (build Staging ข้าม phase นี้)
+- **ฝั่งแอป:** แอปมี scheme เดียวคือ `Marauders Production` กับสอง configuration บน backend production ตัวเดียวกัน (เพราะมี backend ตัวเดียว): **Production** (`Release-Production`: Run, Profile, Analyze และ Archive, ที่ Jenkins ใช้ส่ง TestFlight) กับ **Debug** (`Debug`: Test action เท่านั้น คือ unit test และ UI test, มีแท็บ Log ในแอปและ dev login) build Production มี Run Script phase `Run Script release config check` ที่ทำให้ build ล้มถ้า URL ในแอปไม่ใช่ของ production ใน `backend/environments.json` หรือถ้า executable มี type ที่ใช้เฉพาะ Debug (`DebugLogView` = แท็บ Log ในแอป, `DevAuthAPIClient` = dev login; build สำหรับ Simulator มี `DevAuthAPIClient` ได้ เพราะ TestFlight รับเฉพาะ build สำหรับเครื่องจริง และ guard อ่านแพลตฟอร์มจาก `DTPlatformName` ใน Info.plist) — build ที่ชี้ผิดที่หรือมี log ในแอปจึงอัปโหลดขึ้น TestFlight ไม่ได้ (build Debug ข้าม phase นี้)
 
 รายละเอียด: [../deployment/README.md](../deployment/README.md),
 [../deployment/AI_DUBBING.md](../deployment/AI_DUBBING.md), [../README.md](../README.md), [ADR-010](./adr/010-environments.md)

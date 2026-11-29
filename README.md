@@ -18,9 +18,9 @@
 | **Settings** | ดู **ภาษาของแอป** (อังกฤษหรือไทย ตามภาษาของ iPhone; แตะเพื่อไปเปลี่ยนเฉพาะของแอปในการตั้งค่า iOS), เลือก **ภาษาที่ฟัง** (listening language) และดาวน์โหลด/จัดการโมเดลภาษา (Whisper base สำหรับตรวจภาษาในคลิป) |
 | **ลบบัญชี** | Settings → **Delete Account** (เห็นเฉพาะเมื่อล็อกอิน): ยืนยันด้วย Sign in with Apple อีกครั้ง แล้ว Worker เพิกถอน token ของ Apple, ลบไฟล์ใน R2 และลบบัญชีพร้อมคลิป ความคิดเห็น ไลก์ การติดตามและตำแหน่งที่แชร์ทั้งหมดทันที ย้อนกลับไม่ได้ (`DELETE /v1/users/me`) — ต้องตั้ง secret `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` ที่ Worker ก่อน (วิธีสร้างกุญแจใน [deployment/README.md](deployment/README.md)) ดู [ADR-011](docs/adr/011-account-deletion.md) |
 | **AI dubbing** | ผู้ชมเลือกฟังเสียงต้นฉบับหรือเสียงพากย์ AI ในภาษาของตัวเอง; แปลและสร้างเสียงบน iPhone ของผู้ชม แล้วแชร์ไฟล์ผ่านแคชบน R2 — รายละเอียดใน [deployment/AI_DUBBING.md](deployment/AI_DUBBING.md) |
-| **Auth** | Sign in with Apple → แลก identity token เป็น session (access token อายุ 1 วัน + refresh token อายุ 90 วัน ต่ออายุทุกครั้งที่ใช้ — เมื่อได้ 401 แอปแลก token ใหม่เองโดยผู้ใช้ไม่ต้อง sign in ใหม่ ดู [ADR-007](docs/adr/007-token-refresh.md)); เลือกประเทศตอน login (build Staging บน Simulator ใช้ `/v1/auth/dev` แทนได้) |
+| **Auth** | Sign in with Apple → แลก identity token เป็น session (access token อายุ 1 วัน + refresh token อายุ 90 วัน ต่ออายุทุกครั้งที่ใช้ — เมื่อได้ 401 แอปแลก token ใหม่เองโดยผู้ใช้ไม่ต้อง sign in ใหม่ ดู [ADR-007](docs/adr/007-token-refresh.md)); เลือกประเทศตอน login (build บน Simulator ใช้ `/v1/auth/dev` แทนได้) |
 | **API** | REST บน Workers, validate input ฝั่งเซิร์ฟเวอร์ |
-| **Debug** | แท็บ Log ในแอปและปุ่ม View Log ในแบนเนอร์ของการอัปโหลด (เฉพาะ build **Staging**, `#if DEBUG`; build Production ไม่มี) + `os.Logger` |
+| **Debug** | แท็บ Log ในแอปและปุ่ม View Log ในแบนเนอร์ของการอัปโหลด (เฉพาะ build **Debug**, `#if DEBUG` ซึ่งตอนนี้มีแต่ตอนรันเทสต์ — Run จาก Xcode เป็น build Production ที่ไม่มีทั้งสองอย่าง) + `os.Logger` |
 
 เอกสารสถาปัตยกรรม: [ARCHITECTURE.md](ARCHITECTURE.md) · บันทึกการตัดสินใจ (ADR): [docs/adr/](docs/adr/) · AI dubbing: [deployment/AI_DUBBING.md](deployment/AI_DUBBING.md) · CI/CD: [docs/ci-cd.md](docs/ci-cd.md)
 
@@ -69,11 +69,11 @@ Marauders/
 │   │   ├── Data/                # API clients, Auth, Repositories, Services (cache, Whisper, ...)
 │   │   ├── Shared/              # AppLog, AppRuntimeConfiguration, APIBaseURL (which Worker this build talks to), DevLogin (small helpers every layer may use)
 │   │   └── Presentation/        # Feed, Map, Upload, Profile, Settings, Dubbing, Auth, Debug (Log), ...
-│   ├── Config/             # Info-Additions.plist: Info.plist keys the build fills in (MARAUDERS_API_BASE_URL: production in Production and, for now, in Staging too; MARAUDERS_CLIENT_KEY: "run by pass" in the project, which Jenkins overrides; the app starts only with it)
+│   ├── Config/             # Info-Additions.plist: Info.plist keys the build fills in (MARAUDERS_API_BASE_URL: production in both configurations, because there is one backend; MARAUDERS_CLIENT_KEY: "run by pass" in the project, which Jenkins overrides; the app starts only with it)
 │   ├── Packages/           # MaraudersAuth: the session core as a local Swift package (ADR-009)
 │   ├── MaraudersTests/     # unit tests (Swift Testing)
 │   ├── MaraudersUITests/   # XCUITest
-│   ├── Scripts/            # check-layers.sh (layer rules, warns in Staging builds), layer-exceptions.txt, layer-modules.txt, check-release-config.sh (Production guard), check-firebase-plist.sh (checks the plist of a TestFlight build), tests/
+│   ├── Scripts/            # check-layers.sh (layer rules, warns in Debug builds), layer-exceptions.txt, layer-modules.txt, check-release-config.sh (Production guard), check-firebase-plist.sh (checks the plist of a TestFlight build), tests/
 │   └── fastlane/           # lanes: test, build, beta
 ├── backend/                # Cloudflare Worker (TypeScript)
 │   ├── src/                # index.ts (router), routes/, auth/, db/, audio/, media/
@@ -97,7 +97,7 @@ Marauders/
 
 ## Quick start
 
-กำหนดไว้ 2 environment: **staging** (ทดลอง, build Staging, dev login) และ **production** (แอปจริง) — แต่ละอันมี database, Worker และ R2 bucket ของตัวเอง แต่**ตอนนี้มีแค่ production** (เจ้าของตัดสินใจ 2026-11-20 ให้ใช้ backend ตัวเดียว: build Staging ชี้ production และ staging ยังไม่ได้สร้าง ดู [ADR-010](docs/adr/010-environments.md)) ตารางเทียบและกติกาอยู่ที่ [deployment/README.md](deployment/README.md#environments) ขั้นตอนด้านล่างเขียนด้วย staging เพราะเป็นวิธีสร้าง environment ใหม่ (production ใช้ขั้นเดียวกันโดยเปลี่ยน `staging` เป็น `production`) ทุกคำสั่งของ backend ที่แตะข้อมูลต้องมี `--env` และไม่มีค่า default
+backend กำหนดไว้ 2 environment: **staging** (ทดลอง, dev login) และ **production** (แอปจริง) — แต่ละอันมี database, Worker และ R2 bucket ของตัวเอง แต่**ตอนนี้มีแค่ production** (เจ้าของตัดสินใจ 2026-11-20 ให้ใช้ backend ตัวเดียว: แอปทุก build ชี้ production และ staging ยังไม่ได้สร้าง; 2026-11-29 เอา build และ scheme Staging ของแอปออก เหลือ scheme เดียว `Marauders Production` ดู [ADR-010](docs/adr/010-environments.md)) ตารางเทียบและกติกาอยู่ที่ [deployment/README.md](deployment/README.md#environments) ขั้นตอนด้านล่างเขียนด้วย staging เพราะเป็นวิธีสร้าง environment ใหม่ (production ใช้ขั้นเดียวกันโดยเปลี่ยน `staging` เป็น `production`) ทุกคำสั่งของ backend ที่แตะข้อมูลต้องมี `--env` และไม่มีค่า default
 
 ### 1. Database (Neon)
 
@@ -136,28 +136,27 @@ curl "https://<your-staging-worker>.workers.dev/v1/feed?limit=5"
 ### 3. iOS
 
 1. เปิด `Marauders-ios/Marauders.xcodeproj`
-2. URL ของ Worker มาจาก build setting `MARAUDERS_API_BASE_URL` (target Marauders → Build Settings → User-Defined): **Release-Production = production, Debug-Staging = production ด้วยตอนนี้ (เป็น staging หลังสร้างแล้ว)** (ไม่มี `/` ท้าย) — ถ้า fork repo นี้ให้ใส่ URL Worker ของคุณทั้งสองค่า และใน `backend/environments.json` ด้วย
-3. เลือก scheme **Marauders Staging** แล้ว Run บน Simulator หรือเครื่องจริง (ต้องมีเน็ต) — build Staging คุยกับ production (staging ยังไม่ได้สร้าง); แท็บ **Log** (เฉพาะ Staging) บอกว่าคุยกับ host ไหน
-4. ด่าน force update (build ที่เก่าเกินไปจะขึ้นหน้า "ต้องอัปเดต") อ่านเลข build ขั้นต่ำจาก Firebase Remote Config ผ่านไฟล์ `Marauders-ios/Marauders/GoogleService-Info.plist` — Run ธรรมดา**ไม่ต้องมีไฟล์นี้**: ถ้าไม่มี (หรือมีแต่ SDK เริ่มจากมันไม่ได้) แอปรันตามปกติและด่านเปิดอยู่ (Run ของ scheme Staging เป็น build Debug จึงไม่ถูกบล็อกเลย ส่วน Run ของ scheme Production เป็น build 1 และจะถูกบล็อกเหมือน build อื่นเมื่อมีไฟล์นี้และตั้ง `minimum_build` เกิน 1 ไว้) ไฟล์นี้ไม่อยู่ใน git เพราะ repo เป็น public (`.gitignore` กันไว้) ถ้าจะลองกับ Firebase ของตัวเอง ให้ดาวน์โหลดจาก Firebase console แล้ววางไว้ที่นั่น ส่วน build ที่ส่ง TestFlight ได้ไฟล์จาก Jenkins ผ่าน credential `marauders-firebase-plist` และ lane `beta` ตรวจก่อน build (`Scripts/check-firebase-plist.sh`) ดู [ADR-012](docs/adr/012-force-update.md) กับ [docs/ci-cd.md](docs/ci-cd.md)
+2. URL ของ Worker มาจาก build setting `MARAUDERS_API_BASE_URL` (target Marauders → Build Settings → User-Defined): **Release-Production = production, Debug = production ด้วยตอนนี้ (มี backend ตัวเดียว)** (ไม่มี `/` ท้าย) — ถ้า fork repo นี้ให้ใส่ URL Worker ของคุณทั้งสองค่า และใน `backend/environments.json` ด้วย
+3. เลือก scheme **Marauders Production** (scheme เดียวของแอป) แล้ว Run บน Simulator หรือเครื่องจริง (ต้องมีเน็ต) — Run ได้ build Release-Production ที่คุยกับ production; ไม่มีแท็บ **Log** ใน Run (แท็บ Log อยู่เฉพาะ build Debug ที่ Test action สร้าง)
+4. ด่าน force update (build ที่เก่าเกินไปจะขึ้นหน้า "ต้องอัปเดต") อ่านเลข build ขั้นต่ำจาก Firebase Remote Config ผ่านไฟล์ `Marauders-ios/Marauders/GoogleService-Info.plist` — Run ธรรมดา**ไม่ต้องมีไฟล์นี้**: ถ้าไม่มี (หรือมีแต่ SDK เริ่มจากมันไม่ได้) แอปรันตามปกติและด่านเปิดอยู่ (Run ของ scheme Production เป็น build 1 และจะถูกบล็อกเหมือน build อื่นเมื่อมีไฟล์นี้และตั้ง `minimum_build` เกิน 1 ไว้ มีแต่ build Debug ของ Test action ที่ด่านข้ามให้) ไฟล์นี้ไม่อยู่ใน git เพราะ repo เป็น public (`.gitignore` กันไว้) ถ้าจะลองกับ Firebase ของตัวเอง ให้ดาวน์โหลดจาก Firebase console แล้ววางไว้ที่นั่น ส่วน build ที่ส่ง TestFlight ได้ไฟล์จาก Jenkins ผ่าน credential `marauders-firebase-plist` และ lane `beta` ตรวจก่อน build (`Scripts/check-firebase-plist.sh`) ดู [ADR-012](docs/adr/012-force-update.md) กับ [docs/ci-cd.md](docs/ci-cd.md)
 
-build Production ที่ URL ไม่ตรงกับ production ใน `backend/environments.json` จะ build ไม่ผ่าน (Production guard) — build ส่ง TestFlight จึงชี้ผิดที่ไม่ได้ และ guard ตัวเดียวกันตรวจ executable ด้วยว่าไม่มี log ในแอปหรือ dev login ติดไป (ยกเว้น build สำหรับ Simulator ซึ่งมี dev login ได้ เพราะ TestFlight กับ App Store รับเฉพาะ build สำหรับเครื่องจริง — guard อ่านแพลตฟอร์มจาก `DTPlatformName` ใน Info.plist ที่ build เสร็จ และถ้าอ่านไม่ได้ก็นับเป็นเครื่องจริง) Staging ชี้ที่อื่นชั่วคราวได้ด้วย environment `MARAUDERS_API_BASE_URL` (Production ไม่อ่าน)
+build Production ที่ URL ไม่ตรงกับ production ใน `backend/environments.json` จะ build ไม่ผ่าน (Production guard) — build ส่ง TestFlight จึงชี้ผิดที่ไม่ได้ และ guard ตัวเดียวกันตรวจ executable ด้วยว่าไม่มี log ในแอปหรือ dev login ติดไป (ยกเว้น build สำหรับ Simulator ซึ่งมี dev login ได้ เพราะ TestFlight กับ App Store รับเฉพาะ build สำหรับเครื่องจริง — guard อ่านแพลตฟอร์มจาก `DTPlatformName` ใน Info.plist ที่ build เสร็จ และถ้าอ่านไม่ได้ก็นับเป็นเครื่องจริง) build Debug (ที่ Test action สร้าง) ชี้ที่อื่นชั่วคราวได้ด้วย environment `MARAUDERS_API_BASE_URL` (build Production ไม่อ่าน)
 
-Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ตัวอักษร) ให้ Worker ที่ build Staging คุยด้วย ซึ่งตอนนี้คือ **production** (ใส่ใน `backend/.dev.vars.production` และตั้งเป็น Worker secret ด้วย `wrangler secret put DEV_LOGIN_SECRET`; เมื่อมี staging แล้วให้ใช้ staging แทน) แล้ว Run build Staging หรือ Production บน Simulator (ทั้งสอง scheme ล็อกอินได้เหมือนกัน เพราะ dev login ถูก compile เข้าทุก build สำหรับ Simulator) — แอปอ่าน secret จาก `backend/.dev.vars.production` ของ checkout นี้เอง หรือจาก environment `MARAUDERS_DEV_LOGIN_SECRET` (และ `MARAUDERS_DEV_LOGIN_LABEL` เลือกผู้ใช้ทดสอบ ค่าเริ่มต้น `simulator`) เช่น `SIMCTL_CHILD_MARAUDERS_DEV_LOGIN_SECRET=… xcrun simctl launch …` เพื่อล็อกอินผ่าน `POST /v1/auth/dev` — secret ไม่ถูกเก็บในโปรเจกต์ และแอปเสนอปุ่มนี้เฉพาะเมื่อคุยกับ host ที่ build กำหนด (ไม่ใช่ override); ระหว่างมี backend ตัวเดียว production จึงมี `DEV_LOGIN_SECRET` (เมื่อสร้าง staging แล้วให้ลบของ production — route จะตอบ `404`)
+Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ตัวอักษร) ให้ Worker ที่แอปคุยด้วย ซึ่งตอนนี้คือ **production** (ใส่ใน `backend/.dev.vars.production` และตั้งเป็น Worker secret ด้วย `wrangler secret put DEV_LOGIN_SECRET`; เมื่อมี staging แล้วให้ใช้ staging แทน) แล้ว Run scheme Production บน Simulator (ล็อกอินได้เอง เพราะ dev login ถูก compile เข้าทุก build สำหรับ Simulator) — แอปอ่าน secret จาก `backend/.dev.vars.production` ของ checkout นี้เอง หรือจาก environment `MARAUDERS_DEV_LOGIN_SECRET` (และ `MARAUDERS_DEV_LOGIN_LABEL` เลือกผู้ใช้ทดสอบ ค่าเริ่มต้น `simulator`) เช่น `SIMCTL_CHILD_MARAUDERS_DEV_LOGIN_SECRET=… xcrun simctl launch …` เพื่อล็อกอินผ่าน `POST /v1/auth/dev` — secret ไม่ถูกเก็บในโปรเจกต์ และแอปเสนอปุ่มนี้เฉพาะเมื่อคุยกับ host ที่ build กำหนด (ไม่ใช่ override); ระหว่างมี backend ตัวเดียว production จึงมี `DEV_LOGIN_SECRET` (เมื่อสร้าง staging แล้วให้ลบของ production — route จะตอบ `404`)
 
-#### Staging และ Production
+#### Scheme และ configuration
 
-แอปมี 2 build ให้เลือกจาก scheme ใน toolbar ของ Xcode ตอนนี้ทั้งสองชี้ไปที่ **backend production** ตัวเดียวกัน และใช้ bundle id เดียวกัน (`com.somsak.Marauders` — Worker ตรวจ Sign in with Apple กับ `APPLE_CLIENT_ID` ค่าเดียว จึงติดตั้งทับกันบนเครื่องเดียว) ดู [ADR-010](docs/adr/010-environments.md)
+แอปมี scheme เดียวคือ `Marauders Production` (2026-11-29 เอา scheme Staging ออก ดู [ADR-010](docs/adr/010-environments.md)) กับ 2 build configuration ที่ชี้ไปที่ **backend production** ตัวเดียวกัน และใช้ bundle id เดียวกัน (`com.somsak.Marauders` — Worker ตรวจ Sign in with Apple กับ `APPLE_CLIENT_ID` ค่าเดียว) Run, Profile, Analyze และ Archive ของ scheme นี้ใช้ `Release-Production` ส่วน Test action ใช้ `Debug`
 
-| | **Staging** | **Production** |
+| | **Release-Production** | **Debug** |
 |---|---|---|
-| Scheme | `Marauders Staging` | `Marauders Production` |
-| Configuration | `Debug-Staging` | `Release-Production` |
-| ใช้เมื่อ | Run จาก Xcode, unit test และ UI test | ตัวที่ส่ง TestFlight / App Store (Archive จาก scheme ไหนก็ได้ build Production) |
-| Log ในแอป | มี: แท็บ **Log** และปุ่ม **View Log** ในแบนเนอร์ของการอัปโหลด | ไม่มี |
-| dev login บน Simulator | มี (`#if DEBUG`) | มีเฉพาะ build สำหรับ Simulator (`#if targetEnvironment(simulator)`); build สำหรับเครื่องจริงไม่มี |
-| override URL ด้วย environment, argument จำลอง session | มี (`#if DEBUG`) | ไม่มี |
-| Worker | production (staging ยังไม่ได้สร้าง) | production |
-| Production guard | ข้าม | รัน: URL ต้องเป็นของ production, ไม่มี `APIConfiguration.plist` ใน bundle และ executable ต้องไม่มี `DebugLogView` กับ `DevAuthAPIClient` (build สำหรับ Simulator มี `DevAuthAPIClient` ได้ ส่วน `DebugLogView` ห้ามมีทุกกรณี) |
+| ใช้เมื่อ | Run จาก Xcode, Profile, Analyze และ Archive — ตัวเดียวกับที่ส่ง TestFlight / App Store | Test action ของ scheme เดียวกัน: unit test และ UI test (`fastlane test`, `xcodebuild test`, ⌘U) |
+| Log ในแอป | ไม่มี | มี: แท็บ **Log** และปุ่ม **View Log** ในแบนเนอร์ของการอัปโหลด |
+| dev login บน Simulator | มีเฉพาะ build สำหรับ Simulator (`#if targetEnvironment(simulator)`); build สำหรับเครื่องจริงไม่มี | มี (`#if DEBUG`) |
+| override URL ด้วย environment, argument จำลอง session | ไม่มี | มี (`#if DEBUG`) |
+| ด่าน force update | ทำงานตามปกติ (build 1 ที่ Run จาก Xcode ก็ถูกบล็อกเมื่อ `minimum_build` เกิน 1) | ข้าม |
+| Worker | production | production |
+| Production guard | รัน: URL ต้องเป็นของ production, ไม่มี `APIConfiguration.plist` ใน bundle และ executable ต้องไม่มี `DebugLogView` กับ `DevAuthAPIClient` (build สำหรับ Simulator มี `DevAuthAPIClient` ได้ ส่วน `DebugLogView` ห้ามมีทุกกรณี) | ข้าม |
 
 ชื่อ configuration ฝั่ง debug ต้องมีคำว่า `Debug` อยู่ในชื่อ — Xcode ให้ flag `DEBUG` แก่ Swift package ในเครื่อง (`MaraudersAuth`) เฉพาะ configuration ที่ชื่อมีคำว่า Debug (ทดลองแล้ว: ชื่อ `Staging` เฉย ๆ ทำให้ build ไม่ผ่าน)
 
@@ -168,7 +167,7 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 | `GET` | `/health` | health check: `{ "status": "ok", "environment": "staging" \| "production", "version": "<commit ที่ deploy>" }` (ไม่แตะ database ไม่มี secret) |
 | `GET` | `/v1/map/clips?limit=20&country=<ISO2>` | หมุดแผนที่ ใช้ข้อมูลชุดเดียวกับฟีด (รวมคลิปของตัวเอง ยกเว้นที่ซ่อนตามรายงานและบล็อก) |
 | `POST` | `/v1/auth/apple` | `{ identityToken, country?, supportsRefreshTokens? }` → `{ accessToken, refreshToken? }` (Sign in with Apple) — ถ้าส่ง `supportsRefreshTokens: true` จะได้ `refreshToken` กับ access token อายุ 1 วัน ถ้าไม่ส่งจะได้ access token อายุ 30 วันเหมือนเดิม (แอปรุ่นที่ติดตั้งไว้แล้วไม่ถูกบังคับให้ sign in ทุกวัน); หลังตรวจ identity token และก่อนสร้างหรือหาบัญชี Worker เช็ก Apple user id กับ deny list (`banned_apple_subs`): ถ้าอยู่ใน list ตอบ `403 { "error": "account not allowed" }`, ถ้าเช็กไม่ได้เพราะ database ล้มตอบ `500 sign in failed` (ไม่เคยเป็น `401`), `/v1/auth/dev` กับ `/v1/auth/refresh` ไม่เช็ก list (migration 024; ก่อนรัน 024 ทุกการ sign in ด้วย Apple ได้ `500`) |
-| `POST` | `/v1/auth/dev` | `{ secret, label, country?, supportsRefreshTokens? }` → `{ accessToken, refreshToken? }` — เฉพาะเมื่อ Worker ตั้ง `DEV_LOGIN_SECRET`, ไม่งั้น `404` (ใช้กับ build บน Simulator ทั้ง Staging และ Production) |
+| `POST` | `/v1/auth/dev` | `{ secret, label, country?, supportsRefreshTokens? }` → `{ accessToken, refreshToken? }` — เฉพาะเมื่อ Worker ตั้ง `DEV_LOGIN_SECRET`, ไม่งั้น `404` (ใช้กับ build บน Simulator) |
 | `POST` | `/v1/auth/refresh` | `{ refreshToken }` → `{ accessToken, refreshToken }` — แลก refresh token (ใช้ได้ครั้งเดียว อายุ 90 วันนับจากที่ออก) เป็นคู่ใหม่ ไม่ต้องมี Bearer; token ที่ไม่รับ (ไม่รู้จัก, ถูกยกเลิก, หมดอายุ, ถูกใช้ซ้ำ) ตอบ `401` ข้อความเดียวกันหมด, body ผิดรูป `400`, ฐานข้อมูลพัง `500` (ไม่เคยเป็น `401`) |
 | `POST` | `/v1/auth/signout` | `{ refreshToken }` → `204` — ยกเลิก refresh token ทั้งตระกูล (ตอบ `204` แม้เป็น token ที่ไม่รู้จัก), body ผิดรูป `400`, ไม่ต้องมี Bearer |
 | `GET` | `/v1/feed?limit=20&cursor=<uuid>&country=<ISO2>` | ฟีด; ทุกคนเห็นคลิปชุดเดียวกัน รวมคลิปของตัวเอง ยกเว้นคลิปที่ผู้ดูที่ล็อกอินรายงานไว้ และคลิปของบัญชีที่มีการบล็อกกับผู้ดู (ฝ่ายใดบล็อกอีกฝ่ายก็ตาม) — guest ไม่มีอะไรถูกซ่อน, Bearer ที่ส่งมาและไม่ถูกต้องจะคืน 401; คำตอบมี `viewerID` เมื่อส่ง Bearer; ก่อนรัน migration 024 ฟีดตอบ `500` กับทุกคน รวมทั้ง guest |
@@ -213,7 +212,7 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 
 **ขอความยินยอมใหม่ (migration 021):** คนที่เปิดแชร์ไว้ก่อนตกลงแค่ว่าเพื่อนจะเห็นที่ที่ใช้แอปล่าสุด ไม่ใช่ตำแหน่งตอนปิดแอป `npm run db:migrate` จึงปิด `shares_location` ของทุกคนหนึ่งครั้ง ให้แต่ละคนเปิดเองใหม่กับข้อความยืนยันใหม่ เพราะไฟล์ migration ต้องรันซ้ำได้ (database ที่เพิ่งเริ่มตารางติดตาม `schema_migrations`, เช่น production ครั้งแรก, รันทุกไฟล์อีกรอบ) การปิดนี้จึงผูกกับแถวในตาราง `data_migrations` และเกิดแค่ครั้งแรก ควรรัน migration และ deploy Worker (ที่ตอบ `sharesLocation` และไม่เก็บตำแหน่งตอนปิดแอปของคนที่ไม่ได้แชร์) ก่อนแอปรุ่นนี้ถึงมือผู้ใช้ ลำดับระหว่างสองอย่างนี้ไม่สำคัญ (Worker ใหม่ใช้แค่คอลัมน์จาก migration 020) ถ้าแอปรุ่นนี้เจอ Worker เก่า ตำแหน่งตอนปิดแอปจะถูกเก็บเสมอ และแอปจะรู้ว่าถูกปิดแชร์จากเครื่องอื่นก็ต่อเมื่อเปิดแอป
 
-**แท็บของแอป:** Feed · Map · Profile · Upload · Settings (และ Log เฉพาะ build Staging)
+**แท็บของแอป:** Feed · Map · Profile · Upload · Settings (และ Log เฉพาะ build Debug ที่ Test action สร้าง)
 
 **ภาษาของแอป:** ข้อความของแอปมีสองภาษาคืออังกฤษและไทย iOS เป็นผู้เลือกตามรายการภาษาของ iPhone (ภาษาอื่นได้อังกฤษ) แอปไม่มีสวิตช์เปลี่ยนภาษาในตัว แถว **App language** ในแท็บ Settings บอกภาษาที่ใช้อยู่และเปิดการตั้งค่า iOS ซึ่งเปลี่ยนภาษาเฉพาะของ Marauders ได้ที่ การตั้งค่า › แอป › Marauders › ภาษา คำแปลอยู่ใน `Marauders/Resources/Localizable.xcstrings` — วิธีเพิ่มข้อความและเทสต์ที่คุมอยู่ดูหัวข้อ *Localization* ใน [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -271,7 +270,7 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 - API validate query/body ฝั่ง Worker; อัปโหลดจำกัดชนิดไฟล์และขนาด  
 - แอปโหลดวิดีโอผ่าน **HTTPS** เท่านั้น  
 - **Auth:** Sign in with Apple → verify identity token ฝั่ง Worker → ออก JWT อายุ 1 วัน + refresh token อายุ 90 วัน (เก็บใน Keychain ทั้งคู่); อัปโหลดต้องมี Bearer token; เมื่อได้ `401` แอปแลก refresh token เป็นคู่ใหม่แล้วส่ง request เดิมซ้ำหนึ่งครั้ง ผู้ใช้ถูก sign out ก็ต่อเมื่อไม่มี refresh token ให้ลอง, Worker ไม่รับ refresh token หรือ request ที่ส่งซ้ำด้วย token ใหม่ยังถูกปฏิเสธ (การแลกที่ทำไม่ได้เพราะออฟไลน์ / `429` / `5xx` ไม่ทำให้ sign out)  
-- **Dev login:** `/v1/auth/dev` ปิดอยู่จนกว่าจะตั้ง `DEV_LOGIN_SECRET` (ตอนนี้ตั้งที่ **production** เพราะ build Staging คุยกับ production; เมื่อสร้าง staging แล้วให้ตั้งเฉพาะ staging และลบของ production — route จะตอบ `404`) และฝั่งแอป compile เฉพาะ build Staging (`#if DEBUG`) กับ build สำหรับ Simulator (`#if targetEnvironment(simulator)` รวม Production) ส่วน build Production สำหรับเครื่องจริงไม่มี และเสนอปุ่มเฉพาะเมื่อคุยกับ host ที่ build กำหนด
+- **Dev login:** `/v1/auth/dev` ปิดอยู่จนกว่าจะตั้ง `DEV_LOGIN_SECRET` (ตอนนี้ตั้งที่ **production** เพราะแอปทุก build คุยกับ production; เมื่อสร้าง staging แล้วให้ตั้งเฉพาะ staging และลบของ production — route จะตอบ `404`) และฝั่งแอป compile เฉพาะ build Debug (`#if DEBUG`) กับ build สำหรับ Simulator (`#if targetEnvironment(simulator)` รวม Production) ส่วน build Production สำหรับเครื่องจริงไม่มี และเสนอปุ่มเฉพาะเมื่อคุยกับ host ที่ build กำหนด
 - **Rate limiting:** sign-in (Apple/dev) จำกัด 30 ครั้ง/นาทีต่อ IP และอัปโหลด (วิดีโอ/รูปโปรไฟล์) 10 ครั้ง/นาทีต่อ user, อัปโหลดเสียงพากย์ AI, รายงานเสียงพากย์ และโพสต์คอมเมนต์อย่างละ 10 ครั้ง/นาทีต่อ user, ติดตาม / เลิกติดตาม 30 ครั้ง/นาทีต่อ user, รายงาน 30 ครั้ง/ชั่วโมงต่อ user, บล็อก / เลิกบล็อก 30 ครั้ง/นาทีต่อ user, เปิด / ปิดแชร์ตำแหน่ง 20 ครั้ง/นาทีต่อ user (นับในตาราง `rate_limit_counters` บน Neon แบบ atomic — คืน `429` + `Retry-After`); `/v1/*` (ยกเว้น `/v1/media/*`) มีชั้นแรกเป็น Cloudflare Rate Limiting binding ต่อ IP (route auth 30/นาที, อื่น ๆ 120/นาที) ช่วยกันต่อ PoP ด้วย
 
 ## Troubleshooting
@@ -279,10 +278,10 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 | อาการ | แนวทาง |
 |--------|--------|
 | อัปโหลด 500 `storage write failed` | สร้าง R2 bucket ของ environment นั้น (`marauders-videos-staging` หรือ `marauders-videos`) แล้ว deploy Worker ใหม่ |
-| ไม่พบ API URL ในแอป | ตรวจ build setting `MARAUDERS_API_BASE_URL` และ key เดียวกันใน Info.plist ของแอปที่ build (แท็บ Log ใน Staging บอก host ที่ใช้อยู่) |
-| build Staging ได้ฟีดว่างหรือ `404` / ล็อกอินไม่ได้ | ดู subtitle ของแท็บ Log ว่า Staging คุยกับ host ไหน — ตอนนี้ควรเป็น production ถ้าเป็น staging แปลว่าชี้ไป staging ที่ยังไม่ได้สร้าง (ตอบ `404`) หรือมี override แล้ว `curl <url>/health` |
+| ไม่พบ API URL ในแอป | ตรวจ build setting `MARAUDERS_API_BASE_URL` และ key เดียวกันใน Info.plist ของแอปที่ build (แท็บ Log ใน build Debug บอก host ที่ใช้อยู่) |
+| ได้ฟีดว่างหรือ `404` / ล็อกอินไม่ได้ | ดู subtitle ของแท็บ Log (build Debug) ว่าแอปคุยกับ host ไหน — ตอนนี้ควรเป็น production ถ้าเป็น staging แปลว่าชี้ไป staging ที่ยังไม่ได้สร้าง (ตอบ `404`) หรือมี override แล้ว `curl <url>/health` |
 | วิดีโอ seed จาก Google เล่นไม่ได้ | รัน `003_remove_google_seeds.sql` (bucket ตัวอย่าง 403) |
-| `player failed` / `Cannot Open` | ลองคลิปสั้น MP4; ดูแท็บ **Log** ในแอป (build Staging) |
+| `player failed` / `Cannot Open` | ลองคลิปสั้น MP4; ดูแท็บ **Log** ในแอป (build Debug) |
 
 ## Tests
 
@@ -299,7 +298,7 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 | Backend report / block | `npm run test:moderation` | ใน `backend/` ใช้ `node:test` + fake ของ Neon driver และ fake ของการตรวจ Apple identity token ที่ไม่ติดต่อ Apple (139 เทสต์ ใน 27 suite) ตรวจ hidden rule ในทุก statement ที่เปลี่ยน (ผู้ดูถูก bind ในทุกกลุ่ม `NOT EXISTS`, guest ใช้ค่า null, กฎอยู่ก่อน `ORDER BY` / `LIMIT`), `POST /v1/reports` (ทุก status, รายงานซ้ำ, เป้าหมายของตัวเอง, เป้าหมายที่ถูกซ่อนด้วยการบล็อก, `alsoBlock` สำเร็จทั้งคู่หรือไม่ทำเลย, หมายเหตุ 300 ตัวอักษรนับเป็น code point, เพดาน 4 KiB), route บล็อกกับรายการที่บล็อก, การปฏิเสธ follow / like / comment ระหว่างสองบัญชีที่บล็อกกันอยู่ และการตรวจ deny list ตอน sign in (`403`, database ล้มเป็น `500` ไม่เคยเป็น `401`, `/v1/auth/dev` กับ `/v1/auth/refresh` ไม่ตรวจ) ส่วนสคริปต์ `npm run reports` ถูกเทสต์ใน `test/scripts/reports.test.mjs` ซึ่งรันอยู่ใน `npm run test:scripts` (ไม่เขียนอะไรก่อนพิมพ์ phrase, ลำดับ deny row → ไฟล์ → แถว, ลบไฟล์พังก็เก็บแถวไว้, `remove` ปฏิเสธรายงานของคน) SQL รันกับ PostgreSQL 18.3 ผ่าน PGlite 0.5.8 แล้ว 201 จาก 201 ข้อ (สคริปต์ที่ใช้เป็นของชั่วคราวและไม่ได้เก็บใน repo) |
 | Backend comments | `npm run test:comments` | ใน `backend/` ใช้ `node:test` ตรวจการ normalize ข้อความและภาษาของความคิดเห็น กับ route จริง (`worker.fetch`) ที่ใช้ fake ของ Neon driver: การยืนยันตัวตน, validation, ขนาด request สูงสุด 16 KiB (ทั้งความยาวที่ประกาศและ body ที่ทยอยส่งมา), status code, ข้อความ SQL ของแต่ละ statement (ล็อกไว้ทั้งก้อน แก้ SQL แล้วต้องแก้เทสต์ตาม) กับค่าที่ bind และสิ่งที่ log เมื่อฐานข้อมูลผิดพลาด (SQLSTATE กับข้อความของฐานข้อมูล ไม่มีข้อความคอมเมนต์) รวมทั้ง `commentCount` ในทุก query ที่ list คลิป (ไม่ได้รัน SQL บน Postgres จริง) |
 | Backend อื่น ๆ | `node backend/scripts/test-upload.mjs`, `test-audio-assessment.mjs` | ไม่มี npm script รันด้วย `node` ตรง ๆ |
-| iOS unit tests (Swift Testing, `MaraudersTests`) | `cd Marauders-ios && bundle exec fastlane test` หรือ `xcodebuild test -scheme "Marauders Staging" -only-testing:MaraudersTests -destination ...` | fastlane ใช้ `SIMULATOR_DESTINATION` (ค่าเริ่มต้น iPhone 17) |
+| iOS unit tests (Swift Testing, `MaraudersTests`) | `cd Marauders-ios && bundle exec fastlane test` หรือ `xcodebuild test -scheme "Marauders Production" -only-testing:MaraudersTests -destination ...` | fastlane ใช้ `SIMULATOR_DESTINATION` (ค่าเริ่มต้น iPhone 17) |
 | iOS UI tests (`MaraudersUITests`) | รันจาก Xcode / `xcodebuild test` | ใช้ launch argument `UITEST` กับ feed จำลอง (`UITEST_GUEST` เริ่มแบบยังไม่ล็อกอิน, `UITEST_REJECTED_SESSION` จำลอง session ที่ Worker ตอบ 401 — ดู [ARCHITECTURE.md](ARCHITECTURE.md)) |
 
 ## CI/CD

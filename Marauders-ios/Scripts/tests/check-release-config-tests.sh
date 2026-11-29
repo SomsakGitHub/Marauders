@@ -257,7 +257,7 @@ expect_status 0
 # The dev login is compiled into every build for the Simulator, a Production build included, and into no build for a
 # device (TestFlight and the App Store only take builds for a device). The guard tells the two apart by the
 # DTPlatformName Xcode writes into the built Info.plist, so it judges what would ship. Only the dev login is allowed on
-# the Simulator: the in-app log stays Staging's alone, the other checks stay as they are, and a platform the guard
+# the Simulator: the in-app log stays in Debug builds alone, the other checks stay as they are, and a platform the guard
 # cannot name counts as a device.
 begin "passes when a build for the Simulator holds the dev login"
 write_plist "$PRODUCTION_URL" iphonesimulator

@@ -1983,7 +1983,7 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["profile.signInRequired"].exists)
     }
 
-    /// Settings is a tab of its own, or under More when the tab bar has no room for it (Staging builds add Log).
+    /// Settings is a tab of its own, or under More when the tab bar has no room for it (Debug builds add Log).
     @MainActor
     private func openSettings(_ app: XCUIApplication) {
         let settingsTab = app.tabBars.buttons["Settings"]

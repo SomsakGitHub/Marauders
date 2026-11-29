@@ -42,7 +42,7 @@ struct UpdateDecisionTests {
         #expect(decision == .required(updateURL: appStoreLink))
     }
 
-    /// The one build that is exempt by its kind: a Run of the Staging scheme, build 1 included, is never stopped.
+    /// The one build that is exempt by its kind: a Debug build (the one the tests run in), build 1 included, is never stopped.
     @Test(arguments: [9, 1])
     func aDebugBuildIsNeverStopped(build: Int) {
         let decision = UpdateDecision.decide(config: config(minimum: 10), currentBuild: build, isDebugBuild: true)

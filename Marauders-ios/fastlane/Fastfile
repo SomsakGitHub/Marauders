@@ -6,12 +6,11 @@ APP_IDENTIFIER = "com.somsak.Marauders"
 TEAM_ID        = "9U8PYJFN94"
 PROJECT_ROOT   = File.expand_path("..", __dir__)
 
-# The project and the ipa are named Marauders. The app has two builds, one scheme each: Staging is what runs from Xcode
-# (the in-app log and the other Debug aids) and Production is what TestFlight and the App Store ship. Both are built
-# for the production Worker for now (ADR-010).
+# The project and the ipa are named Marauders. The app has one scheme, Marauders Production: its Run, Profile and Archive
+# build Release-Production (what runs from Xcode and what TestFlight and the App Store ship) and its Test action builds
+# Debug (the DEBUG flag and the testability the tests need). Both talk to the production Worker for now (ADR-010).
 PROJECT_NAME          = "Marauders"
-TEST_SCHEME           = "Marauders Staging"
-RELEASE_SCHEME        = "Marauders Production"
+SCHEME                = "Marauders Production"
 RELEASE_CONFIGURATION = "Release-Production"
 
 # fastlane executes shell commands from the `fastlane/` directory, so anchor
@@ -52,7 +51,7 @@ platform :ios do
 
       xcodebuild = [
         "xcodebuild test",
-        "-scheme '#{TEST_SCHEME}'",
+        "-scheme '#{SCHEME}'",
         "-destination '#{destination}'",
         "-only-testing:MaraudersTests",
         "-enableCodeCoverage YES",
@@ -108,7 +107,7 @@ platform :ios do
       # `Dir.chdir("..")`), so a relative `project` would point at the wrong folder.
       gym(
         project: File.join(PROJECT_ROOT, "#{PROJECT_NAME}.xcodeproj"),
-        scheme: RELEASE_SCHEME,
+        scheme: SCHEME,
         configuration: RELEASE_CONFIGURATION,
         export_method: "app-store",
         output_directory: File.join(PROJECT_ROOT, "build"),

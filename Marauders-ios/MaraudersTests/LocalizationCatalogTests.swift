@@ -80,8 +80,8 @@ struct LocalizationCatalogTests {
         #expect(problem == nil, Testing.Comment(rawValue: "\(file): \(problem ?? "")"))
     }
 
-    /// Only a Staging build has these texts: the two sign-in buttons, the two buttons of the deletion sheet that stand in
-    /// for Apple's and the in-app log (its tab, the link to it and its screen). A sync from a Production build would drop their keys, and the next Staging sync would add them back
+    /// Only a Debug build has these texts: the two sign-in buttons, the two buttons of the deletion sheet that stand in
+    /// for Apple's and the in-app log (its tab, the link to it and its screen). A sync from a Production build would drop their keys, and the next Debug sync would add them back
     /// empty (no "don't translate"), so `everyLiveKeyHasThaiWithMatchingPlaceholders` would report them. They are
     /// written `Text(verbatim:)` instead and listed in `plain-strings-allowlist.txt`. If a text that every build shows
     /// needs one of these words one day, take the word off this list and give it its key.
