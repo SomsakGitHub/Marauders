@@ -11,6 +11,14 @@ enum AppRuntimeConfiguration {
         ProcessInfo.processInfo.arguments.contains("UITEST")
     }
 
+    /// Whether the feed offers comments. They are hidden for now: outside UI tests the feed has no Comments
+    /// button, so nothing opens the sheet. Nothing is removed (the sheet, the Worker's routes and the saved
+    /// comments stay), and UI tests still show the button so they keep covering the feature. To bring comments
+    /// back, return `true`.
+    static var showsComments: Bool {
+        isUITesting
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

@@ -36,7 +36,7 @@ struct ContentView: View {
                 onSignIn: { showingSignIn = true },
                 signInDismissalID: signInDismissalID,
                 onOpenProfile: { router.openPublicProfile(handle: $0) },
-                makeCommentsViewModel: makeCommentsViewModel,
+                makeCommentsViewModel: AppRuntimeConfiguration.showsComments ? makeCommentsViewModel : nil,
                 likesViewModel: clipLikesViewModel,
                 followsViewModel: followsViewModel
             )
