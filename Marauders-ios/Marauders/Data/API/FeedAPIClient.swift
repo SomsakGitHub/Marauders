@@ -28,11 +28,17 @@ enum FeedAPIError: LocalizedError, Equatable {
 
 struct FeedAPIClient: Sendable {
     static let defaultMaxAttempts = 3
+    /// How long one attempt may go without an answer before it is given up on and asked for again. A healthy answer
+    /// takes about a second. On 2026-11-29 a request sent at launch was never answered and `timeoutInterval` never fired,
+    /// so the spinner turned for good. Three attempts and the pauses between them end in the failed state after about
+    /// 38 s at the most, instead of never.
+    static let defaultAttemptDeadline = Duration.seconds(12)
 
     private let authorization: any APIAuthorization
     private let client: HTTPClient
     private let maxAttempts: Int
     private let retryDelayNs: @Sendable (Int) -> UInt64
+    private let attemptDeadline: Duration
 
     init(
         session: URLSession = .shared,
@@ -52,29 +58,33 @@ struct FeedAPIClient: Sendable {
         self.client = client
         self.maxAttempts = max(1, maxAttempts)
         self.retryDelayNs = feedAPIProductionRetryDelayNanoseconds
+        self.attemptDeadline = FeedAPIClient.defaultAttemptDeadline
     }
 
     init(
         session: URLSession,
         maxAttempts: Int,
         retryDelayNs: @escaping @Sendable (Int) -> UInt64,
+        attemptDeadline: Duration = FeedAPIClient.defaultAttemptDeadline,
         authorization: any APIAuthorization = NoAPIAuthorization()
     ) {
         self.init(
             client: URLSessionHTTPClient(session: session), maxAttempts: maxAttempts, retryDelayNs: retryDelayNs,
-            authorization: authorization)
+            attemptDeadline: attemptDeadline, authorization: authorization)
     }
 
     init(
         client: HTTPClient,
         maxAttempts: Int,
         retryDelayNs: @escaping @Sendable (Int) -> UInt64,
+        attemptDeadline: Duration = FeedAPIClient.defaultAttemptDeadline,
         authorization: any APIAuthorization = NoAPIAuthorization()
     ) {
         self.authorization = authorization
         self.client = client
         self.maxAttempts = max(1, maxAttempts)
         self.retryDelayNs = retryDelayNs
+        self.attemptDeadline = attemptDeadline
     }
 
     func fetchFeed(limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false) async throws
@@ -84,7 +94,8 @@ struct FeedAPIClient: Sendable {
 
         for attempt in 0..<maxAttempts {
             do {
-                return try await performFetchFeed(limit: limit, cursor: cursor, country: country, forMap: forMap)
+                return try await performFetchFeedWithinDeadline(
+                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap)
             } catch {
                 lastError = error
                 guard attempt < maxAttempts - 1, FeedAPIRetryPolicy.isRetryable(error) else {
@@ -104,6 +115,24 @@ struct FeedAPIClient: Sendable {
         }
 
         throw lastError ?? FeedAPIError.invalidResponse
+    }
+
+    /// One attempt, given up on when it has not answered within `attemptDeadline`. A request the system has lost
+    /// neither answers nor fails, so without a limit of our own the screen would wait for it for good. It is read as a
+    /// timeout, which is retried like any other.
+    private func performFetchFeedWithinDeadline(
+        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool
+    ) async throws -> FeedPage {
+        do {
+            return try await withDeadline(attemptDeadline) {
+                try await performFetchFeed(limit: limit, cursor: cursor, country: country, forMap: forMap)
+            }
+        } catch is DeadlineExceededError {
+            let milliseconds = Int(attemptDeadline / .milliseconds(1))
+            AppLog.warning(
+                "api.feed", "no answer in \(milliseconds) ms, gave up on attempt \(attempt + 1)/\(maxAttempts)")
+            throw URLError(.timedOut)
+        }
     }
 
     private func performFetchFeed(limit: Int, cursor: UUID?, country: String?, forMap: Bool) async throws -> FeedPage {

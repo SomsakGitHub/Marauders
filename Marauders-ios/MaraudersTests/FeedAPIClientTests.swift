@@ -353,9 +353,135 @@ struct FeedAPIClientTests {
             try await client.fetchFeed()
         }
     }
+
+    // MARK: A request that nobody answers
+
+    /// What a phone Run showed on 2026-11-29: the feed asked for at launch was never answered, nothing timed out, and
+    /// the spinner went on for good. The request is abandoned after its deadline and asked for again.
+    @Test func aRequestThatIsNeverAnsweredIsAbandonedAndAskedAgain() async throws {
+        let videoID = UUID(uuidString: "66666666-6666-6666-6666-666666666666")!
+        let body = FeedAPIClientTests.feedResponseJSON(items: [
+            (id: videoID, streamURL: "https://cdn.example.com/v/after-the-stall.mp4")
+        ])
+        let stuck = StuckCall()
+        let calls = CallCounter()
+        let transport = RecordingTransport(responder: { _ in
+            guard calls.next() == 1 else { return HTTPClientResponse(data: body, statusCode: 200) }
+            await stuck.hold()
+            return HTTPClientResponse(data: Data(#"{"items":[]}"#.utf8), statusCode: 200)
+        })
+        let client = FeedAPIClient(
+            client: transport, maxAttempts: 2, retryDelayNs: { _ in 0 }, attemptDeadline: .milliseconds(120))
+        let started = ContinuousClock.now
+
+        let page = try await client.fetchFeed()
+
+        #expect(page.items.map(\.id) == [videoID])
+        #expect(transport.requests.count == 2, "the lost request is asked for again")
+        #expect(started.duration(to: .now) < .seconds(2), "the load went on waiting for the request that was stuck")
+        await stuck.release()
+        let line = await Self.logEntry("no answer in 120 ms, gave up on attempt 1/2")
+        #expect(line?.level == .warning)
+        #expect(line?.category == "api.feed")
+    }
+
+    @Test func whenEveryAttemptGoesUnansweredTheFeedEndsInATimeout() async {
+        let stuck = StuckCall()
+        let transport = RecordingTransport(responder: { _ in
+            await stuck.hold()
+            return HTTPClientResponse(data: Data(#"{"items":[]}"#.utf8), statusCode: 200)
+        })
+        let client = FeedAPIClient(
+            client: transport, maxAttempts: 2, retryDelayNs: { _ in 0 }, attemptDeadline: .milliseconds(110))
+        let started = ContinuousClock.now
+
+        await #expect(throws: URLError(.timedOut)) {
+            try await client.fetchFeed()
+        }
+
+        #expect(transport.requests.count == 2, "every attempt asks again")
+        #expect(started.duration(to: .now) < .seconds(2), "the load went on waiting for the requests that were stuck")
+        await stuck.release()
+    }
+
+    /// The closest a test gets to the stall with the real `URLSession`: the request goes out and nothing ever comes
+    /// back. An abandoned attempt is cancelled at the session too, so a lost request does not stay behind.
+    @Test func everyAbandonedRequestIsCancelledAtTheSession() async {
+        LostRequestProtocol.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LostRequestProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = FeedAPIClient(
+            session: session, maxAttempts: 2, retryDelayNs: { _ in 0 }, attemptDeadline: .milliseconds(100))
+
+        await #expect(throws: URLError(.timedOut)) {
+            try await client.fetchFeed()
+        }
+
+        // The session tells the request to stop a moment after it is cancelled.
+        for _ in 0..<200 {
+            if LostRequestProtocol.counts.stopped == 2 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(LostRequestProtocol.counts.started == 2, "every attempt sends its own request")
+        #expect(LostRequestProtocol.counts.stopped == 2, "an abandoned request was left running at the session")
+    }
+}
+
+/// A `URLProtocol` that takes every request and never answers it, like a request the system has lost. It counts the
+/// requests it started and the ones it was told to stop.
+private final class LostRequestProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var started = 0
+    nonisolated(unsafe) private static var stopped = 0
+
+    static var counts: (started: Int, stopped: Int) { lock.withLock { (started, stopped) } }
+
+    static func reset() {
+        lock.withLock {
+            started = 0
+            stopped = 0
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.withLock { Self.started += 1 }
+    }
+
+    override func stopLoading() {
+        Self.lock.withLock { Self.stopped += 1 }
+    }
+}
+
+/// Numbers the calls of a responder that is called from many tasks.
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    /// The number of this call: 1 for the first.
+    func next() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
+    }
 }
 
 private extension FeedAPIClientTests {
+    /// `AppLog` writes from a task of its own, so an entry shows up a moment after the call that logged it.
+    static func logEntry(_ message: String) async -> AppLogEntry? {
+        for _ in 0..<200 {
+            if let found = AppLogStore.shared.entries.last(where: { $0.message == message }) { return found }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return nil
+    }
+
     static func feedResponseJSON(items: [(id: UUID, streamURL: String)]) -> Data {
         let payload: [String: Any] = [
             "items": items.map { item in
