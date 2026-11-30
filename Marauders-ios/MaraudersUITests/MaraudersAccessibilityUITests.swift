@@ -260,7 +260,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// The sheet that reports a clip, as it opens: the seven reasons, the note, the switch that also blocks the author.
     @MainActor
     func testReportSheetPassesTheStableAudits() throws {
-        let app = launch()
+        let app = launch(["UITEST_SHOW_MORE"])
         XCTAssertTrue(toReportSheet(app), app.debugDescription)
         try audit(app)
     }
@@ -296,7 +296,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// Settings › Account › Blocked accounts with one row: the avatar, the handle, the Unblock button and the footer.
     @MainActor
     func testBlockedAccountsPassesTheStableAudits() throws {
-        let app = launch()
+        let app = launch(["UITEST_SHOW_MORE"])
         XCTAssertTrue(toBlockedAccounts(app), app.debugDescription)
         try audit(app)
     }

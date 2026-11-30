@@ -322,6 +322,18 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.buttons["feed.chooseAudio"].waitForExistence(timeout: 3), app.debugDescription)
     }
 
+    /// The feed's More button is hidden for now (`AppRuntimeConfiguration.showsMore`). A launch without
+    /// `UITEST_SHOW_MORE` is what the shipped app shows: the rail with its other buttons and no More. The tests that
+    /// report or block from the rail pass that argument.
+    @MainActor
+    func testTheFeedRailHasNoMoreButtonUnlessATestAsksForIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        // The rail is up once its like button is; without this the check below would pass on a feed that never loaded.
+        XCTAssertTrue(app.buttons["feed.like"].waitForExistence(timeout: 20), app.debugDescription)
+        // A short wait catches a More button that is drawn a moment after the like button.
+        XCTAssertFalse(app.buttons["feed.more"].waitForExistence(timeout: 3), app.debugDescription)
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_SHOW_CHOOSE_AUDIO"])
@@ -1273,7 +1285,8 @@ final class MaraudersUITests: XCTestCase {
     }
 
     /// Opens a More menu (the rail's, unless `button` names another) and picks one item: by its identifier, or by its
-    /// English label where XCUITest does not expose the identifier of a menu item.
+    /// English label where XCUITest does not expose the identifier of a menu item. The rail's More is there only when
+    /// the test launched with `UITEST_SHOW_MORE`.
     @MainActor
     private func chooseFromMore(
         _ app: XCUIApplication, button: String = "feed.more", identifier: String, label: String
@@ -1287,10 +1300,11 @@ final class MaraudersUITests: XCTestCase {
         item.tap()
     }
 
-    /// The fixture feed has one clip, so once it is hidden the rail, and its More, is gone with it.
+    /// The fixture feed has one clip, so once it is hidden the rail, and its like button, is gone with it. (Not More:
+    /// the rail has none unless a test launches with `UITEST_SHOW_MORE`.)
     @MainActor
     private func clipLeftTheFeed(_ app: XCUIApplication) -> Bool {
-        waitUntilGone(app.buttons["feed.more"])
+        waitUntilGone(app.buttons["feed.like"])
     }
 
     /// The reason sheet of the fixture clip, with its Send button: More, then "Report this clip".
@@ -1306,7 +1320,7 @@ final class MaraudersUITests: XCTestCase {
     /// goes with it (the fixture feed has one) and a banner says so.
     @MainActor
     func testAClipCanBeReportedFromTheRail() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["UITEST_SHOW_MORE"])
         let send = openReportSheet(app)
         XCTAssertFalse(send.isEnabled, "a report needs a reason first")
 
@@ -1326,7 +1340,7 @@ final class MaraudersUITests: XCTestCase {
     /// says so, nothing is hidden, and Try Again sends the same report, which the second answer takes.
     @MainActor
     func testAFailedReportKeepsTheSheetAndCanBeRetried() throws {
-        let app = launchApp(extraArguments: ["UITEST_REPORT_FAILS_ONCE"])
+        let app = launchApp(extraArguments: ["UITEST_REPORT_FAILS_ONCE", "UITEST_SHOW_MORE"])
         let send = openReportSheet(app)
         app.buttons["report.reason.harassment"].tap()
         XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
@@ -1354,7 +1368,7 @@ final class MaraudersUITests: XCTestCase {
     /// says the person was blocked too.
     @MainActor
     func testReportingAClipCanAlsoBlockItsAuthor() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["UITEST_SHOW_MORE"])
         let send = openReportSheet(app)
         let alsoBlock = app.switches["report.alsoBlock"]
         XCTAssertTrue(alsoBlock.waitForExistence(timeout: 10), app.debugDescription)
@@ -1376,7 +1390,7 @@ final class MaraudersUITests: XCTestCase {
     /// Block asks first. Cancel leaves everything as it was; Block takes the author's clip off the feed and says so.
     @MainActor
     func testBlockingFromTheRailAsksFirst() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["UITEST_SHOW_MORE"])
         chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
 
         let alert = app.alerts.firstMatch
@@ -1405,7 +1419,7 @@ final class MaraudersUITests: XCTestCase {
     /// it was.
     @MainActor
     func testAGuestWhoTapsMoreIsAskedToSignIn() throws {
-        let app = launchApp(extraArguments: ["UITEST_GUEST"])
+        let app = launchApp(extraArguments: ["UITEST_GUEST", "UITEST_SHOW_MORE"])
         let more = app.buttons["feed.more"]
         XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
         more.tap()
@@ -1424,7 +1438,7 @@ final class MaraudersUITests: XCTestCase {
     /// The clip on screen is the one reported: the next clip takes its place and the author on the rail changes with it.
     @MainActor
     func testReportingTheClipOnScreenShowsTheNextOne() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_SHOW_MORE"])
         let avatar = app.buttons["feed.avatar"]
         XCTAssertTrue(avatar.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(avatar.label, "Open @stream0 profile")
@@ -1827,7 +1841,7 @@ final class MaraudersUITests: XCTestCase {
     /// list, which then says nobody is blocked.
     @MainActor
     func testBlockedAccountsListsWhoWasBlockedAndUnblockingEmptiesIt() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["UITEST_SHOW_MORE"])
         chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
         confirmBlock(app, handle: "@traveler")
         let banner = moderationBanner(app)
@@ -1870,7 +1884,7 @@ final class MaraudersUITests: XCTestCase {
     /// a screen built for a viewer who is already gone would not (it asks for nothing and waits for ever).
     @MainActor
     func testSigningOutClosesTheBlockedAccountsScreen() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["UITEST_SHOW_MORE"])
         chooseFromMore(app, identifier: "moderation.block", label: "Block @traveler")
         confirmBlock(app, handle: "@traveler")
         XCTAssertTrue(moderationBanner(app).waitForExistence(timeout: 10), app.debugDescription)

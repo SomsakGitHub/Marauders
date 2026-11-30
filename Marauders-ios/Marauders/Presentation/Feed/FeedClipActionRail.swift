@@ -35,7 +35,8 @@ struct FeedClipActionRail: View {
     /// clip is the viewer's own, or the feed comes from a Worker that predates follows.
     var followsAuthor: Bool? = nil
     var onFollowAuthor: (() -> Void)? = nil
-    /// Opens the report sheet for the clip. Without it the rail has no More control: the clip is the viewer's own.
+    /// Opens the report sheet for the clip. Without it the rail has no More control: the clip is the viewer's own, or
+    /// the feed has More hidden.
     var onReportClip: (() -> Void)? = nil
     /// Asks to block the clip's author, through an alert. Without it More offers Report only: the clip has no owner
     /// account.

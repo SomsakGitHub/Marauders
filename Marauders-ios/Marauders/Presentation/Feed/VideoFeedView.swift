@@ -26,6 +26,9 @@ struct VideoFeedView: View {
     var followsViewModel: UserFollowsViewModel?
     /// Whether the rail has the Choose audio button. Off, the feed offers no audio choice.
     var showsChooseAudio: Bool
+    /// Whether the rail has the More button (report the clip, block its author). Off, the feed gives the rail no way
+    /// to report a clip.
+    var showsMore: Bool
 
     @State private var isWaitingForSignIn = false
     @State private var isChoosingAudio = false
@@ -86,7 +89,8 @@ struct VideoFeedView: View {
         makeCommentsViewModel: ((UUID) -> CommentsViewModel)? = nil,
         likesViewModel: ClipLikesViewModel? = nil,
         followsViewModel: UserFollowsViewModel? = nil,
-        showsChooseAudio: Bool = true
+        showsChooseAudio: Bool = true,
+        showsMore: Bool = true
     ) {
         self.viewModel = viewModel
         self.isFeedTabSelected = isFeedTabSelected
@@ -98,6 +102,7 @@ struct VideoFeedView: View {
         self.likesViewModel = likesViewModel
         self.followsViewModel = followsViewModel
         self.showsChooseAudio = showsChooseAudio
+        self.showsMore = showsMore
         // The player plays from the media cache the feed's view model carries, which a `@State` initial value cannot
         // reach on its own.
         _playerEngine = State(initialValue: FeedPlayerEngine(mediaCache: viewModel.mediaCache))
@@ -365,8 +370,8 @@ struct VideoFeedView: View {
                                 { followAuthor(of: video, using: follows) }
                             },
                             // A clip the viewer posted is not theirs to report, and a clip with no owner account has
-                            // nobody to block.
-                            onReportClip: video.postedByViewer == true ? nil : { openReport(for: video) },
+                            // nobody to block. With More hidden the rail gets no way to report, so it has no More.
+                            onReportClip: showsMore && video.postedByViewer != true ? { openReport(for: video) } : nil,
                             onBlockAuthor: video.ownerHandle == nil ? nil : { openBlock(for: video) },
                             isSignedIn: isSignedIn
                         )

@@ -27,6 +27,14 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_CHOOSE_AUDIO")
     }
 
+    /// Whether the feed's rail has the More button (report the clip, block its author). It is hidden for now: the rail
+    /// has no More. Nothing is removed (the menu, the report sheet and the other places that offer Report and Block
+    /// stay). A UI test that covers the button launches with `UITEST_SHOW_MORE`; one that does not sees what the
+    /// shipped app shows. To bring the button back, return `true`.
+    static var showsMore: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_MORE")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

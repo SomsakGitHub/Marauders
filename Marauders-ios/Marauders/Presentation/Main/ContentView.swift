@@ -39,7 +39,8 @@ struct ContentView: View {
                 makeCommentsViewModel: AppRuntimeConfiguration.showsComments ? makeCommentsViewModel : nil,
                 likesViewModel: clipLikesViewModel,
                 followsViewModel: followsViewModel,
-                showsChooseAudio: AppRuntimeConfiguration.showsChooseAudio
+                showsChooseAudio: AppRuntimeConfiguration.showsChooseAudio,
+                showsMore: AppRuntimeConfiguration.showsMore
             )
             .tabItem {
                 Label("Feed", systemImage: "play.rectangle.fill")
