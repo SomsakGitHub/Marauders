@@ -19,6 +19,14 @@ enum AppRuntimeConfiguration {
         isUITesting
     }
 
+    /// Whether the feed's rail has the Choose audio button. It is hidden for now: the rail has no audio choice. Nothing
+    /// is removed (the menu behind the button, dubbing and the full-screen player's own audio button stay). A UI test
+    /// that covers the button launches with `UITEST_SHOW_CHOOSE_AUDIO`; one that does not sees what the shipped app
+    /// shows. To bring the button back, return `true`.
+    static var showsChooseAudio: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_CHOOSE_AUDIO")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

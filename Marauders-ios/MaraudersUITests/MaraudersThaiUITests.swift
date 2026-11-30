@@ -45,7 +45,9 @@ final class MaraudersThaiUITests: XCTestCase {
     /// only because the view model localizes it.
     @MainActor
     func testASignInMessageComposedInAViewModelIsThai() throws {
-        let app = launchInThai(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_LOCATION_DENIED"])
+        let app = launchInThai(extraArguments: [
+            "UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_LOCATION_DENIED", "UITEST_SHOW_CHOOSE_AUDIO",
+        ])
         let chooseAudio = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(chooseAudio.waitForExistence(timeout: 15), app.debugDescription)
         chooseAudio.tap()

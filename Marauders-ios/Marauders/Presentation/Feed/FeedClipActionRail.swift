@@ -20,6 +20,8 @@ struct FeedClipActionRail: View {
     /// Set only while an AI dubbed track is playing for this clip; the dialog then offers to report it.
     /// The feed itself plays the original audio, so it leaves this nil.
     var onReportAudio: (() -> Void)? = nil
+    /// Whether the rail has the Choose audio button. Off, it has none, whatever the clip says about dubbing.
+    var showsChooseAudio = true
     /// Opens the clip's comments. Without it the rail has no comments button.
     var onOpenComments: (() -> Void)? = nil
     /// How many comments the clip has, shown under the comments button; without it the button says "Comments".
@@ -120,7 +122,7 @@ struct FeedClipActionRail: View {
                 }
             }
 
-            if let onChooseAIAudio, listening.offersDubbing(for: clip) {
+            if showsChooseAudio, let onChooseAIAudio, listening.offersDubbing(for: clip) {
                 Button {
                     onAudioSelectionChanged(true)
                     if canChooseAudio { choosingAudio = true } else { onRequireSignIn?() }

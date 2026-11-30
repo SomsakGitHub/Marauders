@@ -38,7 +38,8 @@ struct ContentView: View {
                 onOpenProfile: { router.openPublicProfile(handle: $0) },
                 makeCommentsViewModel: AppRuntimeConfiguration.showsComments ? makeCommentsViewModel : nil,
                 likesViewModel: clipLikesViewModel,
-                followsViewModel: followsViewModel
+                followsViewModel: followsViewModel,
+                showsChooseAudio: AppRuntimeConfiguration.showsChooseAudio
             )
             .tabItem {
                 Label("Feed", systemImage: "play.rectangle.fill")

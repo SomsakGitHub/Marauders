@@ -219,7 +219,7 @@ final class MaraudersUITests: XCTestCase {
 
     @MainActor
     func testGuestFeedAudioChoiceRequiresSignIn() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST"])
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_SHOW_CHOOSE_AUDIO"])
         XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 15))
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 10))
@@ -243,7 +243,7 @@ final class MaraudersUITests: XCTestCase {
 
     @MainActor
     func testSignInDetectedCountryCanBeChanged() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST"])
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_SHOW_CHOOSE_AUDIO"])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))
         choose.tap()
@@ -266,7 +266,9 @@ final class MaraudersUITests: XCTestCase {
 
     @MainActor
     func testSignInRequiresLocationPermission() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_LOCATION_DENIED"])
+        let app = launchApp(extraArguments: [
+            "UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_LOCATION_DENIED", "UITEST_SHOW_CHOOSE_AUDIO",
+        ])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 15))
         choose.tap()
@@ -299,7 +301,7 @@ final class MaraudersUITests: XCTestCase {
     /// the sound: a "Listen in …" button per language, and the language picker.
     @MainActor
     func testTheFeedAudioMenuHasNoOriginalAudioButton() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_SHOW_CHOOSE_AUDIO"])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 20))
         choose.tap()
@@ -308,9 +310,21 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Original audio"].exists, app.debugDescription)
     }
 
+    /// The feed's Choose audio button is hidden for now (`AppRuntimeConfiguration.showsChooseAudio`). A launch without
+    /// `UITEST_SHOW_CHOOSE_AUDIO` is what the shipped app shows: the rail with its other buttons and no audio choice.
+    /// The tests that cover the audio choice pass that argument.
+    @MainActor
+    func testTheFeedRailHasNoChooseAudioButtonUnlessATestAsksForIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        // The rail is up once its like button is; without this the check below would pass on a feed that never loaded.
+        XCTAssertTrue(app.buttons["feed.like"].waitForExistence(timeout: 20), app.debugDescription)
+        // A short wait catches an audio button that is drawn a moment after the like button.
+        XCTAssertFalse(app.buttons["feed.chooseAudio"].waitForExistence(timeout: 3), app.debugDescription)
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
+        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_SHOW_CHOOSE_AUDIO"])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 20))
         choose.tap()

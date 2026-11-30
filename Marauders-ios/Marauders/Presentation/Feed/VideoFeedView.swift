@@ -24,6 +24,8 @@ struct VideoFeedView: View {
     var likesViewModel: ClipLikesViewModel?
     /// The viewer's follows. Without it the author's avatar has no "+".
     var followsViewModel: UserFollowsViewModel?
+    /// Whether the rail has the Choose audio button. Off, the feed offers no audio choice.
+    var showsChooseAudio: Bool
 
     @State private var isWaitingForSignIn = false
     @State private var isChoosingAudio = false
@@ -83,7 +85,8 @@ struct VideoFeedView: View {
         onOpenProfile: @escaping (String) -> Void = { _ in },
         makeCommentsViewModel: ((UUID) -> CommentsViewModel)? = nil,
         likesViewModel: ClipLikesViewModel? = nil,
-        followsViewModel: UserFollowsViewModel? = nil
+        followsViewModel: UserFollowsViewModel? = nil,
+        showsChooseAudio: Bool = true
     ) {
         self.viewModel = viewModel
         self.isFeedTabSelected = isFeedTabSelected
@@ -94,6 +97,7 @@ struct VideoFeedView: View {
         self.makeCommentsViewModel = makeCommentsViewModel
         self.likesViewModel = likesViewModel
         self.followsViewModel = followsViewModel
+        self.showsChooseAudio = showsChooseAudio
         // The player plays from the media cache the feed's view model carries, which a `@State` initial value cannot
         // reach on its own.
         _playerEngine = State(initialValue: FeedPlayerEngine(mediaCache: viewModel.mediaCache))
@@ -346,6 +350,7 @@ struct VideoFeedView: View {
                                     resumeAfterAudioChoiceIfNeeded()
                                 }
                             },
+                            showsChooseAudio: showsChooseAudio,
                             onOpenComments: makeCommentsViewModel.map { make in
                                 { openComments(for: video, using: make) }
                             },
