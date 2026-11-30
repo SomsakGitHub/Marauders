@@ -180,14 +180,14 @@ final class MaraudersUITests: XCTestCase {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
         let feed = app.otherElements["feed.root"]
         XCTAssertTrue(feed.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 10))
         attachFeedScreenshot(app, name: "initial")
         for iteration in 0..<3 {
             feed.swipeUp(velocity: .fast)
-            XCTAssertTrue(app.staticTexts["Streaming test clip 1"].waitForExistence(timeout: 10))
+            XCTAssertTrue(streamingClip(1, in: app).waitForExistence(timeout: 10))
             attachFeedScreenshot(app, name: "forward-\(iteration)")
             feed.swipeDown(velocity: .fast)
-            XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 10))
+            XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 10))
             attachFeedScreenshot(app, name: "reverse-\(iteration)")
         }
         XCTAssertFalse(app.buttons["Play Again"].exists)
@@ -198,29 +198,29 @@ final class MaraudersUITests: XCTestCase {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
         let feed = app.otherElements["feed.root"]
         XCTAssertTrue(feed.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 10))
         let middle = feed.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(
             forDuration: 0.1,
             thenDragTo: feed.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
             withVelocity: .slow, thenHoldForDuration: 0.5)
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 10))
         feed.swipeUp(velocity: .fast)
-        XCTAssertTrue(app.staticTexts["Streaming test clip 1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(1, in: app).waitForExistence(timeout: 10))
         middle.press(
             forDuration: 0.1,
             thenDragTo: feed.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
             withVelocity: .slow, thenHoldForDuration: 0.5)
-        XCTAssertTrue(app.staticTexts["Streaming test clip 1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(1, in: app).waitForExistence(timeout: 10))
         feed.swipeDown(velocity: .fast)
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 10))
+        XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Play Again"].exists)
     }
 
     @MainActor
     func testGuestFeedAudioChoiceRequiresSignIn() throws {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_SHOW_CHOOSE_AUDIO"])
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].waitForExistence(timeout: 15))
+        XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 15))
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 10))
         choose.tap()
@@ -237,7 +237,7 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.buttons["clip.chooseAudio"].exists)
         XCTAssertFalse(app.buttons["clip.closeVideo"].exists)
         XCTAssertFalse(app.buttons["Listen in Thai (AI)"].exists)
-        XCTAssertTrue(app.staticTexts["Streaming test clip 0"].exists)
+        XCTAssertTrue(streamingClip(0, in: app).exists)
 
     }
 
@@ -1305,6 +1305,13 @@ final class MaraudersUITests: XCTestCase {
     @MainActor
     private func clipLeftTheFeed(_ app: XCUIApplication) -> Bool {
         waitUntilGone(app.buttons["feed.like"])
+    }
+
+    /// The streaming feed's clip on screen, found by its author's avatar (`@stream<index>`). It used to be found by its
+    /// caption ("Streaming test clip <index>"), which the shipped app hides, as these tests see it.
+    @MainActor
+    private func streamingClip(_ index: Int, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["Open @stream\(index) profile"]
     }
 
     /// The reason sheet of the fixture clip, with its Send button: More, then "Report this clip".

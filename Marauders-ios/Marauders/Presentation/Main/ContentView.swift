@@ -40,7 +40,8 @@ struct ContentView: View {
                 likesViewModel: clipLikesViewModel,
                 followsViewModel: followsViewModel,
                 showsChooseAudio: AppRuntimeConfiguration.showsChooseAudio,
-                showsMore: AppRuntimeConfiguration.showsMore
+                showsMore: AppRuntimeConfiguration.showsMore,
+                showsCaption: AppRuntimeConfiguration.showsCaption
             )
             .tabItem {
                 Label("Feed", systemImage: "play.rectangle.fill")

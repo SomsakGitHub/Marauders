@@ -44,6 +44,9 @@ struct FeedClipCaptionOverlay: View {
     let clip: FeedVideo
     /// The tallest the opened caption may be.
     let maxOpenHeight: CGFloat
+    /// Whether the overlay draws the caption. Off, it draws nothing and still takes the room it is given, as it does for
+    /// a clip with no caption, so the rail keeps the right edge of the row.
+    var showsCaption = true
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isOpen = false
@@ -59,7 +62,7 @@ struct FeedClipCaptionOverlay: View {
     var body: some View {
         // Always as wide as the room it is given, caption or not, so the rail keeps the right edge of the row.
         VStack(alignment: .leading, spacing: 0) {
-            if let caption = Self.cleaned(clip.caption) {
+            if showsCaption, let caption = Self.cleaned(clip.caption) {
                 if isOpen {
                     openCaption(caption)
                 } else {

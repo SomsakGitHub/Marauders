@@ -35,6 +35,15 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_MORE")
     }
 
+    /// Whether the feed shows the clip's caption (bottom left, with its "more" button). It is hidden for now: the feed
+    /// draws no caption, and the rail keeps the right edge, as it does for a clip that has none. Nothing is removed (the
+    /// overlay, the caption the Worker stores and the full-screen player's caption stay). A UI test that covers the
+    /// caption launches with `UITEST_SHOW_CAPTION`; one that does not sees what the shipped app shows. To bring the
+    /// caption back, return `true`.
+    static var showsCaption: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_CAPTION")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }
