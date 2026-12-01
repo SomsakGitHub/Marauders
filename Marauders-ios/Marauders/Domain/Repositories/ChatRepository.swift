@@ -12,8 +12,9 @@ protocol ChatRepository: Sendable {
     /// How many conversations are unread.
     func fetchUnreadCount() async throws -> Int
     /// Newest first. `before` is the id of a message the app shows: the page holds older ones. `after` is the same for
-    /// newer ones (the poll). At most one of them; the Worker answers 400 for both. `ChatMessagePage.hasMore` says
-    /// whether the answer left older messages out.
+    /// newer ones (the poll), and the page holds the newest `limit` of them. At most one of them; the Worker answers 400
+    /// for both. For a first or `before` answer `ChatMessagePage.hasMore` says older messages exist; for an `after`
+    /// answer it says newer messages were skipped between `after` and the page, not whether older pages exist.
     func fetchMessages(handle: String, before: UUID?, after: UUID?, limit: Int) async throws -> ChatMessagePage
     /// Sends `body` to the account `handle`. `clientID` is made by the app once per message and is the same on every
     /// retry of it: a repeat answers the message that was stored and writes nothing.

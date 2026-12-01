@@ -58,8 +58,10 @@ struct ChatInbox: Equatable, Sendable {
 /// One page of a conversation, newest first.
 struct ChatMessagePage: Equatable, Sendable {
     let items: [ChatMessage]
-    /// True when older messages exist (the Worker handed back a cursor). The app asks for the next page after the oldest
-    /// message it shows, so it never reads the cursor itself.
+    /// True when the Worker handed back a cursor. For a first page or a `before` page it says older messages exist; for
+    /// an `after` page (a poll) it says newer messages were skipped between the cursor and the page, not whether older
+    /// pages exist. The app asks for the next page after the oldest message it shows, so it never reads the cursor
+    /// itself.
     let hasMore: Bool
     /// True when the two follow each other now. The history is readable either way; only writing needs it.
     let canSend: Bool
