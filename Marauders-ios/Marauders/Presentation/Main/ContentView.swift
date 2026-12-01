@@ -144,7 +144,6 @@ struct ContentView: View {
             // The profile is dropped on sign-out only; after a sign-in the Profile tab may already be loading the
             // new viewer's.
             if !signedIn { profileViewModel.resetForSessionChange() }
-            feedViewModel.resetForSessionChange()
             // What the previous viewer liked and followed is not what the reloaded feed says about the new one.
             clipLikesViewModel.reset()
             followsViewModel.reset()
@@ -154,7 +153,10 @@ struct ContentView: View {
             // The task above asks the Worker about sharing when the viewer signs in, but it can start before this reset,
             // which then drops its answer and leaves the switches waiting for the next ask: ask again.
             if signedIn { Task { await friendLocationsViewModel.refresh() } }
-            Task { await feedViewModel.loadIfNeeded() }
+            // The feed is reset and loaded again in a task of its own: SwiftUI runs this handler from inside the
+            // next write to an observed model, and a reset inside the feed's own write (of `loadState` in
+            // `reload()`) left the spinner on for good.
+            feedViewModel.restartForSessionChange()
         }
         .sheet(isPresented: $showingSignIn, onDismiss: { signInDismissalID += 1 }) {
             SignInSheet(authViewModel: authViewModel, onClose: { showingSignIn = false })

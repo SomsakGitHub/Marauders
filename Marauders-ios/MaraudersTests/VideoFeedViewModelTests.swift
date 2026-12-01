@@ -4,9 +4,32 @@
 //
 
 import Foundation
+import Observation
 import Testing
 
 @testable import Marauders
+
+/// Where a test keeps the task that the session change started.
+@MainActor
+private final class RestartHandle {
+    var task: Task<Void, Never>?
+}
+
+/// Runs `change` from inside the next write to `property` of `viewModel`, the way SwiftUI runs `ContentView`'s
+/// `onChange(of: isSignedIn)`: on 2026-12-01 the handler arrived through `UpdateGroup.end` and
+/// `ObservationRegistrar.withMutation`, from inside the write of `loadState` in `reload()`, and the feed turned its
+/// spinner for good.
+@MainActor
+private func deliverInsideNextWrite<Value>(
+    to property: KeyPath<VideoFeedViewModel, Value>, of viewModel: VideoFeedViewModel,
+    _ change: @escaping @MainActor () -> Void
+) {
+    withObservationTracking {
+        _ = viewModel[keyPath: property]
+    } onChange: {
+        MainActor.assumeIsolated { change() }
+    }
+}
 
 private struct MockFeedRepository: FeedRepository {
     var result: Result<FeedPage, Error>
@@ -712,5 +735,52 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.mapFilteredClips.map(\.id) == [bobs.id, noAuthor.id])
         #expect(viewModel.focusVideoID == bobs.id)
         #expect(cache.invalidated.isEmpty)
+    }
+
+    // MARK: - A session change that SwiftUI delivers from inside a write to the model
+
+    /// `ContentView` used to reset the feed at once and load again in a task. Delivered from inside `reload()`'s write
+    /// of `loadState`, that reset cancelled the reload, the write then landed after it and left `.loading` behind, and
+    /// `loadIfNeeded` kept waiting for a load that never came: the spinner never stopped.
+    @Test func aSessionChangeDeliveredInsideTheLoadStateWriteStillEndsWithTheFeedLoaded() async {
+        let first = clip("a1", by: "@alice")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [first], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        let restart = RestartHandle()
+        deliverInsideNextWrite(to: \.loadState, of: viewModel) {
+            restart.task = viewModel.restartForSessionChange()
+        }
+
+        await viewModel.loadIfNeeded()
+        await restart.task?.value
+
+        #expect(restart.task != nil, "the session change reached the model")
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.videos.map(\.id) == [first.id])
+    }
+
+    /// The same delivery inside the restore of a cached clip (the write of `videos`) dropped the refresh that was
+    /// already on its way, so the feed kept the one cached clip and nothing after it.
+    @Test func aSessionChangeDeliveredInsideTheRestoreOfACachedClipStillMergesTheFreshFeed() async throws {
+        let cached = clip("c1", by: "@alice")
+        let fresh = clip("f1", by: "@bob")
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [cached, fresh], hasMore: false)))
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repo), startupCache: SavedClipsCache(saved: [cached]))
+        let restart = RestartHandle()
+        deliverInsideNextWrite(to: \.videos, of: viewModel) {
+            restart.task = viewModel.restartForSessionChange()
+        }
+
+        await viewModel.loadIfNeeded()
+        await restart.task?.value
+        let deadline = ContinuousClock.now + .seconds(2)
+        while viewModel.videos.count < 2 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(restart.task != nil, "the session change reached the model")
+        #expect(viewModel.videos.map(\.id) == [cached.id, fresh.id])
+        #expect(viewModel.loadState == .loaded)
     }
 }

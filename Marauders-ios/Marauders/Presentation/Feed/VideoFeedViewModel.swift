@@ -54,6 +54,20 @@ final class VideoFeedViewModel {
         loadState = .idle
     }
 
+    /// What `ContentView` runs when the viewer signs in or out: the reset above, then the load of the new feed. It is a
+    /// task of its own, never inline work. SwiftUI delivers the `onChange` handler that calls it from inside the next
+    /// write to an observed model, and that can be a write of this one: a reset in the middle of `reload()` cancelled
+    /// the load, and the write of `loadState` that finished after the reset left `.loading` behind, which
+    /// `loadIfNeeded` takes for a load in progress, so the feed turned its spinner for good. A task starts between two
+    /// statements of the model, never inside one. It returns the task so that a test can wait for the new load.
+    @discardableResult
+    func restartForSessionChange() -> Task<Void, Never> {
+        Task { @MainActor in
+            resetForSessionChange()
+            await loadIfNeeded()
+        }
+    }
+
     /// Waits until the first feed load finishes (splash / cold start).
     func awaitInitialLoad() async {
         if let initialLoadTask {
