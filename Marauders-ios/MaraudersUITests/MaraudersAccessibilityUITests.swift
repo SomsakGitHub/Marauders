@@ -212,12 +212,13 @@ final class MaraudersAccessibilityUITests: XCTestCase {
 
     // MARK: - The clip player at the largest text size
 
-    /// The map's player has the most buttons: "Play in Feed" sits under "Open in Google Maps". At the largest text size
-    /// the bar needs more than the screen has, so it scrolls under the top bar instead of running off the bottom, and
-    /// the top bar, with Close, stays where it is.
+    /// The map's player shows the clip's whole caption, and under it the distance and its buttons: "Play in Feed" sits
+    /// under "Open in Google Maps". With a long caption at the largest text size the bar needs more than the screen
+    /// has, so it scrolls under the top bar instead of running off the bottom, and the top bar, with Close, stays where
+    /// it is. The fixture's own caption is short and its bar fits, so the test asks for the long one.
     @MainActor
     func testEveryButtonOfTheMapsPlayerCanBeReachedAtTheLargestTextSize() throws {
-        let app = launch(textSize: Self.largestText)
+        let app = launch(["UITEST_LONG_CAPTION"], textSize: Self.largestText)
         let mapTab = app.tabBars.buttons["Map"]
         XCTAssertTrue(mapTab.waitForExistence(timeout: 25), app.debugDescription)
         mapTab.tap()
@@ -238,6 +239,8 @@ final class MaraudersAccessibilityUITests: XCTestCase {
             app.swipeUp()
             swipes += 1
         }
+        // A bar that fits would pass everything below without the scrolling fallback ever being used.
+        XCTAssertGreaterThan(swipes, 0, "the bar fits without scrolling, so this test no longer reaches the fallback")
         XCTAssertTrue(
             screen.contains(playInFeed.frame), "Play in Feed runs off the screen: \(playInFeed.frame) in \(screen)")
         XCTAssertTrue(screen.contains(close.frame), "Close went with the bar: \(close.frame) in \(screen)")
