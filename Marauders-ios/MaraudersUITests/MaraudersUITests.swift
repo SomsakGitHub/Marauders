@@ -362,6 +362,29 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Change listening language…"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    /// The full-screen player's caption is hidden for now (`AppRuntimeConfiguration.showsPlayerCaption`): its bottom bar
+    /// draws no caption text. A launch without `UITEST_SHOW_PLAYER_CAPTION` is what the shipped app shows. The tests
+    /// that cover the player's caption pass that argument.
+    @MainActor
+    func testTheClipPlayerHasNoCaptionUnlessATestAsksForIt() throws {
+        let app = launchApp()
+        openMapPlayer(app)
+        // The player is up once its bottom bar is; without this the check below would pass on a player that never opened.
+        XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
+        // The fixture clip's caption is "UI test clip". A short wait catches a caption drawn a moment after the bar.
+        XCTAssertFalse(app.staticTexts["UI test clip"].waitForExistence(timeout: 3), app.debugDescription)
+    }
+
+    /// The other half of the test above, and what makes its absence mean something: with the switch on, the same
+    /// player draws the clip's caption.
+    @MainActor
+    func testTheClipPlayerShowsItsCaptionWhenATestAsksForIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_SHOW_PLAYER_CAPTION"])
+        openMapPlayer(app)
+        XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["UI test clip"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
         // The player the feed opens has the audio button too, and the test goes back to the original audio with it.

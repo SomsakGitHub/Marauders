@@ -47,11 +47,20 @@ enum AppRuntimeConfiguration {
 
     /// Whether the feed shows the clip's caption (bottom left, with its "more" button). It is hidden for now: the feed
     /// draws no caption, and the rail keeps the right edge, as it does for a clip that has none. Nothing is removed (the
-    /// overlay, the caption the Worker stores and the full-screen player's caption stay). A UI test that covers the
-    /// caption launches with `UITEST_SHOW_CAPTION`; one that does not sees what the shipped app shows. To bring the
-    /// caption back, return `true`.
+    /// overlay and the caption the Worker stores stay; the full-screen player has a switch of its own, below). A UI
+    /// test that covers the caption launches with `UITEST_SHOW_CAPTION`; one that does not sees what the shipped app
+    /// shows. To bring the caption back, return `true`.
     static var showsCaption: Bool {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_CAPTION")
+    }
+
+    /// Whether the full-screen player (the map's pins and a profile's grid open it) shows the clip's caption in its
+    /// bottom bar. It is hidden for now: the bar goes from the dubbing status straight to the distance and its buttons.
+    /// Nothing is removed (the caption the Worker stores stays, and so do the distance, "Open in Google Maps", "Play in
+    /// Feed" and the "…" menu). A UI test that covers the caption launches with `UITEST_SHOW_PLAYER_CAPTION`; one that
+    /// does not sees what the shipped app shows. To bring the caption back, return `true`.
+    static var showsPlayerCaption: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_PLAYER_CAPTION")
     }
 
     static var uiTestUsesEmptyFeed: Bool {
