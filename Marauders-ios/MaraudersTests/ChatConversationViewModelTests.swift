@@ -306,7 +306,7 @@ struct ChatConversationViewModelTests {
         let second = message("second", at: 2)
         let third = message("third", at: 3)
         let (viewModel, repository, _) = await loadedSUT(
-            [third, second], hasMore: true, then: [page([first], hasMore: false)])
+            [third, second], hasMore: true, then: [page([first], hasMore: false), page([])])
 
         await viewModel.loadOlder()
 
@@ -316,6 +316,10 @@ struct ChatConversationViewModelTests {
         #expect(repository.fetches.last?.limit == 30)
         #expect(viewModel.messages == [third, second, first])
         #expect(viewModel.hasMore == false)
+
+        // An older page does not move where the poll asks from.
+        await viewModel.poll()
+        #expect(repository.fetches.last?.after == third.id)
     }
 
     @Test func aFailedLoadOlderKeepsTheListAndAnotherTryIsAllowed() async {
@@ -412,6 +416,8 @@ struct ChatConversationViewModelTests {
         repository.fetchResults = [page([delivered])]
         await viewModel.poll()
 
+        // The poll asks from the last fetched message, never from a delivered one.
+        #expect(repository.fetches.last?.after == first.id)
         #expect(viewModel.messages == [delivered, first])
 
         // Polled first, then delivered.
@@ -424,11 +430,58 @@ struct ChatConversationViewModelTests {
         await waitUntil { repository.sends.count == 2 }
         repository.fetchResults = [page([later])]
         await viewModel.poll()
+        // `delivered` came back in the last poll's answer, so the poll asks from it now.
+        #expect(repository.fetches.last?.after == delivered.id)
         await gate.open()
         await waitUntil { viewModel.pending.isEmpty && repository.sends.count == 2 }
         await UploaderKit.settle()
 
         #expect(viewModel.messages == [later, delivered, first])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aMessageTheOtherPersonSentJustBeforeTheViewersDeliveredOneStillArrives() async {
+        let x = message("x", at: 1)
+        let theirs = message("theirs", at: 2)
+        let mine = message("mine", at: 3, fromViewer: true)
+        let (viewModel, repository, _) = await loadedSUT([x], sendResults: [.success(mine)])
+        viewModel.setVisible(true)
+
+        // The Worker stored `theirs`, then `mine`; the send's answer lands before the next poll.
+        viewModel.draft = "mine"
+        viewModel.send()
+        await waitUntil { viewModel.messages.contains(mine) }
+        repository.fetchResults = [page([mine, theirs])]
+        await viewModel.poll()
+
+        #expect(repository.fetches.last?.after == x.id)
+        #expect(viewModel.messages == [mine, theirs, x])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryWhileAPollIsOutDoesNotMoveWhereTheNextPollAsksFrom() async {
+        let x = message("x", at: 1)
+        let theirs = message("theirs", at: 2)
+        let mine = message("mine", at: 3, fromViewer: true)
+        let (viewModel, repository, _) = await loadedSUT(
+            [x], then: [page([theirs]), page([mine, theirs])], sendResults: [.success(mine)])
+        viewModel.setVisible(true)
+        let gate = SignOutGate()
+        holdFetch(repository, call: 2, on: gate)
+
+        let held = Task { await viewModel.poll() }
+        await waitUntil { repository.fetches.count == 2 }
+        viewModel.draft = "mine"
+        viewModel.send()
+        await waitUntil { viewModel.messages.contains(mine) }
+        await gate.open()
+        await held.value
+
+        await viewModel.poll()
+
+        #expect(repository.fetches.count == 3)
+        #expect(repository.fetches.last?.after == x.id)
+        #expect(viewModel.messages == [mine, theirs, x])
     }
 
     @Test func retryAndRemoveActOnTheOutboxItem() async throws {

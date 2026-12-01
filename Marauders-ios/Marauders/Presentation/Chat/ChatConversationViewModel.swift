@@ -60,6 +60,10 @@ final class ChatConversationViewModel {
     /// Given to every request as it goes out. An answer older than the newest one applied is dropped.
     @ObservationIgnored private var lastSequence = 0
     @ObservationIgnored private var appliedSequence = 0
+    /// Where a poll asks from: the newest message of the last applied answer of a load, reload or poll. Never a message
+    /// the outbox delivered: a message the other person sent just before it is older than it, so a poll from it would
+    /// never bring that message. An older page leaves it alone.
+    @ObservationIgnored private var pollCursor: UUID?
     @ObservationIgnored private var isLoadingOlder = false
     @ObservationIgnored private var isVisible = false
     /// The message the read marker went through last, and the one a request is out for.
@@ -102,6 +106,7 @@ final class ChatConversationViewModel {
             let page = try await loadMessages.execute(handle: handle)
             guard accepts(sequence) else { return }
             messages = page.items
+            pollCursor = page.items.first?.id
             hasMore = page.hasMore
             canSend = page.canSend
             state = .loaded
@@ -135,20 +140,22 @@ final class ChatConversationViewModel {
         }
     }
 
-    /// Asks for the messages newer than the newest one shown and adds them. An answer that skipped some (`hasMore`)
-    /// replaces the list instead, so it never has a hole; the skipped ones are then older pages. A failure changes
-    /// nothing.
+    /// Asks for the messages newer than the newest one fetched (`pollCursor`) and adds them. An answer that skipped some
+    /// (`hasMore`) replaces the list instead, so it never has a hole; the skipped ones are then older pages. A failure
+    /// changes nothing.
     func poll() async {
         guard state == .loaded else { return }
         let sequence = nextSequence()
         do {
-            let page = try await loadMessages.execute(handle: handle, after: messages.first?.id)
+            let page = try await loadMessages.execute(handle: handle, after: pollCursor)
             guard accepts(sequence) else { return }
             if page.hasMore {
                 messages = page.items
+                pollCursor = page.items.first?.id
                 hasMore = true
             } else {
                 merge(page.items)
+                pollCursor = page.items.first?.id ?? pollCursor
             }
             canSend = page.canSend
             await markReadIfNeeded()
@@ -223,7 +230,8 @@ final class ChatConversationViewModel {
         return true
     }
 
-    /// A message the outbox delivered. It counts as an answer newer than every request still out.
+    /// A message the outbox delivered. It counts as an answer newer than every request still out; a poll dropped for
+    /// that loses nothing, since the poll cursor does not move and the next poll asks from the same place.
     private func receive(_ message: ChatMessage) {
         guard state != .unavailable else { return }
         if state == .loaded { appliedSequence = nextSequence() }
