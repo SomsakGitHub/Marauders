@@ -89,7 +89,9 @@ final class ChatTranslationModel {
     /// in the reading language and text with no words stay as written. A message with a known source (declared,
     /// recognized with confidence, or the conversation's hint for a short one) is translated when its pair is
     /// installed, in one engine call per source; a message with no known source becomes a hosted request, or stays as
-    /// written when `allowsHosting` is false.
+    /// written when `allowsHosting` is false. A call that may host claims `.translating` for what it sends to the engine
+    /// or a host before its first await; a call that may not host claims nothing and shows nothing until it has a
+    /// translation or a recorded reason.
     func prepare(_ messages: [ChatMessage], from handle: String, reading: ListeningLanguage?, allowsHosting: Bool)
         async
     {
@@ -127,7 +129,9 @@ final class ChatTranslationModel {
             } else {
                 continue
             }
-            results[key] = .translating
+            // Only a call that may host claims the message: a call that may not could find it needs a host and would
+            // have to give the slot back empty, swallowing a hosting call that skipped the message meanwhile.
+            if allowsHosting { results[key] = .translating }
         }
 
         if !unknown.isEmpty, !detectsThroughEngine {
@@ -244,10 +248,9 @@ final class ChatTranslationModel {
             apply(outcomes, to: items.map(\.id), from: sourceCode, readingCode: reading.code)
         } catch ChatTranslationEngineError.needsHostedSession {
             guard generation == self.generation else { return }
+            // A call that may not host claimed nothing, so it has nothing to give back.
             if allowsHosting {
                 enqueueHosted(messages, sourceCode: sourceCode, targetCode: reading.code)
-            } else {
-                for message in messages { results[Key(messageID: message.id, readingCode: reading.code)] = nil }
             }
         } catch {
             guard generation == self.generation else { return }

@@ -324,6 +324,81 @@ struct ChatTranslationModelTests {
                 == .translated(text: "en:\(Self.thaiGlad)", fromCode: "th"))
     }
 
+    // MARK: - A prepare that may not host (an inbox row)
+
+    @Test func anInboxPrepareStillInFlightCannotSwallowTheConversationsMessage() async throws {
+        let (model, engine) = makeSUT()
+        engine.error = .needsHostedSession
+        let greeting = message(Self.thaiGreeting, at: 1)
+        let gate = SignOutGate()
+        engine.beforeStatusReturns = { call in
+            if call == 1 { await gate.wait() }
+        }
+
+        let inbox = Task { await model.prepare([greeting], from: "@friend", reading: english, allowsHosting: false) }
+        await waitUntil { engine.statusRequests.count == 1 }
+        await model.prepare([greeting], from: "@friend", reading: english, allowsHosting: true)
+        let request = try #require(model.hostedRequest)
+        #expect(request.items.map(\.id) == [greeting.id])
+        #expect(model.result(for: greeting, from: "@friend", reading: english) == .translating)
+
+        await gate.open()
+        await inbox.value
+
+        #expect(model.hostedRequest?.id == request.id)
+        #expect(model.result(for: greeting, from: "@friend", reading: english) == .translating)
+        await model.completeHosted(
+            request, outcomes: [ChatTranslationOutcome(id: greeting.id, text: "Hello", sourceCode: nil)])
+        #expect(model.hostedRequest == nil)
+        #expect(
+            model.result(for: greeting, from: "@friend", reading: english)
+                == .translated(text: "Hello", fromCode: "th"))
+    }
+
+    @Test func anInboxPrepareAfterTheConversationsPrepareLeavesItsHostedRequest() async throws {
+        let (model, engine) = makeSUT()
+        engine.error = .needsHostedSession
+        let greeting = message(Self.thaiGreeting, at: 1)
+        let gate = SignOutGate()
+        engine.beforeStatusReturns = { call in
+            if call == 1 { await gate.wait() }
+        }
+
+        let conversation = Task {
+            await model.prepare([greeting], from: "@friend", reading: english, allowsHosting: true)
+        }
+        await waitUntil { engine.statusRequests.count == 1 }
+        await model.prepare([greeting], from: "@friend", reading: english, allowsHosting: false)
+        await gate.open()
+        await conversation.value
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.items.map(\.id) == [greeting.id])
+        #expect(model.result(for: greeting, from: "@friend", reading: english) == .translating)
+        await model.completeHosted(
+            request, outcomes: [ChatTranslationOutcome(id: greeting.id, text: "Hello", sourceCode: nil)])
+        #expect(model.hostedRequest == nil)
+    }
+
+    @Test func aPrepareThatMayNotHostShowsNothingWhileItRuns() async {
+        let (model, engine) = makeSUT()
+        engine.error = .needsHostedSession
+        let greeting = message(Self.thaiGreeting, at: 1)
+        let gate = SignOutGate()
+        engine.beforeStatusReturns = { _ in await gate.wait() }
+
+        let inbox = Task { await model.prepare([greeting], from: "@friend", reading: english, allowsHosting: false) }
+        await waitUntil { engine.statusRequests.count == 1 }
+        #expect(model.result(for: greeting, from: "@friend", reading: english) == .asWritten)
+
+        await gate.open()
+        await inbox.value
+
+        #expect(engine.calls.count == 1)
+        #expect(model.result(for: greeting, from: "@friend", reading: english) == .asWritten)
+        #expect(model.hostedRequest == nil)
+    }
+
     // MARK: - Reset
 
     @Test func resetDropsResultsHintsAndTheHostedRequest() async throws {

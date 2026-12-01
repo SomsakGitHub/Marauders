@@ -10,7 +10,8 @@ import Foundation
 /// A `ChatTranslationEngine` that answers from a script and remembers what it was asked. A pair with no scripted status
 /// is installed. A translation is "<target>:<text>" from the source it was given, else from `detectedCode`. A
 /// scripted error is thrown by every `translate` until the test clears it. `beforeTranslateReturns` runs while a call
-/// is "in flight" (after it was recorded, before it answers) with the number of calls made so far.
+/// is "in flight" (after it was recorded, before it answers) with the number of calls made so far;
+/// `beforeStatusReturns` does the same for `status`, with the number of status requests made so far.
 final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendable {
     struct Call: Equatable {
         let items: [ChatTranslationItem]
@@ -25,6 +26,7 @@ final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendabl
     /// The language a call with no source says it detected.
     var detectedCode: String?
     var beforeTranslateReturns: (@Sendable (Int) async -> Void)?
+    var beforeStatusReturns: (@Sendable (Int) async -> Void)?
     private(set) var statusRequests: [String] = []
     private(set) var calls: [Call] = []
 
@@ -35,6 +37,7 @@ final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendabl
     func status(from sourceCode: String, to targetCode: String) async -> ChatPairStatus {
         let key = "\(sourceCode)-\(targetCode)"
         statusRequests.append(key)
+        await beforeStatusReturns?(statusRequests.count)
         return statuses[key] ?? .installed
     }
 
