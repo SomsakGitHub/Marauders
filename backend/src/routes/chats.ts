@@ -1,5 +1,8 @@
 import type { Env } from "../index";
-import { CHAT_BODY_MAX_CHARS, sendChatMessage, type ChatMessageRow } from "../db/chats";
+import {
+  CHAT_BODY_MAX_CHARS, CHAT_PAGE_DEFAULT, CHAT_PAGE_MAX, countUnreadChats, listChatInbox, listChatMessages, markChatRead,
+  sendChatMessage, type ChatMessageRow,
+} from "../db/chats";
 import { readBoundedText, RequestTooLarge } from "../requestBody";
 import { parseHandle } from "../validation";
 import { normalizeCommentBody, normalizeCommentLanguage } from "./comments";
@@ -80,5 +83,107 @@ export async function handleChatSend(request: Request, env: Env, rawHandle: stri
     }
     logDatabaseFailure("send", error);
     return json({ error: "failed to send message" }, 500);
+  }
+}
+
+/**
+ * GET /v1/chats: the viewer's conversations, newest first (at most 50, no cursor), each with the other person and its
+ * last message, and `unreadCount` over every conversation the viewer may see, not only the 50 listed. The last message
+ * carries no `clientId`: the inbox matches nothing the app is sending.
+ */
+export async function handleChatInbox(env: Env, viewerId: string): Promise<Response> {
+  if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
+  try {
+    const { rows, unreadCount } = await listChatInbox(env.DATABASE_URL, viewerId);
+    const items = rows.map((row) => {
+      const { id, body, language, createdAt, fromViewer } = chatMessageJSON(row.message, viewerId);
+      return { handle: row.handle, avatarURL: row.avatar_url, unread: row.unread, lastMessage: { id, body, language, createdAt, fromViewer } };
+    });
+    return json({ items, unreadCount });
+  } catch (error) {
+    logDatabaseFailure("inbox", error);
+    return json({ error: "failed to load chats" }, 500);
+  }
+}
+
+/** GET /v1/chats/unread: `{ unreadCount }`, the number of conversations unread for the viewer. */
+export async function handleChatUnread(env: Env, viewerId: string): Promise<Response> {
+  if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
+  try {
+    return json({ unreadCount: await countUnreadChats(env.DATABASE_URL, viewerId) });
+  } catch (error) {
+    logDatabaseFailure("unread", error);
+    return json({ error: "failed to load unread count" }, 500);
+  }
+}
+
+/** `limit` of a message page: absent is the default, anything but an integer from 1 to the most is null (a 400). */
+function parsePageLimit(raw: string | null): number | null {
+  if (raw === null || raw === "") return CHAT_PAGE_DEFAULT;
+  if (!/^\d+$/.test(raw)) return null;
+  const limit = Number.parseInt(raw, 10);
+  return limit >= 1 && limit <= CHAT_PAGE_MAX ? limit : null;
+}
+
+/**
+ * GET /v1/chats/{handle}/messages?limit=&before=|after=: `{ items, nextCursor, canSend }`, newest first. `before` (a message
+ * id) pages back to older messages, `after` asks for newer ones; at most one of them. `nextCursor` is the id of the last
+ * item when there are more, else null. `canSend` is whether the two follow each other now; the history is answered
+ * either way. A person who does not exist or has a block with the viewer, either way, is 404 `profile not found`.
+ */
+export async function handleChatMessages(request: Request, env: Env, rawHandle: string, viewerId: string): Promise<Response> {
+  let handle: string;
+  try { handle = parseHandle(rawHandle); } catch { return json({ error: "invalid handle" }, 400); }
+  const params = new URL(request.url).searchParams;
+  const limit = parsePageLimit(params.get("limit"));
+  if (limit === null) return json({ error: `limit must be between 1 and ${CHAT_PAGE_MAX}` }, 400);
+  const rawBefore = params.get("before");
+  const rawAfter = params.get("after");
+  if (rawBefore !== null && rawAfter !== null) return json({ error: "use before or after, not both" }, 400);
+  for (const cursor of [rawBefore, rawAfter]) {
+    if (cursor !== null && !UUID_RE.test(cursor)) return json({ error: "invalid cursor" }, 400);
+  }
+  const before = rawBefore?.toLowerCase() ?? null;
+  const after = rawAfter?.toLowerCase() ?? null;
+  if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
+  try {
+    const result = await listChatMessages(env.DATABASE_URL, { viewerId, handle, limit, before, after });
+    if (result.status === "not_found") return json({ error: "profile not found" }, 404);
+    const items = result.rows.slice(0, limit).map((row) => chatMessageJSON(row, viewerId));
+    const nextCursor = result.rows.length > limit ? items[limit - 1].id : null;
+    return json({ items, nextCursor, canSend: result.canSend });
+  } catch (error) {
+    logDatabaseFailure("messages", error);
+    return json({ error: "failed to load messages" }, 500);
+  }
+}
+
+/**
+ * POST /v1/chats/{handle}/read with `{ throughMessageId }`: the viewer has seen the conversation up to that message. The
+ * viewer's marker moves to it and never backward (`markChatRead`). A person who does not exist or has a block with the
+ * viewer, either way, is 404 `profile not found`; a message that is not in this conversation is 404 `message not found`.
+ */
+export async function handleChatRead(request: Request, env: Env, rawHandle: string, viewerId: string): Promise<Response> {
+  let handle: string;
+  try { handle = parseHandle(rawHandle); } catch { return json({ error: "invalid handle" }, 400); }
+  let payload: unknown;
+  try { payload = JSON.parse(await readBoundedText(request, CHAT_REQUEST_MAX_BYTES)); }
+  catch (error) { return error instanceof RequestTooLarge ? json({ error: "request too large" }, 413) : json({ error: "invalid JSON" }, 400); }
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return json({ error: "invalid JSON" }, 400);
+  const { throughMessageId } = payload as { throughMessageId?: unknown };
+  if (typeof throughMessageId !== "string" || !UUID_RE.test(throughMessageId)) {
+    return json({ error: "throughMessageId must be a valid UUID" }, 400);
+  }
+  if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
+  try {
+    const outcome = await markChatRead(env.DATABASE_URL, { viewerId, handle, throughMessageId: throughMessageId.toLowerCase() });
+    switch (outcome) {
+      case "read": return json({ status: "read" });
+      case "no_person": return json({ error: "profile not found" }, 404);
+      case "no_message": return json({ error: "message not found" }, 404);
+    }
+  } catch (error) {
+    logDatabaseFailure("read", error);
+    return json({ error: "failed to mark read" }, 500);
   }
 }

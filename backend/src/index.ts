@@ -6,7 +6,7 @@ import { handleDevAuth } from "./routes/authDev";
 import { handleRefresh, handleSignOut } from "./routes/authRefresh";
 import { handleAvatarDelete, handleAvatarUpload } from "./routes/avatar";
 import { handleBlockChange, handleBlockList } from "./routes/blocks";
-import { handleChatSend } from "./routes/chats";
+import { handleChatInbox, handleChatMessages, handleChatRead, handleChatSend, handleChatUnread } from "./routes/chats";
 import { handleCommentCreate, handleCommentDelete, handleCommentsList } from "./routes/comments";
 import { handleAccountDelete } from "./routes/deleteAccount";
 import { healthBody } from "./health";
@@ -401,7 +401,44 @@ export default {
       return withCors(await handleBlockChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
     }
 
+    // The two exact paths come before the handle patterns. The inbox, the unread count, a conversation's messages and the
+    // read marker share one limit.
+    if ((url.pathname === "/v1/chats" || url.pathname === "/v1/chats/unread") && request.method === "GET") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "chat-read", limit: 120, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      const response = url.pathname === "/v1/chats"
+        ? await handleChatInbox(env, auth.userId)
+        : await handleChatUnread(env, auth.userId);
+      return withCors(response, request);
+    }
+
     const chatMessagesMatch = url.pathname.match(/^\/v1\/chats\/([^/]+)\/messages$/);
+    if (chatMessagesMatch && request.method === "GET") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "chat-read", limit: 120, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      let rawHandle: string;
+      try { rawHandle = decodeURIComponent(chatMessagesMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
+      return withCors(await handleChatMessages(request, env, rawHandle, auth.userId), request);
+    }
+
+    const chatReadMatch = url.pathname.match(/^\/v1\/chats\/([^/]+)\/read$/);
+    if (chatReadMatch && request.method === "POST") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "chat-read", limit: 120, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      let rawHandle: string;
+      try { rawHandle = decodeURIComponent(chatReadMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
+      return withCors(await handleChatRead(request, env, rawHandle, auth.userId), request);
+    }
+
     if (chatMessagesMatch && request.method === "POST") {
       const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
       if (!auth) return withCors(errorResponse(401, "authentication required"), request);
