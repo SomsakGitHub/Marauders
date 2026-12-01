@@ -84,6 +84,16 @@
         }
       }
     },
+    "A message must be 1 to %@ characters" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความต้องยาว 1 ถึง %@ ตัวอักษร"
+          }
+        }
+      }
+    },
     "Account" : {
       "localizations" : {
         "th" : {
@@ -962,6 +972,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ส่งรายงานไม่สำเร็จ โปรดลองอีกครั้ง"
+          }
+        }
+      }
+    },
+    "Couldn't send. Please try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งไม่สำเร็จ โปรดลองอีกครั้ง"
           }
         }
       }
@@ -3000,6 +3020,16 @@
         }
       }
     },
+    "Too many messages, try again shortly" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งข้อความถี่เกินไป ลองอีกครั้งในอีกสักครู่"
+          }
+        }
+      }
+    },
     "Too many requests, try again in a moment" : {
       "localizations" : {
         "th" : {
@@ -3426,6 +3456,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "คุณติดตามตัวเองไม่ได้"
+          }
+        }
+      }
+    },
+    "You can't message this person right now." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตอนนี้คุณส่งข้อความหาคนนี้ไม่ได้"
           }
         }
       }

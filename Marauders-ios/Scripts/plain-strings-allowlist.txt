@@ -6,6 +6,7 @@
 # Before adding a line, ask whether a viewer can read the text. If they can, give it String(localized:) instead.
 
 # Fixtures of the UI tests (a launch with UITEST): never part of a real session.
+Marauders/Data/Repositories/UITestChatRepository.swift|*  # fixtures of the UI tests
 Marauders/Data/Repositories/UITestCommentRepository.swift|*  # fixtures of the UI tests
 Marauders/Data/Repositories/UITestFeedRepository.swift|*  # fixtures of the UI tests
 Marauders/Data/Repositories/UITestUserProfileRepository.swift|*  # fixtures of the UI tests

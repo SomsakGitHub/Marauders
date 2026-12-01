@@ -112,6 +112,30 @@ struct LocalizedErrorTextTests {
             "Server responded with status 503"
         ),
 
+        // Chat: `signInRequired`, `invalidResponse` and `serverError` read as the comments' do and `notFound` as
+        // moderation's (the same catalog keys). `invalidBody` is the comments' text for a message, and the other
+        // three are new.
+        ("ChatError.signInRequired", ChatError.signInRequired.errorDescription, "Sign in required"),
+        ("ChatError.notFound", ChatError.notFound.errorDescription, "That's no longer available."),
+        (
+            "ChatError.notMutual", ChatError.notMutual.errorDescription,
+            "You can't message this person right now."
+        ),
+        (
+            "ChatError.invalidBody", ChatError.invalidBody.errorDescription,
+            "A message must be 1 to 1000 characters"
+        ),
+        (
+            "ChatError.rateLimited", ChatError.rateLimited.errorDescription,
+            "Too many messages, try again shortly"
+        ),
+        ("ChatError.tryAgain", ChatError.tryAgain.errorDescription, "Couldn't send. Please try again."),
+        ("ChatError.invalidResponse", ChatError.invalidResponse.errorDescription, "Invalid server response"),
+        (
+            "ChatError.serverError", ChatError.serverError(503).errorDescription,
+            "Server responded with status 503"
+        ),
+
         (
             "UserLocationAPIError.notAuthenticated", UserLocationAPIError.notAuthenticated.errorDescription,
             "Sign in required"
@@ -239,7 +263,7 @@ struct LocalizedErrorTextTests {
     ]
 
     @Test func everyErrorKeepsItsEnglishText() {
-        #expect(Self.rows.count == 65)
+        #expect(Self.rows.count == 73)
         for row in Self.rows {
             #expect(row.actual == row.expected, Comment(rawValue: row.label))
         }
