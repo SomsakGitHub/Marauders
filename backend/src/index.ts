@@ -6,6 +6,7 @@ import { handleDevAuth } from "./routes/authDev";
 import { handleRefresh, handleSignOut } from "./routes/authRefresh";
 import { handleAvatarDelete, handleAvatarUpload } from "./routes/avatar";
 import { handleBlockChange, handleBlockList } from "./routes/blocks";
+import { handleChatSend } from "./routes/chats";
 import { handleCommentCreate, handleCommentDelete, handleCommentsList } from "./routes/comments";
 import { handleAccountDelete } from "./routes/deleteAccount";
 import { healthBody } from "./health";
@@ -398,6 +399,18 @@ export default {
       let rawHandle: string;
       try { rawHandle = decodeURIComponent(blockMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
       return withCors(await handleBlockChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
+    }
+
+    const chatMessagesMatch = url.pathname.match(/^\/v1\/chats\/([^/]+)\/messages$/);
+    if (chatMessagesMatch && request.method === "POST") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "chat-send", limit: 30, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      let rawHandle: string;
+      try { rawHandle = decodeURIComponent(chatMessagesMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
+      return withCors(await handleChatSend(request, env, rawHandle, auth.userId), request);
     }
 
     // Before the catch-all below, which would take "@bob/followers" as a handle and answer 400.
