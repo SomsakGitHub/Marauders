@@ -20,11 +20,21 @@ enum AppRuntimeConfiguration {
     }
 
     /// Whether the feed's rail has the Choose audio button. It is hidden for now: the rail has no audio choice. Nothing
-    /// is removed (the menu behind the button, dubbing and the full-screen player's own audio button stay). A UI test
-    /// that covers the button launches with `UITEST_SHOW_CHOOSE_AUDIO`; one that does not sees what the shipped app
-    /// shows. To bring the button back, return `true`.
+    /// is removed (the menu behind the button and dubbing stay; the full-screen player has a switch of its own, below).
+    /// A UI test that covers the button launches with `UITEST_SHOW_CHOOSE_AUDIO`; one that does not sees what the
+    /// shipped app shows. To bring the button back, return `true`.
     static var showsChooseAudio: Bool {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_CHOOSE_AUDIO")
+    }
+
+    /// Whether the full-screen player (the map's pins and a profile's grid open it) offers the audio choice: the
+    /// "Choose audio" button in its bottom bar, and the dialog that used to open by itself as the player appeared. Both
+    /// are hidden for now. Nothing is removed (the dialog, dubbing and the status line stay, and a player the feed opens
+    /// for a language the viewer picked there still starts that dubbing). A UI test that covers them launches with
+    /// `UITEST_SHOW_PLAYER_CHOOSE_AUDIO`; one that does not sees what the shipped app shows. To bring the button and
+    /// the dialog back, return `true`.
+    static var showsPlayerChooseAudio: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_PLAYER_CHOOSE_AUDIO")
     }
 
     /// Whether the feed's rail has the More button (report the clip, block its author). It is hidden for now: the rail

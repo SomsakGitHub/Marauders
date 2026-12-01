@@ -108,6 +108,13 @@ private struct ClipPlayerContent: View {
         }
     }
 
+    /// Whether the player offers the audio choice: the button in its bottom bar, and the dialog that opens by itself as
+    /// the player appears. Both are hidden for now (`AppRuntimeConfiguration.showsPlayerChooseAudio`). Dubbing a
+    /// language the feed asked for (`requestDubbingTarget`) does not depend on it.
+    private var showsChooseAudio: Bool {
+        AppRuntimeConfiguration.showsPlayerChooseAudio
+    }
+
     init(
         clip: FeedVideo, userCoordinate: CLLocationCoordinate2D?, onClose: @escaping () -> Void,
         onOpenInFeed: (() -> Void)?, onOpenAuthor: ((String) -> Void)?, onDelete: (() -> Void)?,
@@ -243,7 +250,11 @@ private struct ClipPlayerContent: View {
             startPlayback()
             if !didChooseAudio, listening.offersDubbing(for: clip) {
                 didChooseAudio = true
-                if let requestDubbingTarget { startDubbing(in: requestDubbingTarget) } else { choosingAudio = true }
+                if let requestDubbingTarget {
+                    startDubbing(in: requestDubbingTarget)
+                } else if showsChooseAudio {
+                    choosingAudio = true
+                }
             }
         }
         .task(id: "\(wantsDubbing):\(audioRequestID)") {
@@ -431,7 +442,7 @@ private struct ClipPlayerContent: View {
 
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if listening.offersDubbing(for: clip) {
+            if showsChooseAudio, listening.offersDubbing(for: clip) {
                 Button {
                     choosingAudio = true
                 } label: {

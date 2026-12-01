@@ -90,8 +90,6 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(clip.waitForExistence(timeout: 15))
         clip.tap()
 
-        if app.buttons["Original audio"].waitForExistence(timeout: 5) { app.buttons["Original audio"].tap() }
-
         let deleteButton = app.buttons["clip.delete"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 10))
         deleteButton.tap()
@@ -144,14 +142,9 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(pin.waitForExistence(timeout: 15))
         pin.tap()
 
-        // The player may offer an audio choice on open; it covers the author bar.
         let author = app.buttons["clip.author"]
         XCTAssertTrue(author.waitForExistence(timeout: 15))
-        let originalAudio = app.buttons["Original audio"]
-        if originalAudio.waitForExistence(timeout: 3) {
-            originalAudio.tap()
-        }
-        XCTAssertTrue(author.isHittable)
+        XCTAssertTrue(waitUntilHittable(author), app.debugDescription)
         let authorHandle = author.label
         author.tap()
 
@@ -219,7 +212,10 @@ final class MaraudersUITests: XCTestCase {
 
     @MainActor
     func testGuestFeedAudioChoiceRequiresSignIn() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_SHOW_CHOOSE_AUDIO"])
+        // The player's own switch is on too: the checks that its audio button never appears only mean something then.
+        let app = launchApp(extraArguments: [
+            "UITEST_STREAMING_FEED", "UITEST_GUEST", "UITEST_SHOW_CHOOSE_AUDIO", "UITEST_SHOW_PLAYER_CHOOSE_AUDIO",
+        ])
         XCTAssertTrue(streamingClip(0, in: app).waitForExistence(timeout: 15))
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 10))
@@ -334,9 +330,44 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.buttons["feed.more"].waitForExistence(timeout: 3), app.debugDescription)
     }
 
+    /// The full-screen player's Choose audio is hidden for now (`AppRuntimeConfiguration.showsPlayerChooseAudio`): its
+    /// bottom bar has no audio button, and no audio dialog opens by itself as it appears. A launch without
+    /// `UITEST_SHOW_PLAYER_CHOOSE_AUDIO` is what the shipped app shows. The tests that cover the player's audio choice
+    /// pass that argument.
+    @MainActor
+    func testTheClipPlayerHasNoChooseAudioUnlessATestAsksForIt() throws {
+        let app = launchApp()
+        openMapPlayer(app)
+        // The player is up once its bottom bar is; without this the checks below would pass on a player that never opened.
+        XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
+        // A short wait catches an audio choice that comes a moment after the player: the dialog opens as it appears.
+        XCTAssertFalse(app.buttons["clip.chooseAudio"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.buttons["Original audio"].exists, app.debugDescription)
+        XCTAssertFalse(app.buttons["Change listening language…"].exists, app.debugDescription)
+    }
+
+    /// The other half of the test above, and what makes its absences mean something: with the switch on, the same
+    /// player opens the audio dialog by itself, and the button that opens it again is in its bottom bar.
+    @MainActor
+    func testTheClipPlayerOffersItsAudioChoiceWhenATestAsksForIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_SHOW_PLAYER_CHOOSE_AUDIO"])
+        openMapPlayer(app)
+        let originalAudio = app.buttons["Original audio"]
+        XCTAssertTrue(originalAudio.waitForExistence(timeout: 10), app.debugDescription)
+        originalAudio.tap()
+        XCTAssertTrue(waitUntilGone(originalAudio), app.debugDescription)
+        let choose = app.buttons["clip.chooseAudio"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5), app.debugDescription)
+        choose.tap()
+        XCTAssertTrue(app.buttons["Change listening language…"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
-        let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED", "UITEST_SHOW_CHOOSE_AUDIO"])
+        // The player the feed opens has the audio button too, and the test goes back to the original audio with it.
+        let app = launchApp(extraArguments: [
+            "UITEST_STREAMING_FEED", "UITEST_SHOW_CHOOSE_AUDIO", "UITEST_SHOW_PLAYER_CHOOSE_AUDIO",
+        ])
         let choose = app.buttons["feed.chooseAudio"]
         XCTAssertTrue(choose.waitForExistence(timeout: 20))
         choose.tap()
@@ -1494,23 +1525,16 @@ final class MaraudersUITests: XCTestCase {
             app.descendants(matching: .any)["publicProfile.root"].waitForExistence(timeout: 15), app.debugDescription)
     }
 
-    /// The player may offer the audio choice as it opens, and the dialog covers its buttons.
-    @MainActor
-    private func skipTheAudioChoice(_ app: XCUIApplication) {
-        let originalAudio = app.buttons["Original audio"]
-        if originalAudio.waitForExistence(timeout: 3) { originalAudio.tap() }
-    }
-
-    /// Opens the player of the profile grid's one clip.
+    /// Opens the player of the profile grid's one clip. It does not answer the audio dialog: the player opens none by
+    /// itself unless a launch asks for it with `UITEST_SHOW_PLAYER_CHOOSE_AUDIO`.
     @MainActor
     private func openProfileGridPlayer(_ app: XCUIApplication) {
         let clip = app.buttons["publicProfile.clip"]
         XCTAssertTrue(clip.waitForExistence(timeout: 15), app.debugDescription)
         clip.tap()
-        skipTheAudioChoice(app)
     }
 
-    /// Opens the player of the map's one clip, from its pin.
+    /// Opens the player of the map's one clip, from its pin. It does not answer the audio dialog either (see above).
     @MainActor
     private func openMapPlayer(_ app: XCUIApplication) {
         let mapTab = app.tabBars.buttons["Map"]
@@ -1519,7 +1543,6 @@ final class MaraudersUITests: XCTestCase {
         let pin = app.buttons["map.clipPin"].firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 15), app.debugDescription)
         pin.tap()
-        skipTheAudioChoice(app)
     }
 
     /// The full-screen player is gone: its Close button is.

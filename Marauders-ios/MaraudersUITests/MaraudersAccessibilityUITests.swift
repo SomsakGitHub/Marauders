@@ -224,15 +224,14 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         let pin = app.buttons["map.clipPin"].firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 25), app.debugDescription)
         pin.tap()
-        // The player may offer the audio choice as it opens; the dialog covers its buttons.
-        let originalAudio = app.buttons["Original audio"]
-        if originalAudio.waitForExistence(timeout: 3) { originalAudio.tap() }
 
         let screen = app.windows.firstMatch.frame
         let close = app.buttons["clip.closeVideo"]
         let playInFeed = app.buttons["clip.playInFeed"]
         XCTAssertTrue(close.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(playInFeed.waitForExistence(timeout: 5), app.debugDescription)
+        // The player has stopped moving once its Close button can be tapped; the frames below are read after that.
+        XCTAssertTrue(waitUntilHittable(close), app.debugDescription)
 
         var swipes = 0
         while !screen.contains(playInFeed.frame) && swipes < 5 {
