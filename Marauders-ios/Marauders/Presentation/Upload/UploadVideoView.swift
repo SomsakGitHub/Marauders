@@ -20,6 +20,12 @@ struct UploadVideoView: View {
         viewModel.statusMessage ?? viewModel.failedUpload?.message
     }
 
+    /// Whether the form has the Caption field, in a Details section of its own. It is hidden for now
+    /// (`AppRuntimeConfiguration.showsUploadCaption`); the view model's `caption` stays empty, so no caption is sent.
+    private var showsCaption: Bool {
+        AppRuntimeConfiguration.showsUploadCaption
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -54,12 +60,14 @@ struct UploadVideoView: View {
                     }
                 }
 
-                Section("Details") {
-                    TextField("Caption", text: $viewModel.caption, axis: .vertical)
-                        .lineLimit(1...4)
-                        .accessibilityIdentifier("upload.caption")
+                if showsCaption {
+                    Section("Details") {
+                        TextField("Caption", text: $viewModel.caption, axis: .vertical)
+                            .lineLimit(1...4)
+                            .accessibilityIdentifier("upload.caption")
+                    }
+                    .disabled(viewModel.isUploading || viewModel.isPreparing)
                 }
-                .disabled(viewModel.isUploading || viewModel.isPreparing)
 
                 Section("Clip location") {
                     if let clipLocation = viewModel.clipLocation {

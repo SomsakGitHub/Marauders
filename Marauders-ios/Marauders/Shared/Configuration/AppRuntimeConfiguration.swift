@@ -63,6 +63,15 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_PLAYER_CAPTION")
     }
 
+    /// Whether the upload form has the Caption field, with the Details section that holds nothing else. It is hidden
+    /// for now: the form goes from the video straight to the clip's location, and an upload sends no caption. Nothing
+    /// is removed (the view model's `caption`, the multipart form and the Worker's `caption` field stay). A UI test
+    /// that covers the field launches with `UITEST_SHOW_UPLOAD_CAPTION`; one that does not sees what the shipped app
+    /// shows. To bring the field back, return `true`.
+    static var showsUploadCaption: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_UPLOAD_CAPTION")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

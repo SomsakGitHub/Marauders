@@ -66,6 +66,40 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["upload.pickVideo"].waitForExistence(timeout: 10))
     }
 
+    /// The upload form's caption is hidden for now (`AppRuntimeConfiguration.showsUploadCaption`): the form has no
+    /// Caption field and no Details section, which held nothing else. A launch without `UITEST_SHOW_UPLOAD_CAPTION` is
+    /// what the shipped app shows. The test that covers the field passes that argument.
+    @MainActor
+    func testTheUploadFormHasNoCaptionUnlessATestAsksForIt() throws {
+        let app = launchApp()
+        let uploadTab = app.tabBars.buttons["Upload"]
+        XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
+        uploadTab.tap()
+        // The form is up once its video button is; without this the checks below would pass on a form that never opened.
+        XCTAssertTrue(
+            app.descendants(matching: .any)["upload.pickVideo"].waitForExistence(timeout: 10), app.debugDescription)
+        // A short wait catches a field that is drawn a moment after the form.
+        XCTAssertFalse(
+            app.descendants(matching: .any)["upload.caption"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Details"].exists, app.debugDescription)
+    }
+
+    /// The other half of the test above, and what makes its absences mean something: with the switch on, the same form
+    /// has the Details section and a Caption field that takes text.
+    @MainActor
+    func testTheUploadFormShowsItsCaptionWhenATestAsksForIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_SHOW_UPLOAD_CAPTION"])
+        let uploadTab = app.tabBars.buttons["Upload"]
+        XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
+        uploadTab.tap()
+        let caption = app.descendants(matching: .any)["upload.caption"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Details"].exists, app.debugDescription)
+        caption.tap()
+        caption.typeText("Sunset")
+        XCTAssertEqual(caption.value as? String, "Sunset", app.debugDescription)
+    }
+
     @MainActor
     func testSmokeProfileTab() throws {
         let app = launchApp()
