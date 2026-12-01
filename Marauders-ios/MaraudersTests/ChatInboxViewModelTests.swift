@@ -288,6 +288,53 @@ struct ChatInboxViewModelTests {
         #expect(sut.viewModel.rows == [row(bob)])
     }
 
+    // MARK: - Cancelled loads (ruling R24)
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledFirstLoadGoesBackToWaitingSoShowingTheScreenAgainLoads() async {
+        let alice = conversation("@alice", at: 10)
+        // The first request throws, as the request of a task that was cancelled does.
+        let sut = makeSUT(inboxResults: [.failure(URLError(.cancelled)), inbox([alice], unread: 1)])
+        let gate = SignOutGate()
+        hold(sut.repository, call: 1, on: gate)
+
+        let load = Task { await sut.viewModel.loadIfNeeded() }
+        await waitUntil { sut.repository.inboxFetchCount == 1 }
+        load.cancel()
+        await gate.open()
+        await load.value
+
+        // Not a failure: the screen has shown nothing yet, so it waits to be loaded.
+        #expect(sut.viewModel.state == .idle)
+        #expect(sut.viewModel.rows.isEmpty)
+
+        await sut.viewModel.loadIfNeeded()
+
+        #expect(sut.viewModel.state == .loaded)
+        #expect(sut.viewModel.rows == [row(alice)])
+        #expect(sut.unread.count == 1)
+        #expect(sut.repository.inboxFetchCount == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledReloadKeepsWhatIsOnScreen() async {
+        let alice = conversation("@alice", at: 10, unread: true)
+        let sut = makeSUT(inboxResults: [inbox([alice], unread: 1), .failure(URLError(.cancelled))])
+        await sut.viewModel.loadIfNeeded()
+        let gate = SignOutGate()
+        hold(sut.repository, call: 2, on: gate)
+
+        let reload = Task { await sut.viewModel.reload() }
+        await waitUntil { sut.repository.inboxFetchCount == 2 }
+        reload.cancel()
+        await gate.open()
+        await reload.value
+
+        #expect(sut.viewModel.state == .loaded)
+        #expect(sut.viewModel.rows == [row(alice)])
+        #expect(sut.unread.count == 1)
+    }
+
     // MARK: - Blocked handles
 
     @Test func aBlockedHandleIsLeftOutEvenIfTheWorkerListedIt() async {

@@ -112,7 +112,9 @@ final class ChatInboxViewModel {
     }
 
     /// Asks for the inbox again and sets the unread count from the answer. Rows that are showing stay on screen while
-    /// it refreshes, and stay when it fails; the state says so. Only a screen with no answer yet shows `loading`.
+    /// it refreshes, and stay when it fails; the state says so. Only a screen with no answer yet shows `loading`. A
+    /// load that was cancelled has not failed: it changes neither the rows nor the state, except that a screen that was
+    /// loading for the first time goes back to waiting.
     func reload() async {
         let sequence = nextSequence()
         if answer == nil { state = .loading }
@@ -124,6 +126,12 @@ final class ChatInboxViewModel {
             state = .loaded
         } catch {
             guard isCurrent(sequence) else { return }
+            // A load that was cancelled (SwiftUI cancels the task that started it when the viewer leaves the screen)
+            // has not failed. A screen with no answer yet goes back to waiting, so showing it again loads it.
+            if Task.isCancelled {
+                if state == .loading { state = .idle }
+                return
+            }
             AppLog.warning("chat", "inbox load failed: \(error.localizedDescription)")
             state = .failed(error.localizedDescription)
         }
