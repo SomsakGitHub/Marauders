@@ -1036,6 +1036,16 @@
         }
       }
     },
+    "Couldn't translate this message." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แปลข้อความนี้ไม่สำเร็จ"
+          }
+        }
+      }
+    },
     "Couldn't unblock %@. Please try again." : {
       "localizations" : {
         "th" : {
@@ -1839,6 +1849,16 @@
         }
       }
     },
+    "No messages yet. Say hello!" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่มีข้อความ ทักทายกันเลย!"
+          }
+        }
+      }
+    },
     "No mutual followers are sharing their location yet" : {
       "localizations" : {
         "th" : {
@@ -1919,6 +1939,26 @@
         }
       }
     },
+    "Not sent" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Not sent. Tap to retry." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งไม่สำเร็จ แตะเพื่อลองอีกครั้ง"
+          }
+        }
+      }
+    },
     "Not set" : {
       "localizations" : {
         "th" : {
@@ -1935,6 +1975,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เครื่องนี้ไม่รองรับ"
+          }
+        }
+      }
+    },
+    "Not translated: the language models aren't installed." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่ได้แปล: ยังไม่ได้ติดตั้งโมเดลภาษา"
           }
         }
       }
@@ -2195,6 +2245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ไม่พบโปรไฟล์"
+          }
+        }
+      }
+    },
+    "Reading in: %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อ่านเป็นภาษา%@"
           }
         }
       }
@@ -2910,6 +2970,16 @@
         }
       }
     },
+    "This language pair can't be translated on this iPhone." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone เครื่องนี้แปลภาษาคู่นี้ไม่ได้"
+          }
+        }
+      }
+    },
     "This permanently deletes your Marauders account and everything in it:" : {
       "localizations" : {
         "th" : {
@@ -3096,6 +3166,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แปลทั้งหมด"
+          }
+        }
+      }
+    },
+    "Translated on this iPhone" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แปลบน iPhone เครื่องนี้"
           }
         }
       }
@@ -3450,6 +3530,16 @@
         }
       }
     },
+    "Write a message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เขียนข้อความ"
+          }
+        }
+      }
+    },
     "You can't follow yourself" : {
       "localizations" : {
         "th" : {
@@ -3466,6 +3556,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ตอนนี้คุณส่งข้อความหาคนนี้ไม่ได้"
+          }
+        }
+      }
+    },
+    "You can't send messages until you follow each other again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คุณจะส่งข้อความไม่ได้จนกว่าจะกลับมาติดตามกันอีกครั้ง"
           }
         }
       }
