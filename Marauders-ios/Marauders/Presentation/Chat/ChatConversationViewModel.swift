@@ -101,6 +101,7 @@ final class ChatConversationViewModel {
     func reload() async {
         guard state != .unavailable else { return }
         let sequence = nextSequence()
+        let before = state
         if state != .loaded { state = .loading }
         do {
             let page = try await loadMessages.execute(handle: handle)
@@ -113,6 +114,13 @@ final class ChatConversationViewModel {
             await markReadIfNeeded()
         } catch {
             guard isCurrent(sequence) else { return }
+            // A load that was cancelled (SwiftUI cancels the task that started it when the scene phase changes or the
+            // viewer leaves the screen) has not failed. The state goes back to what it was; a screen with no answer yet
+            // goes back to waiting, so showing it again loads it.
+            if Task.isCancelled {
+                state = before == .loading ? .idle : before
+                return
+            }
             if endsConversation(error) { return }
             AppLog.warning("chat", "load failed: \(error.localizedDescription)")
             state = .failed(error.localizedDescription)

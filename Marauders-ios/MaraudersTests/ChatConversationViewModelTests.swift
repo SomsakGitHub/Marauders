@@ -109,6 +109,47 @@ struct ChatConversationViewModelTests {
         #expect(viewModel.messages == [only])
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledFirstLoadGoesBackToWaitingSoShowingTheScreenAgainLoads() async {
+        let only = message("hi", at: 1)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [.failure(URLError(.cancelled)), page([only])])
+        let gate = SignOutGate()
+        holdFetch(repository, call: 1, on: gate)
+
+        // SwiftUI cancels the screen's task while the first request is out.
+        let load = Task { await viewModel.loadIfNeeded() }
+        await waitUntil { repository.fetches.count == 1 }
+        load.cancel()
+        await gate.open()
+        await load.value
+
+        #expect(viewModel.state == .idle)
+        #expect(viewModel.messages.isEmpty)
+
+        await viewModel.loadIfNeeded()
+
+        #expect(repository.fetches.count == 2)
+        #expect(viewModel.state == .loaded)
+        #expect(viewModel.messages == [only])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledReloadKeepsTheListAndTheState() async {
+        let only = message("hi", at: 1)
+        let (viewModel, repository, _) = await loadedSUT([only], then: [.failure(URLError(.cancelled))])
+        let gate = SignOutGate()
+        holdFetch(repository, call: 2, on: gate)
+
+        let reload = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 2 }
+        reload.cancel()
+        await gate.open()
+        await reload.value
+
+        #expect(viewModel.state == .loaded)
+        #expect(viewModel.messages == [only])
+    }
+
     @Test func aFailedReloadShowsFailedAndKeepsTheMessagesItHolds() async {
         let only = message("hi", at: 1)
         let (viewModel, _, _) = await loadedSUT([only], then: [.failure(ChatError.serverError(500))])
