@@ -41,6 +41,8 @@ export type PublicAccountJson = {
   followingCount: number;
   /** Whether the viewer the account was looked up for follows it; false for a guest. */
   followedByViewer: boolean;
+  /** Whether the account follows that viewer back; false for a guest. */
+  followsViewer: boolean;
 };
 
 export class HandleConflictError extends Error {
@@ -195,10 +197,11 @@ export async function getUserProfile(
 }
 
 /**
- * `viewerID` is the signed-in viewer asking, or null for a guest. It decides `followedByViewer`, and whether the account
- * is there for the viewer at all: a block between the two, in either direction, finds no row (the hidden rule of the
- * spec's section 7 for a person, the block test alone), so the caller answers `profile not found` as it does for an
- * account that does not exist. A null viewer matches no block. The counts are not filtered.
+ * `viewerID` is the signed-in viewer asking, or null for a guest. It decides `followedByViewer` and `followsViewer`
+ * (the two directions of a follow between the two), and whether the account is there for the viewer at all: a block
+ * between the two, in either direction, finds no row (the hidden rule of the spec's section 7 for a person, the block
+ * test alone), so the caller answers `profile not found` as it does for an account that does not exist. A null viewer
+ * matches no block and no follow. The counts are not filtered.
  */
 export async function getPublicAccountByHandle(
   databaseUrl: string,
@@ -216,7 +219,9 @@ export async function getPublicAccountByHandle(
       (SELECT count(*) FROM user_follows f WHERE f.followed_user_id = u.id)::int AS follower_count,
       (SELECT count(*) FROM user_follows f WHERE f.follower_user_id = u.id)::int AS following_count,
       EXISTS (SELECT 1 FROM user_follows f
-        WHERE f.follower_user_id = ${viewerID}::uuid AND f.followed_user_id = u.id) AS followed_by_viewer
+        WHERE f.follower_user_id = ${viewerID}::uuid AND f.followed_user_id = u.id) AS followed_by_viewer,
+      EXISTS (SELECT 1 FROM user_follows f
+        WHERE f.follower_user_id = u.id AND f.followed_user_id = ${viewerID}::uuid) AS follows_viewer
     FROM app_users u
     WHERE u.handle = ${handle}
       AND NOT EXISTS (SELECT 1 FROM user_blocks b
@@ -231,6 +236,7 @@ export async function getPublicAccountByHandle(
     follower_count: number;
     following_count: number;
     followed_by_viewer: boolean;
+    follows_viewer: boolean;
   }[];
 
   const row = rows[0];
@@ -247,6 +253,7 @@ export async function getPublicAccountByHandle(
     followerCount: Number(row.follower_count ?? 0),
     followingCount: Number(row.following_count ?? 0),
     followedByViewer: row.followed_by_viewer === true,
+    followsViewer: row.follows_viewer === true,
   };
 }
 

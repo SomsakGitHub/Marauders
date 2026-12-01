@@ -221,8 +221,8 @@ describe("GET /v1/users/:handle follow fields", () => {
     const lookup = statement(/WHERE u\.handle = \?/);
     assert.match(folded(lookup!.text), /\(SELECT count\(\*\) FROM user_follows f WHERE f\.followed_user_id = u\.id\)::int AS follower_count/);
     assert.match(folded(lookup!.text), /\(SELECT count\(\*\) FROM user_follows f WHERE f\.follower_user_id = u\.id\)::int AS following_count/);
-    // The viewer is bound for the follow lookup and again in each direction of the block test.
-    assert.deepEqual(lookup!.values, [null, "@alice", null, null], "a guest is asked about as nobody");
+    // The viewer is bound for each of the two follow lookups and again in each direction of the block test.
+    assert.deepEqual(lookup!.values, [null, null, "@alice", null, null], "a guest is asked about as nobody");
   });
 
   it("tells a signed-in viewer whether they follow the account", async () => {
@@ -233,7 +233,7 @@ describe("GET /v1/users/:handle follow fields", () => {
     assert.equal(body.followedByViewer, true);
     assert.equal(body.isViewer, false);
     assert.deepEqual(body.videos.map(video => [video.postedByViewer, video.authorFollowedByViewer]), [[false, true]]);
-    assert.deepEqual(statement(/WHERE u\.handle = \?/)?.values, [VIEWER, "@alice", VIEWER, VIEWER]);
+    assert.deepEqual(statement(/WHERE u\.handle = \?/)?.values, [VIEWER, VIEWER, "@alice", VIEWER, VIEWER]);
   });
 
   it("tells a viewer when the profile is their own, whatever the case of the ids", async () => {

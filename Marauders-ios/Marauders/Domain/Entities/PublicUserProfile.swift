@@ -20,6 +20,8 @@ struct PublicUserProfile: Equatable, Sendable {
     let followingCount: Int?
     /// Whether the viewer who asked follows this account; false for a guest, nil where the Worker predates follows.
     let followedByViewer: Bool?
+    /// Whether this account follows the viewer back; false for a guest, nil where the Worker predates the field.
+    let followsViewer: Bool?
     /// Whether the profile is the viewer's own; nil where the Worker predates follows.
     let isViewer: Bool?
 
@@ -32,6 +34,7 @@ struct PublicUserProfile: Equatable, Sendable {
         followerCount: Int? = nil,
         followingCount: Int? = nil,
         followedByViewer: Bool? = nil,
+        followsViewer: Bool? = nil,
         isViewer: Bool? = nil
     ) {
         self.handle = handle
@@ -42,6 +45,7 @@ struct PublicUserProfile: Equatable, Sendable {
         self.followerCount = followerCount
         self.followingCount = followingCount
         self.followedByViewer = followedByViewer
+        self.followsViewer = followsViewer
         self.isViewer = isViewer
     }
 }

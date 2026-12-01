@@ -272,6 +272,7 @@ struct UserProfileAPIClient: Sendable {
         let followerCount: Int?
         let followingCount: Int?
         let followedByViewer: Bool?
+        let followsViewer: Bool?
         let isViewer: Bool?
 
         var profile: PublicUserProfile {
@@ -284,6 +285,7 @@ struct UserProfileAPIClient: Sendable {
                 followerCount: followerCount.map { max(0, $0) },
                 followingCount: followingCount.map { max(0, $0) },
                 followedByViewer: followedByViewer,
+                followsViewer: followsViewer,
                 isViewer: isViewer
             )
         }

@@ -56,6 +56,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             followerCount: following ? 1 : 0,
             followingCount: 0,
             followedByViewer: following,
+            // Every other account follows the viewer back, so a Follow made here makes Message appear.
+            followsViewer: !isViewer,
             isViewer: isViewer
         )
     }
