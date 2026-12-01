@@ -86,7 +86,9 @@ struct ChatConversationView: View {
         .onDisappear {
             viewModel.setVisible(false)
         }
-        .onChange(of: viewModel.state) { _, state in
+        // Initial too: a view model that is already unavailable closes the screen as it appears. `closeUnavailable`
+        // runs once, however often the state is seen.
+        .onChange(of: viewModel.state, initial: true) { _, state in
             guard state == .unavailable else { return }
             closeUnavailable()
         }
@@ -197,11 +199,14 @@ struct ChatConversationView: View {
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            Button("Try Again") {
+            Button {
                 Task { await viewModel.reload() }
+            } label: {
+                Text("Try Again")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderedProminent)
-            .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

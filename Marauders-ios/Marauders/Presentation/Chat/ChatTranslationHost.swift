@@ -26,8 +26,15 @@ private struct ChatTranslationHost: ViewModifier {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var configuration: TranslationSession.Configuration?
-    /// The request the session runs now; nil when nothing runs, or when the run ended without an answer.
-    @State private var running: ChatTranslationModel.HostedRequest?
+    /// The run the session should be doing now: nil when nothing runs, or when the run ended without an answer.
+    @State private var running: HostedRun?
+
+    /// One start of a request. The token tells two starts of the same request apart, so a run that was cancelled and
+    /// ends late can never clear the start that replaced it.
+    private struct HostedRun {
+        let token: UUID
+        let request: ChatTranslationModel.HostedRequest
+    }
 
     func body(content: Content) -> some View {
         content
@@ -48,8 +55,8 @@ private struct ChatTranslationHost: ViewModifier {
             running = nil
             return
         }
-        guard head.id != running?.id else { return }
-        running = head
+        guard head.id != running?.request.id else { return }
+        running = HostedRun(token: UUID(), request: head)
         let next = TranslationSession.Configuration(
             source: head.sourceCode.map { Locale.Language(identifier: $0) },
             target: Locale.Language(identifier: head.targetCode))
@@ -59,8 +66,11 @@ private struct ChatTranslationHost: ViewModifier {
     }
 
     private func run(in session: TranslationSession) async {
-        // Only the head is answered, and only once: a run the session started twice finds the head moved on.
-        guard let request = running, request.id == model.hostedRequest?.id else { return }
+        // Only the current start of the head runs, and it answers only once: a run the session started twice finds
+        // the head moved on. The run keeps its start's token, so its cancellation clears that start and no newer one.
+        guard let current = running, current.request.id == model.hostedRequest?.id else { return }
+        let token = current.token
+        let request = current.request
         do {
             var outcomes: [ChatTranslationOutcome] = []
             if request.downloadOnly {
@@ -81,7 +91,8 @@ private struct ChatTranslationHost: ViewModifier {
             // failure, or the request would come back each time the view appears.
             if Task.isCancelled {
                 // Not answered: the head stays, and the next appearance or return to the foreground runs it again.
-                if running?.id == request.id { running = nil }
+                // Only this run's own start is cleared: a newer start of the same request keeps running.
+                if running?.token == token { running = nil }
                 return
             }
             guard request.id == model.hostedRequest?.id else { return }

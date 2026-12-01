@@ -39,14 +39,14 @@ struct ChatMessageRow: View {
                     .accessibilityIdentifier("chat.translatedFrom")
             case .modelsNotInstalled:
                 reason(caption) {
-                    Button("Download", action: onDownload)
+                    captionButton(Text("Download"), action: onDownload)
                         .accessibilityIdentifier("chat.download")
                 }
             case .unsupportedPair:
                 reason(caption) { EmptyView() }
             case .failed:
                 reason(caption) {
-                    Button("Try Again", action: onRetry)
+                    captionButton(Text("Try Again"), action: onRetry)
                 }
             }
         }
@@ -60,12 +60,12 @@ struct ChatMessageRow: View {
             HStack(spacing: 8) {
                 captionText(caption)
                     .accessibilityIdentifier("chat.notTranslated")
-                captionButton(action())
+                action()
             }
             VStack(alignment: fromViewer ? .trailing : .leading, spacing: 0) {
                 captionText(caption)
                     .accessibilityIdentifier("chat.notTranslated")
-                captionButton(action())
+                action()
             }
         }
     }
@@ -78,12 +78,15 @@ struct ChatMessageRow: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func captionButton(_ button: some View) -> some View {
-        button
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.borderless)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+    /// At least 44 × 44: the frame and the shape are inside the label, which is what takes the touch.
+    private func captionButton(_ title: Text, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            title
+                .font(.caption.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
     }
 }
 
