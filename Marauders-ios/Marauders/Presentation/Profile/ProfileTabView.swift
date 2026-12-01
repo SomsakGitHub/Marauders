@@ -9,6 +9,8 @@ struct ProfileTabView: View {
     @Bindable var authViewModel: AuthViewModel
     @Bindable var profileViewModel: ProfileViewModel
     let navigation: ProfileNavigation
+    /// What the Profile stack has pushed, which `ContentView` keeps.
+    @Binding var path: [ProfileRoute]
 
     var onSignIn: () -> Void = {}
 
@@ -21,6 +23,7 @@ struct ProfileTabView: View {
                 ProfileView(
                     viewModel: profileViewModel,
                     navigation: navigation,
+                    path: $path,
                     isSigningOut: authViewModel.isSigningOut,
                     onSignOut: { Task { await authViewModel.signOut() } }
                 )
@@ -40,6 +43,7 @@ struct ProfileTabView: View {
     ProfileTabView(
         authViewModel: container.authViewModel,
         profileViewModel: container.profileViewModel,
-        navigation: container.profileNavigation
+        navigation: container.profileNavigation,
+        path: .constant([])
     )
 }

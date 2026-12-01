@@ -9,6 +9,9 @@ import SwiftUI
 struct ProfileView: View {
     @Bindable var viewModel: ProfileViewModel
     let navigation: ProfileNavigation
+    /// What the stack has pushed. `ContentView` keeps it, so a profile's Message button can open a conversation here
+    /// from the profile sheet too.
+    @Binding var path: [ProfileRoute]
     /// A sign out is under way (it first asks the Worker to stop sharing the viewer's location), so a second tap on
     /// the button would start nothing more.
     var isSigningOut = false
@@ -26,7 +29,7 @@ struct ProfileView: View {
     )
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 switch viewModel.state {
                 case .idle, .loading:
@@ -59,6 +62,9 @@ struct ProfileView: View {
                 ProfileRouteDestination(route: route, navigation: navigation)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    ChatEntryButton()
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign Out", action: onSignOut)
                         .disabled(isSigningOut)

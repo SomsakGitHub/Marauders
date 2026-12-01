@@ -1729,6 +1729,26 @@
         }
       }
     },
+    "Message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งข้อความ"
+          }
+        }
+      }
+    },
+    "Messages" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความ"
+          }
+        }
+      }
+    },
     "Models run on this device. Audio and transcripts are not uploaded. Downloads need a network connection and free storage." : {
       "localizations" : {
         "th" : {
@@ -1845,6 +1865,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ยังไม่มีผู้ติดตาม"
+          }
+        }
+      }
+    },
+    "No messages yet" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่มีข้อความ"
           }
         }
       }
@@ -2055,6 +2085,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เปิดการตั้งค่า"
+          }
+        }
+      }
+    },
+    "Open the profile of someone who follows you back and tap Message." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดโปรไฟล์ของคนที่ติดตามคุณกลับ แล้วแตะ ส่งข้อความ"
           }
         }
       }
@@ -3306,6 +3346,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เลิกถูกใจ"
+          }
+        }
+      }
+    },
+    "Unread" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้อ่าน"
           }
         }
       }

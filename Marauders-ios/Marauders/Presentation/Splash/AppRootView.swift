@@ -28,7 +28,8 @@ struct AppRootView: View {
                 followsViewModel: container.followsViewModel,
                 friendLocationsViewModel: container.friendLocationsViewModel,
                 languageModelsViewModel: container.languageModelsViewModel,
-                accountDeletionViewModel: container.accountDeletionViewModel
+                accountDeletionViewModel: container.accountDeletionViewModel,
+                chat: container.chat
             )
             .opacity(isShowingSplash ? 0 : 1)
 
@@ -44,6 +45,7 @@ struct AppRootView: View {
         .environment(\.listeningLanguagePicker, container.listeningLanguagePicker)
         .environment(\.videoThumbnailLoader, container.videoThumbnailLoader)
         .environment(\.moderationViewModel, container.moderationViewModel)
+        .environment(\.chatUnreadViewModel, container.chat.unread)
         .animation(AppRuntimeConfiguration.isUITesting ? nil : .easeOut(duration: 0.32), value: isShowingSplash)
         .task {
             await presentSplash()
