@@ -419,6 +419,69 @@ struct ChatConversationViewModelTests {
         #expect(ChatRules.openConversationPollInterval == .seconds(5))
     }
 
+    /// A sleep that never ends on its own: only cancelling the task that sleeps ends it.
+    private static let sleepUntilCancelled: @Sendable (Duration) async throws -> Void = { _ in
+        try await Task.sleep(for: .seconds(3600))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func showingALoadedConversationAgainPollsAtOnce() async {
+        let first = message("first", at: 1)
+        let theirs = message("theirs", at: 2)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [page([first])], sleep: Self.sleepUntilCancelled)
+        let shown = Task { await viewModel.stayCurrent() }
+        await waitUntil { viewModel.state == .loaded }
+        shown.cancel()
+        await shown.value
+        viewModel.setVisible(false)
+
+        // A message reaches the Worker while the screen is hidden.
+        repository.fetchResults = [page([theirs])]
+        let shownAgain = Task { await viewModel.stayCurrent() }
+        // The fake sleep never returns, so only a poll before the first sleep can bring it.
+        await waitUntil { viewModel.messages.contains(theirs) }
+        shownAgain.cancel()
+        await shownAgain.value
+
+        #expect(repository.fetches.count == 2)
+        #expect(repository.fetches.last?.after == first.id)
+        #expect(viewModel.messages == [theirs, first])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func theFirstAppearanceLoadsAndDoesNotPollStraightAfter() async {
+        let first = message("first", at: 1)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [page([first])], sleep: Self.sleepUntilCancelled)
+
+        let shown = Task { await viewModel.stayCurrent() }
+        await waitUntil { viewModel.state == .loaded }
+        await UploaderKit.settle()
+        shown.cancel()
+        await shown.value
+
+        #expect(repository.fetches.count == 1)
+        #expect(repository.fetches.first?.after == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aConversationThatIsNotLoadedDoesNotPollOnShowingAgain() async {
+        let (viewModel, repository, _) = makeSUT(
+            fetchResults: [.failure(ChatError.serverError(500))], sleep: Self.sleepUntilCancelled)
+        let shown = Task { await viewModel.stayCurrent() }
+        await waitUntil { viewModel.state != .idle && viewModel.state != .loading }
+        shown.cancel()
+        await shown.value
+        viewModel.setVisible(false)
+
+        let shownAgain = Task { await viewModel.stayCurrent() }
+        await UploaderKit.settle()
+        shownAgain.cancel()
+        await shownAgain.value
+
+        #expect(viewModel.state == .failed(ChatError.serverError(500).localizedDescription))
+        #expect(repository.fetches.count == 1)
+    }
+
     // MARK: - Older pages
 
     @Test func loadOlderPagesFromTheOldestShownMessage() async {

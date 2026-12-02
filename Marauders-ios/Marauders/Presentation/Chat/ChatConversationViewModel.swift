@@ -187,6 +187,22 @@ final class ChatConversationViewModel {
         }
     }
 
+    /// What the screen runs while it shows and the app is active: loads the conversation, takes the messages the outbox
+    /// delivers and moves the read marker, and polls until the task is cancelled. A list loaded before this appearance
+    /// is polled at once: while the screen was hidden nobody heard a delivery, and the other person may have written,
+    /// so waiting for the first interval would leave both out for that long. Never straight after the first load.
+    func stayCurrent() async {
+        let wasLoaded = state == .loaded
+        await loadIfNeeded()
+        guard !Task.isCancelled else { return }
+        setVisible(true)
+        if wasLoaded {
+            await poll()
+            guard !Task.isCancelled else { return }
+        }
+        await runPolling()
+    }
+
     /// Hands the draft to the outbox, which clears it and sends it.
     func send() {
         guard canPost, let body = ChatRules.normalized(draft) else { return }

@@ -380,10 +380,7 @@ struct ChatConversationView: View {
             viewModel.setVisible(false)
             return
         }
-        await viewModel.loadIfNeeded()
-        guard !Task.isCancelled else { return }
-        viewModel.setVisible(true)
-        await viewModel.runPolling()
+        await viewModel.stayCurrent()
     }
 
     private func loadOlderWhileShown() async {
