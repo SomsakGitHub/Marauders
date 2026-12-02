@@ -257,7 +257,10 @@ struct ChatOutboxTests {
 
         #expect(outbox.unsentItems.map(\.body) == ["a2", "c1", "a1"])
 
+        // The last send finishes before the test does.
         await gate.open()
+        await waitUntil { outbox.items(for: "@dave").isEmpty }
+        #expect(outbox.items(for: "@dave").isEmpty)
     }
 
     // MARK: - Ruling R19
@@ -343,10 +346,12 @@ struct ChatOutboxTests {
 
     @Test(.timeLimit(.minutes(1)))
     func orderFollowsWhenItemsWereWrittenNotTheirTimestamps() async {
-        // Every item gets the same timestamp, so only the order they were written in can tell them apart.
+        // The clock goes backwards (a time change, say): each item is stamped earlier than the one before it, so a sort
+        // by timestamp, either way, would put them out of the order they were written in.
+        let clock = BackwardClock(start: Self.fixedDate)
         let (outbox, repository, _) = makeSUT(
             sendResults: [.failure(ChatError.serverError(500))],
-            now: { Self.fixedDate }
+            now: { clock.next() }
         )
         let bodies = (1...12).map { "message \($0)" }
 
@@ -355,12 +360,59 @@ struct ChatOutboxTests {
         }
         await waitUntil { repository.sends.count == bodies.count && outbox.unsentItems.count == bodies.count }
 
-        #expect(outbox.items(for: "@alice").map(\.body) == bodies)
-        #expect(outbox.items(for: "@alice").allSatisfy { $0.createdAt == Self.fixedDate })
+        let items = outbox.items(for: "@alice")
+        #expect(items.map(\.body) == bodies)
+        #expect(zip(items, items.dropFirst()).allSatisfy { $0.createdAt > $1.createdAt })
         #expect(outbox.unsentItems.map(\.body) == bodies.reversed())
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aSenderFromBeforeAResetNeverTakesTheNewSessionsMessages() async {
+        let (outbox, repository, holds) = makeSUT()
+        let old = SignOutGate()
+        let new = SignOutGate()
+        repository.beforeSendReturns = { call in
+            if call == 1 { await old.wait() }
+            if call == 2 { await new.wait() }
+        }
+        outbox.send("old", to: "@alice")
+        await waitUntil { repository.sends.count == 1 }
+
+        // Sign-out and sign-in while the old request is out, then two messages of the new session.
+        outbox.reset()
+        outbox.send("new 1", to: "@alice")
+        outbox.send("new 2", to: "@alice")
+        await waitUntil { repository.sends.count == 2 }
+
+        // The old request ends: its sender stops, and "new 2" still waits behind "new 1".
+        await old.open()
+        await waitUntil { holds.released == 1 }
+        await UploaderKit.settle()
+        #expect(repository.sends.map(\.body) == ["old", "new 1"])
+
+        await new.open()
+        await waitUntil { outbox.items(for: "@alice").isEmpty }
+
+        #expect(outbox.items(for: "@alice").isEmpty)
+        #expect(repository.sends.map(\.body) == ["old", "new 1", "new 2"])
+    }
+
     // MARK: - Doubles
+
+    /// A clock that answers a minute earlier each time it is read.
+    @MainActor
+    private final class BackwardClock {
+        private var current: Date
+
+        init(start: Date) {
+            current = start
+        }
+
+        func next() -> Date {
+            defer { current = current.addingTimeInterval(-60) }
+            return current
+        }
+    }
 
     /// What a conversation's delivery handler heard.
     @MainActor

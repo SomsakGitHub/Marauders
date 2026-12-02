@@ -306,6 +306,21 @@ struct ChatAPIClientTests {
         #expect(captured?.url?.query == "limit=30&after=\(Self.cursor.uuidString)")
     }
 
+    /// The repository hands the client two cursors of the same type by hand: each must reach its own query item.
+    @Test func theRepositoryForwardsEachCursorToItsOwnQueryItem() async throws {
+        var captured: URLRequest?
+        let session = Self.session(body: Self.pagePayload) { captured = $0 }
+        defer { StubURLSessionFactory.reset(session) }
+        let repository = DefaultChatRepository(
+            apiClient: ChatAPIClient(session: session, authorization: Self.authorization))
+
+        _ = try await repository.fetchMessages(handle: "@alice", before: Self.cursor, after: nil, limit: 30)
+        #expect(Self.query(of: captured) == ["limit": "30", "before": Self.cursor.uuidString])
+
+        _ = try await repository.fetchMessages(handle: "@alice", before: nil, after: Self.cursor, limit: 30)
+        #expect(Self.query(of: captured) == ["limit": "30", "after": Self.cursor.uuidString])
+    }
+
     @Test func theFirstPageHasNoCursorInTheQuery() async throws {
         var captured: URLRequest?
         let session = Self.session(body: Self.pagePayload) { captured = $0 }
