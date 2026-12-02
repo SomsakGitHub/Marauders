@@ -422,14 +422,21 @@ final class MaraudersAccessibilityUITests: XCTestCase {
 
     // MARK: - Chat
 
-    /// The envelope, Send and the reading-language header have a name and a target of at least 44 × 44, and at the
-    /// largest text size the composer and Send stay on screen.
+    /// Send and the reading-language header, which the app draws, have a name and a frame of at least 44 × 44, and at the
+    /// largest text size the composer and Send stay on screen. The envelope is a toolbar item: the navigation bar sizes
+    /// it, as it does the system's Sign Out beside it, so it is held to that bar's height and not to 44 points. Its touch
+    /// area is covered by the hit-region audit of `testProfilePassesTheStableAudits` and by the phone check.
     @MainActor
     func testTheChatControlsAreAtLeast44PointsAndLabelled() throws {
         let app = launch()
         let envelope = toChatEnvelope(app)
-        assertLabelledAndAtLeast44(envelope, name: "envelope", in: app)
+        let signOut = app.buttons["profile.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(envelope.label, "Messages")
+        XCTAssertGreaterThanOrEqual(envelope.frame.width, 44, "envelope is \(envelope.frame.size)")
+        XCTAssertGreaterThanOrEqual(
+            envelope.frame.height, signOut.frame.height,
+            "envelope is \(envelope.frame.size), Sign Out \(signOut.frame.size): \(app.debugDescription)")
 
         toChatConversation(app)
         let send = app.buttons["chat.send"]
