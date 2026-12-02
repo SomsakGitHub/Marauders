@@ -35,8 +35,8 @@ function json(body: unknown, status = 200): Response {
  * Comment text as stored: trimmed (JavaScript's `trim()` leaves a U+0085 at either end; only the app trims that), no
  * control characters other than tab and line breaks (the C0 and C1 controls and DEL are dropped; U+0085 stays, it is a
  * line break). Null when it is empty, has nothing a reader can see (only zero-width or filler characters), contains
- * an unpaired surrogate, or longer than `maxChars` code points (a comment's 500 unless a caller, the chat, gives its own).
- * Only the first 10 line breaks are kept; the rest become spaces.
+ * an unpaired surrogate, or is longer than `maxChars` code points (a comment's 500 unless a caller, the chat, gives
+ * its own). Only the first 10 line breaks are kept; the rest become spaces.
  */
 export function normalizeCommentBody(raw: unknown, maxChars: number = COMMENT_MAX_CHARS): string | null {
   if (typeof raw !== "string") return null;

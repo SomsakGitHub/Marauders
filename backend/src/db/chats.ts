@@ -9,7 +9,7 @@ export const CHAT_INBOX_LIMIT = 50;
 export const CHAT_PAGE_DEFAULT = 30;
 export const CHAT_PAGE_MAX = 50;
 
-export type ChatMessageRow ={ id: string; body: string; language: string | null; created_at: string; sender_user_id: string; client_id: string };
+export type ChatMessageRow = { id: string; body: string; language: string | null; created_at: string; sender_user_id: string; client_id: string };
 
 export type SendOutcome =
   | { status: "sent" | "replayed"; message: ChatMessageRow }

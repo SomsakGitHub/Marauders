@@ -176,9 +176,29 @@ test("025 is five idempotent statements", async () => {
     assert.ok(sql.includes(rule), `${rule} is in the statements`);
   }
   assert.equal(sql.match(/ON DELETE CASCADE/g)?.length, 4);
-  // Inline REFERENCES, so that Postgres names the keys chat_conversations_user_low_fkey and so on.
-  for (const column of ["user_low", "user_high", "conversation_id", "sender_user_id"]) {
-    assert.match(sql, new RegExp(`\\b${column} UUID NOT NULL REFERENCES \\w+ \\(id\\) ON DELETE CASCADE`));
+  // Four keys and no fifth: every key goes with the account or the conversation it points at.
+  assert.equal(sql.match(/\bREFERENCES\b/g)?.length, 4);
+  // Inline REFERENCES, so that Postgres names the keys chat_conversations_user_low_fkey and so on, each to its table.
+  for (const [column, table] of [
+    ["user_low", "app_users"],
+    ["user_high", "app_users"],
+    ["conversation_id", "chat_conversations"],
+    ["sender_user_id", "app_users"],
+  ]) {
+    assert.match(sql, new RegExp(`\\b${column} UUID NOT NULL REFERENCES ${table} \\(id\\) ON DELETE CASCADE`));
+  }
+  // A send that is repeated is found by its client id, so every message has one.
+  assert.match(sql, /\bclient_id UUID NOT NULL,/);
+  // The three indexes, each with exactly these columns in this order.
+  for (const index of [
+    "chat_conversations_low_last_idx ON chat_conversations (user_low, last_message_at DESC)",
+    "chat_conversations_high_last_idx ON chat_conversations (user_high, last_message_at DESC)",
+    "chat_messages_conversation_created_idx ON chat_messages (conversation_id, created_at DESC, id DESC)",
+  ]) {
+    assert.ok(
+      statements.includes(`CREATE INDEX IF NOT EXISTS ${index}`),
+      `the statements create the index ${index}`,
+    );
   }
   for (const rule of [
     "UNIQUE (user_low, user_high)",

@@ -3,6 +3,7 @@ import { beforeEach, describe, it, mock } from "node:test";
 
 import worker from "../../src/index";
 import { CHAT_INBOX_LIMIT, CHAT_PAGE_DEFAULT, CHAT_PAGE_MAX } from "../../src/db/chats";
+import { CHAT_REQUEST_MAX_BYTES } from "../../src/routes/chats";
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
 import {
   ALICE, CLIENT_ID, MESSAGE_ID, VIEWER, assertHiddenRule, blockRule, call, databaseError, env, folded, statement, tokenFor,
@@ -186,7 +187,8 @@ describe("GET /v1/chats/:handle/messages", () => {
 
   it("asks for 31 rows when no limit is given and 51 at the most", async () => {
     const token = await viewerToken();
-    for (const [query, asked] of [["", 31], ["?limit=50", 51], ["?limit=1", 2]] as const) {
+    // An empty `?limit=` is the default, as no limit is.
+    for (const [query, asked] of [["", 31], ["?limit=", 31], ["?limit=50", 51], ["?limit=1", 2]] as const) {
       resetFakeNeon();
       script();
       assert.equal((await call("GET", `${PATH}${query}`, token)).status, 200, query);
@@ -244,6 +246,15 @@ describe("GET /v1/chats/:handle/messages", () => {
     const res = await call("GET", PATH, await viewerToken());
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { items: [], nextCursor: null, canSend: true });
+  });
+
+  it("answers the viewer's own handle with an empty page and canSend false", async () => {
+    // The viewer is not hidden from themself, nobody follows themself mutually and no conversation has the pair twice.
+    script({ messages: [{ peer_id: VIEWER, can_send: false, ...NO_MESSAGE }] });
+    const res = await call("GET", "/v1/chats/@viewer/messages", await viewerToken());
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { items: [], nextCursor: null, canSend: false });
+    onlyRead();
   });
 
   it("still answers the history after an unfollow, with canSend false", async () => {
@@ -316,6 +327,40 @@ describe("POST /v1/chats/:handle/read", () => {
     const elsewhere = await call("POST", PATH, token, { throughMessageId: MESSAGE_ID });
     assert.equal(elsewhere.status, 404);
     assert.deepEqual(await elsewhere.json(), { error: "message not found" });
+  });
+
+  it("answers 404 message not found to the viewer's own handle", async () => {
+    // The viewer is a person the statement finds, but no conversation of the viewer with themself holds the message.
+    script({ read: { has_peer: true, marked: false } });
+    const res = await call("POST", "/v1/chats/@viewer/read", await viewerToken(), { throughMessageId: MESSAGE_ID });
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: "message not found" });
+    onlyRead();
+  });
+
+  it("413s a body over 32 KiB, by its announced length and by the bytes it streams, and runs no read", async () => {
+    assert.equal(CHAT_REQUEST_MAX_BYTES, 32 * 1024);
+    const token = await viewerToken();
+    script();
+    const announced = await worker.fetch(new Request(`https://api.test${PATH}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json", "content-length": String(32 * 1024 + 1) },
+      body: JSON.stringify({ throughMessageId: MESSAGE_ID }),
+    }), env);
+    assert.equal(announced.status, 413);
+    assert.deepEqual(await announced.json(), { error: "request too large" });
+    assert.equal(reads().length, 0);
+
+    const overhead = JSON.stringify({ throughMessageId: MESSAGE_ID, padding: "" }).length;
+    const ofSize = (bytes: number) => JSON.stringify({ throughMessageId: MESSAGE_ID, padding: "y".repeat(bytes - overhead) });
+    assert.equal(ofSize(32 * 1024).length, 32 * 1024);
+    resetFakeNeon();
+    script();
+    assert.equal((await call("POST", PATH, token, ofSize(32 * 1024 + 1))).status, 413);
+    assert.equal(reads().length, 0, "a refused body reads nothing");
+    resetFakeNeon();
+    script();
+    assert.equal((await call("POST", PATH, token, ofSize(32 * 1024))).status, 200, "exactly 32 KiB is read");
   });
 
   it("answers 400 to a missing body, a missing id and an id that is not a UUID", async () => {

@@ -70,7 +70,7 @@ describe("GET /v1/users/:handle: followsViewer", () => {
     assert.ok(account, "no account statement was run");
     // The follow lookup's placeholder, the new column's, then the handle, then the block rule's two.
     assert.deepEqual(account.values, [VIEWER, VIEWER, "@alice", VIEWER, VIEWER]);
-    assert.equal(account.values.filter((value) => value === VIEWER).length, 4, "three before the column");
+    assert.equal(account.values.filter((value) => value === VIEWER).length, 4, "four viewer placeholders: the follow lookup, the new column and the block rule's two");
     assert.equal(queries.length, 2, "the account and its clips, as before");
     // The hidden rule is still there, with the viewer in each of its two places.
     assertHiddenRule(account, { viewer: VIEWER, reports: "none" });

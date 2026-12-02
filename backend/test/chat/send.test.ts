@@ -7,7 +7,8 @@ import { CHAT_REQUEST_MAX_BYTES, chatMessageJSON } from "../../src/routes/chats"
 import { normalizeCommentBody } from "../../src/routes/comments";
 import { queries, resetFakeNeon, respondWith } from "../fakes/neon";
 import {
-  ALICE, CLIENT_ID, MESSAGE_ID, VIEWER, assertHiddenRule, call, databaseError, env, folded, statement, tokenFor,
+  ALICE, CLIENT_ID, MESSAGE_ID, VIEWER, assertHiddenRule, blockRule, call, databaseError, env, folded, statement,
+  tokenFor,
 } from "./support";
 
 const PATH = "/v1/chats/@alice/messages";
@@ -99,6 +100,7 @@ describe("POST /v1/chats/:handle/messages: statuses", () => {
     script({ peerId: VIEWER.toUpperCase(), mutual: false, source: null });
     const res = await send({ body: "hello", clientId: CLIENT_ID }, await viewerToken());
     assert.equal(res.status, 422);
+    assert.deepEqual(await res.json(), { error: "cannot message yourself" });
     assert.equal(queries.length, 2);
   });
 
@@ -304,7 +306,10 @@ describe("POST /v1/chats/:handle/messages: the statement", () => {
   });
 
   it("hides an account with a block either way, bound to the viewer, and reads no reports", async () => {
-    assertHiddenRule(await sentStatement(), { viewer: VIEWER, reports: "none" });
+    const query = await sentStatement();
+    assertHiddenRule(query, { viewer: VIEWER, reports: "none" });
+    // Which column each direction compares: the viewer blocked the account, or the account blocked the viewer.
+    assert.match(folded(query.text), blockRule("u.id"));
   });
 });
 
@@ -372,7 +377,10 @@ describe("POST /v1/chats/:handle/messages: edges", () => {
       resetFakeNeon();
       script({ sendError: failure });
       const original = console.error;
-      console.error = () => {};
+      const logged: string[] = [];
+      console.error = (...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      };
       let res: Response;
       try {
         res = await send({ body: "private words", clientId: CLIENT_ID }, token);
@@ -383,6 +391,9 @@ describe("POST /v1/chats/:handle/messages: edges", () => {
       const text = await res.text();
       assert.ok(!text.includes("secret-detail"), text);
       assert.ok(!text.includes("private words"), text);
+      // The failure is logged, and the log never holds what the viewer wrote.
+      assert.ok(logged.some((line) => line.startsWith("chats send failed")), logged.join("\n"));
+      assert.ok(!logged.join("\n").includes("private words"), logged.join("\n"));
     }
   });
 });
