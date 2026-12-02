@@ -101,6 +101,36 @@ final class MaraudersThaiUITests: XCTestCase {
         XCTAssertTrue(toggle.label.hasThaiCharacter, toggle.label)
     }
 
+    /// The envelope, the inbox's title and the composer's placeholder are Thai. The Profile tab is the third.
+    @MainActor
+    func testTheChatScreensAreThai() throws {
+        let app = launchInThai()
+        let profileTab = app.tabBars.buttons.element(boundBy: 2)
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15), app.debugDescription)
+        profileTab.tap()
+
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(envelope.label.hasThaiCharacter, envelope.label)
+        XCTAssertFalse(envelope.label.contains("Messages"), envelope.label)
+        envelope.tap()
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription)
+        let title = app.navigationBars.firstMatch
+        XCTAssertTrue(title.identifier.hasThaiCharacter, "the inbox's title reads \"\(title.identifier)\"")
+        XCTAssertFalse(title.identifier.contains("Messages"), title.identifier)
+
+        let row = app.buttons.matching(identifier: "chat.inbox.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        let placeholder = composer.placeholderValue ?? ""
+        XCTAssertTrue(placeholder.hasThaiCharacter, "the composer's placeholder reads \"\(placeholder)\"")
+        XCTAssertFalse(placeholder.contains("Write a message"), placeholder)
+    }
+
     // MARK: - Helpers
 
     @MainActor
