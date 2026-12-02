@@ -430,6 +430,8 @@ struct ChatInboxViewModelTests {
 
         await gate.open()
         await waitUntil { sut.outbox.items(for: "@alice").isEmpty && sut.outbox.items(for: "@bob").isEmpty }
+        #expect(sut.outbox.items(for: "@alice").isEmpty)
+        #expect(sut.outbox.items(for: "@bob").isEmpty)
 
         // Delivered, so it is not unsent either.
         #expect(sut.viewModel.rows == [row(alice)])

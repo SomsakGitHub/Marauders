@@ -30,6 +30,41 @@ struct ChatUnreadViewModelTests {
 
     // MARK: - Refresh
 
+    /// An error with a description no other test logs, so the app log can be searched for it.
+    private nonisolated struct UniqueError: LocalizedError {
+        let marker = "chat-unread-test-\(UUID().uuidString)"
+        var errorDescription: String? { marker }
+    }
+
+    /// Whether the app log holds a line with `marker`, given the time `AppLog`'s own task needs to write it.
+    private func logHolds(_ marker: String) async -> Bool {
+        for _ in 0..<20 {
+            if AppLogStore.shared.entries.contains(where: { $0.message.contains(marker) }) { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledRefreshLogsNothingAndAFailedOneDoes() async {
+        let cancelled = UniqueError()
+        let failed = UniqueError()
+        let (viewModel, repository) = makeSUT(unreadResults: [.failure(cancelled), .failure(failed)])
+        let gate = SignOutGate()
+        hold(repository, call: 1, on: gate)
+
+        // The 60-second loop's task is cancelled on every scene-phase change.
+        let refresh = Task { await viewModel.refresh() }
+        await waitUntil { repository.unreadFetchCount == 1 }
+        refresh.cancel()
+        await gate.open()
+        await refresh.value
+        #expect(await logHolds(cancelled.marker) == false)
+
+        await viewModel.refresh()
+        #expect(await logHolds(failed.marker))
+    }
+
     @Test func refreshSetsTheCount() async {
         let (viewModel, repository) = makeSUT(unreadResults: [.success(3)])
         #expect(viewModel.count == 0)

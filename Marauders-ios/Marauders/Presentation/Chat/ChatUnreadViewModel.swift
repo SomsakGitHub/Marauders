@@ -35,6 +35,8 @@ final class ChatUnreadViewModel {
             guard accepts(sequence) else { return }
             count = answer
         } catch {
+            // A request that was cancelled (the loop's task ends on every scene-phase change) has not failed.
+            if Task.isCancelled { return }
             AppLog.warning("chat", "unread count failed: \(error.localizedDescription)")
         }
     }

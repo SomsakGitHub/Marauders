@@ -160,7 +160,191 @@ struct ChatConversationViewModelTests {
         #expect(viewModel.messages == [only])
     }
 
+    /// Holds the fetches with the call numbers given until their gates open; every other fetch answers at once.
+    private func holdFetches(_ repository: StubChatRepository, _ gates: [Int: SignOutGate]) {
+        repository.beforeFetchReturns = { call in
+            if let gate = gates[call] { await gate.wait() }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledRetryFromAFailureEndsFailedAsBefore() async {
+        let failed = ChatError.serverError(500).localizedDescription
+        let (viewModel, repository, _) = makeSUT(
+            fetchResults: [.failure(ChatError.serverError(500)), .failure(URLError(.cancelled))])
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.state == .failed(failed))
+        let gate = SignOutGate()
+        holdFetch(repository, call: 2, on: gate)
+
+        let retry = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 2 }
+        #expect(viewModel.state == .loading)
+        retry.cancel()
+        await gate.open()
+        await retry.value
+
+        #expect(viewModel.state == .failed(failed))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledLoadThatStartedWhileLoadingGoesBackToWaiting() async {
+        let only = message("hi", at: 1)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [page([only]), .failure(URLError(.cancelled))])
+        let first = SignOutGate()
+        let second = SignOutGate()
+        holdFetches(repository, [1: first, 2: second])
+
+        let loadA = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 1 }
+        let loadB = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 2 }
+        loadB.cancel()
+        await second.open()
+        await loadB.value
+
+        // B started while A was loading, so it goes back to waiting.
+        #expect(viewModel.state == .idle)
+
+        await first.open()
+        await loadA.value
+        #expect(viewModel.state == .loaded)
+        #expect(viewModel.messages == [only])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledLoadNeverOverwritesALoadThatWasApplied() async {
+        let only = message("hi", at: 1)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [page([only]), .failure(URLError(.cancelled))])
+        let first = SignOutGate()
+        let second = SignOutGate()
+        holdFetches(repository, [1: first, 2: second])
+
+        let loadA = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 1 }
+        let loadB = Task { await viewModel.reload() }
+        await waitUntil { repository.fetches.count == 2 }
+        // A's answer lands and is applied; then B is cancelled.
+        await first.open()
+        await loadA.value
+        #expect(viewModel.state == .loaded)
+        loadB.cancel()
+        await second.open()
+        await loadB.value
+
+        #expect(viewModel.state == .loaded)
+        #expect(viewModel.messages == [only])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aLoadStartedWhileAnotherIsLoadingIsNotLost() async {
+        let stale = message("stale", at: 1)
+        let fresh = message("fresh", at: 2)
+        let (viewModel, repository, _) = makeSUT(fetchResults: [page([stale]), page([fresh])])
+        let first = SignOutGate()
+        holdFetch(repository, call: 1, on: first)
+
+        // The screen's task starts, is cancelled by a scene-phase flip and starts again before the first ends.
+        let earlier = Task { await viewModel.loadIfNeeded() }
+        await waitUntil { repository.fetches.count == 1 }
+        #expect(viewModel.state == .loading)
+        await viewModel.loadIfNeeded()
+
+        #expect(repository.fetches.count == 2)
+        #expect(viewModel.state == .loaded)
+        #expect(viewModel.messages == [fresh])
+
+        // The earlier answer is older than the one applied, so it is dropped.
+        await first.open()
+        await earlier.value
+        #expect(viewModel.messages == [fresh])
+    }
+
     // MARK: - Polling
+
+    @Test func aPollAfterAReplacingPollAsksFromTheReplacedPagesNewest() async {
+        let first = message("first", at: 1)
+        let ninth = message("ninth", at: 9)
+        let tenth = message("tenth", at: 10)
+        let (viewModel, repository, _) = await loadedSUT(
+            [first], then: [page([tenth, ninth], hasMore: true), page([])])
+
+        await viewModel.poll()
+        await viewModel.poll()
+
+        #expect(repository.fetches.last?.after == tenth.id)
+    }
+
+    @Test func anEmptyPollKeepsWherePollsAskFrom() async {
+        let first = message("first", at: 1)
+        let second = message("second", at: 2)
+        let (viewModel, repository, _) = await loadedSUT([second, first], then: [page([])])
+
+        await viewModel.poll()
+        await viewModel.poll()
+
+        #expect(repository.fetches.map(\.after) == [nil, second.id, second.id])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryIntoAnEmptyConversationLeavesThePollAskingForTheNewestPage() async {
+        let mine = message("mine", at: 1, fromViewer: true)
+        let (viewModel, repository, _) = await loadedSUT([], then: [page([mine])], sendResults: [.success(mine)])
+        viewModel.setVisible(true)
+        viewModel.draft = "mine"
+        viewModel.send()
+        await waitUntil { viewModel.messages == [mine] }
+
+        await viewModel.poll()
+
+        #expect(repository.fetches.last?.after == nil)
+        #expect(viewModel.messages == [mine])
+    }
+
+    /// An error with a description no other test logs, so the app log can be searched for it.
+    private nonisolated struct UniqueError: LocalizedError {
+        let marker = "chat-test-\(UUID().uuidString)"
+        var errorDescription: String? { marker }
+    }
+
+    /// Whether the app log holds a line with `marker`, given the time `AppLog`'s own task needs to write it.
+    private func logHolds(_ marker: String) async -> Bool {
+        for _ in 0..<20 {
+            if AppLogStore.shared.entries.contains(where: { $0.message.contains(marker) }) { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aCancelledPollOrOlderPageLogsNothing() async {
+        let older = message("older", at: 1)
+        let pollError = UniqueError()
+        let olderError = UniqueError()
+        let (viewModel, repository, _) = await loadedSUT(
+            [older], hasMore: true, then: [.failure(pollError), .failure(olderError)])
+        let gate = SignOutGate()
+        holdFetches(repository, [2: gate, 3: gate])
+
+        let poll = Task { await viewModel.poll() }
+        await waitUntil { repository.fetches.count == 2 }
+        poll.cancel()
+        let loadOlder = Task { await viewModel.loadOlder() }
+        await waitUntil { repository.fetches.count == 3 }
+        loadOlder.cancel()
+        await gate.open()
+        await poll.value
+        await loadOlder.value
+
+        #expect(await logHolds(pollError.marker) == false)
+        #expect(await logHolds(olderError.marker) == false)
+
+        // The same failures, not cancelled, are logged.
+        let shown = UniqueError()
+        repository.fetchResults = [.failure(shown)]
+        await viewModel.poll()
+        #expect(await logHolds(shown.marker))
+    }
 
     @Test func pollAsksOnlyForNewerMessagesAndMergesThem() async {
         let first = message("first", at: 1)
@@ -503,6 +687,25 @@ struct ChatConversationViewModelTests {
         // An older page does not move where the poll asks from.
         await viewModel.poll()
         #expect(repository.fetches.last?.after == third.id)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aReplayedDeliveryOlderThanThePageNeverMovesWhereOlderPagesStart() async {
+        let ninth = message("ninth", at: 9)
+        let tenth = message("tenth", at: 10)
+        // An outbox retry of a message the Worker already stored long ago: answered with its original time.
+        let replayed = message("from long ago", at: 1, fromViewer: true)
+        let (viewModel, repository, _) = await loadedSUT(
+            [tenth, ninth], hasMore: true, then: [page([])], sendResults: [.success(replayed)])
+        viewModel.setVisible(true)
+        viewModel.draft = "from long ago"
+        viewModel.send()
+        await waitUntil { viewModel.messages.contains(replayed) }
+        #expect(viewModel.messages.last == replayed)
+
+        await viewModel.loadOlder()
+
+        #expect(repository.fetches.last?.before == ninth.id)
     }
 
     @Test func aFailedLoadOlderKeepsTheListAndAnotherTryIsAllowed() async {

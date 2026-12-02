@@ -64,6 +64,10 @@ final class ChatConversationViewModel {
     /// the outbox delivered: a message the other person sent just before it is older than it, so a poll from it would
     /// never bring that message. An older page leaves it alone.
     @ObservationIgnored private var pollCursor: UUID?
+    /// Where an older page asks from: the oldest message of the last applied load, reload, replacing poll or older page.
+    /// Never a message the outbox delivered: a repeated send is answered with the message stored long ago, which can be
+    /// older than the whole list, and an older page from it would skip the history in between.
+    @ObservationIgnored private var olderCursor: UUID?
     @ObservationIgnored private var isLoadingOlder = false
     @ObservationIgnored private var isVisible = false
     /// The message the read marker went through last, and the one a request is out for.
@@ -92,8 +96,10 @@ final class ChatConversationViewModel {
         self.sleep = sleep
     }
 
+    /// Loads unless a list or an answer is there. A load still out does not stop it: the screen's task that started it
+    /// may have been cancelled, and the newer answer wins (the older one is dropped by its sequence).
     func loadIfNeeded() async {
-        guard state == .idle else { return }
+        guard state == .idle || state == .loading else { return }
         await reload()
     }
 
@@ -108,6 +114,7 @@ final class ChatConversationViewModel {
             guard accepts(sequence) else { return }
             messages = page.items
             pollCursor = page.items.first?.id
+            olderCursor = page.items.last?.id
             hasMore = page.hasMore
             canSend = page.canSend
             state = .loaded
@@ -115,10 +122,11 @@ final class ChatConversationViewModel {
         } catch {
             guard isCurrent(sequence) else { return }
             // A load that was cancelled (SwiftUI cancels the task that started it when the scene phase changes or the
-            // viewer leaves the screen) has not failed. The state goes back to what it was; a screen with no answer yet
-            // goes back to waiting, so showing it again loads it.
+            // viewer leaves the screen) has not failed. The state goes back to what it was; a first load (idle or
+            // loading before) goes back to waiting, so showing it again loads it. Only while it still says loading: an
+            // answer of another load may have been applied meanwhile.
             if Task.isCancelled {
-                state = before == .loading ? .idle : before
+                if state == .loading { state = before == .loading ? .idle : before }
                 return
             }
             if endsConversation(error) { return }
@@ -127,16 +135,18 @@ final class ChatConversationViewModel {
         }
     }
 
-    /// Fetches the page before the oldest message shown. A failure keeps the list, and the next call tries again.
+    /// Fetches the page before the oldest message fetched (`olderCursor`). A failure keeps the list, and the next call
+    /// tries again.
     func loadOlder() async {
-        guard state == .loaded, hasMore, !isLoadingOlder, let oldest = messages.last else { return }
+        guard state == .loaded, hasMore, !isLoadingOlder, let oldest = olderCursor else { return }
         let sequence = nextSequence()
         isLoadingOlder = true
         defer { isLoadingOlder = false }
         do {
-            let page = try await loadMessages.execute(handle: handle, before: oldest.id)
+            let page = try await loadMessages.execute(handle: handle, before: oldest)
             guard accepts(sequence) else { return }
             let added = merge(page.items)
+            olderCursor = page.items.last?.id ?? olderCursor
             // A page that adds nothing would be asked for again, with the same message, for as long as it shows.
             hasMore = page.hasMore && added
             canSend = page.canSend
@@ -144,6 +154,8 @@ final class ChatConversationViewModel {
         } catch {
             guard isCurrent(sequence) else { return }
             if endsConversation(error) { return }
+            // A request that was cancelled has not failed.
+            if Task.isCancelled { return }
             AppLog.warning("chat", "load older failed: \(error.localizedDescription)")
         }
     }
@@ -160,6 +172,7 @@ final class ChatConversationViewModel {
             if page.hasMore {
                 messages = page.items
                 pollCursor = page.items.first?.id
+                olderCursor = page.items.last?.id
                 hasMore = true
             } else {
                 merge(page.items)
@@ -170,6 +183,7 @@ final class ChatConversationViewModel {
         } catch {
             guard isCurrent(sequence) else { return }
             if endsConversation(error) { return }
+            if Task.isCancelled { return }
             AppLog.warning("chat", "poll failed: \(error.localizedDescription)")
         }
     }
