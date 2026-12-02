@@ -2018,6 +2018,10 @@ final class MaraudersUITests: XCTestCase {
         pause(6)
         XCTAssertEqual(sent.count, 1, "\"On my way\" shows more than once: \(app.debugDescription)")
         XCTAssertFalse(unsent.exists, app.debugDescription)
+
+        // Only a delivered message becomes the conversation's last message: a send stuck going out would not.
+        goBack(app)
+        assertInboxRow(app, handle: "@friend", showsDelivered: "On my way")
     }
 
     /// R27 (a): Message on the profile of someone the viewer follows and who follows them back closes the sheet and
@@ -2052,6 +2056,13 @@ final class MaraudersUITests: XCTestCase {
         pause(6)
         XCTAssertFalse(app.descendants(matching: .any)["chat.unsent"].exists, app.debugDescription)
         XCTAssertEqual(sent.count, 1, "the message shows more than once: \(app.debugDescription)")
+
+        // Only a delivered message becomes the conversation's last message: a send stuck going out would not.
+        goBack(app)
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 10), app.debugDescription)
+        envelope.tap()
+        assertInboxRow(app, handle: "@traveler", showsDelivered: "Hi from the sheet")
     }
 
     /// RF 3: Block from the conversation's "…" asks first, closes the conversation onto the inbox, which says so and no
@@ -2119,6 +2130,23 @@ final class MaraudersUITests: XCTestCase {
         envelope.tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// `handle`'s inbox row previews `text` as its last message, with nothing marked as not sent.
+    @MainActor
+    private func assertInboxRow(
+        _ app: XCUIApplication, handle: String, showsDelivered text: String, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription,
+            file: file, line: line)
+        let row = chatInboxRow(app, handle: handle)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        XCTAssertTrue(
+            row.label.contains(text), "the inbox row reads \"\(row.label)\": \(app.debugDescription)", file: file,
+            line: line)
+        XCTAssertFalse(row.label.contains("Not sent"), "the inbox row reads \"\(row.label)\"", file: file, line: line)
     }
 
     /// The inbox row of `handle`: its label starts with the handle, then the preview.

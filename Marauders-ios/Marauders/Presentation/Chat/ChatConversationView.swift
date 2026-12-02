@@ -314,6 +314,7 @@ struct ChatConversationView: View {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: sendIconSize))
                             .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .disabled(!viewModel.canPost)
                     .accessibilityLabel("Send")

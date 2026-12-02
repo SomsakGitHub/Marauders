@@ -113,11 +113,17 @@ final class MaraudersThaiUITests: XCTestCase {
         XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(envelope.label.hasThaiCharacter, envelope.label)
         XCTAssertFalse(envelope.label.contains("Messages"), envelope.label)
+        // The Profile screen's own title is Thai too: the inbox's must be a different one.
+        let profileTitle = app.navigationBars.firstMatch.identifier
         envelope.tap()
 
         XCTAssertTrue(
             app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription)
         let title = app.navigationBars.firstMatch
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "identifier != %@", profileTitle), object: title)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 10), .completed, app.debugDescription)
+        XCTAssertNotEqual(title.identifier, profileTitle, "the inbox's title is the Profile screen's")
         XCTAssertTrue(title.identifier.hasThaiCharacter, "the inbox's title reads \"\(title.identifier)\"")
         XCTAssertFalse(title.identifier.contains("Messages"), title.identifier)
 

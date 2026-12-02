@@ -352,8 +352,8 @@ final class AppDependencyContainer {
             resolveChatRepository = chatRepository
         } else if AppRuntimeConfiguration.isUITesting {
             // The rejected-session UI tests too: the unread check at launch would end their session before what they
-            // test. `UITEST_CHAT_SEND_FAILS_ONCE` makes the first send fail, so a test can see a message that was not sent and
-            // send it again.
+            // test. `UITEST_CHAT_SEND_FAILS_ONCE` makes the first send fail, so a test can see a message that was not
+            // sent and send it again.
             resolveChatRepository = UITestChatRepository(
                 failsOnce: ProcessInfo.processInfo.arguments.contains("UITEST_CHAT_SEND_FAILS_ONCE"))
         } else {

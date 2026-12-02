@@ -196,6 +196,13 @@ struct ChatCompositionTests {
         #expect(ProfileRoute.path(path, openingChatWith: "@bob") == path)
     }
 
+    @Test func aBareHandleIsTheSamePerson() {
+        let path: [ProfileRoute] = [.chatInbox, .chat(handle: "@alice"), .profile(handle: "@carol")]
+        #expect(ProfileRoute.path(path, openingChatWith: "alice") == [.chatInbox, .chat(handle: "@alice")])
+        let bare: [ProfileRoute] = [.chat(handle: "alice"), .profile(handle: "@carol")]
+        #expect(ProfileRoute.path(bare, openingChatWith: " @Alice") == [.chat(handle: "alice")])
+    }
+
     @Test func theMessageButtonClosesTheSheetAndOpensTheChatInTheProfileTab() {
         let router = AppRouter()
         router.openPublicProfile(handle: "@alice")

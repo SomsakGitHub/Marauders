@@ -56,7 +56,9 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             followerCount: following ? 1 : 0,
             followingCount: 0,
             followedByViewer: following,
-            // Every other account follows the viewer back, so a Follow made here makes Message appear.
+            // Every other account follows the viewer back, so a Follow made here makes Message appear. A profile-only
+            // fact: `followingCount` stays 0, and the follow lists (`UITestFollowListRepository`) and the follows
+            // (`UITestUserFollowRepository`) still say nobody follows the viewer, as their own comments do.
             followsViewer: !isViewer,
             isViewer: isViewer
         )
