@@ -346,8 +346,10 @@ struct ChatOutboxTests {
 
     @Test(.timeLimit(.minutes(1)))
     func orderFollowsWhenItemsWereWrittenNotTheirTimestamps() async {
-        // The clock goes backwards (a time change, say): each item is stamped earlier than the one before it, so a sort
-        // by timestamp, either way, would put them out of the order they were written in.
+        // The clock goes backwards (a time change, say): each item is stamped earlier than the one before it, so the
+        // timestamps run opposite to the written order. Sorted by timestamp ascending, `items(for:)` would come out
+        // reversed and fail its assertion; descending would give exactly the written order and pass it, so only the
+        // `unsentItems` assertion, which expects the reverse, catches a descending sort.
         let clock = BackwardClock(start: Self.fixedDate)
         let (outbox, repository, _) = makeSUT(
             sendResults: [.failure(ChatError.serverError(500))],
