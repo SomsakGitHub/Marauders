@@ -156,12 +156,12 @@ describe("GET /v1/users/:handle: the hidden rule", () => {
       assert.deepEqual(((await res.json()) as { videos: { id: string }[] }).videos.map((video) => video.id), [VIDEO]);
       assert.equal(queries.length, 2, "the account and its clips");
 
-      // A person is hidden by the block test alone, so the account statement reads no reports. Its first placeholder is
-      // `followed_by_viewer`'s, then the handle, then the rule's two.
+      // A person is hidden by the block test alone, so the account statement reads no reports. Its first two placeholders
+      // are `followed_by_viewer`'s and `follows_viewer`'s, then the handle, then the rule's two.
       const account = statement(ACCOUNT);
       assert.ok(account, "no account statement was run");
       assertHiddenRule(account, { viewer, reports: "none" });
-      assert.deepEqual(account.values, [viewer, "@alice", viewer, viewer]);
+      assert.deepEqual(account.values, [viewer, viewer, "@alice", viewer, viewer]);
       assert.match(folded(account.text), blockRule("u.id"));
 
       // The clips of the account asked for: its id, the rule's three places, the page size.

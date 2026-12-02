@@ -1,0 +1,112 @@
+//
+//  ChatRowDisplayTests.swift
+//  MaraudersTests
+//
+
+import Foundation
+import Testing
+
+@testable import Marauders
+
+@MainActor
+struct ChatRowDisplayTests {
+    private let thaiMessage = ChatMessage(body: "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง")
+
+    private func display(
+        _ result: ChatTranslationModel.Result, message: ChatMessage? = nil, showsOriginals: Bool = false
+    ) -> ChatRowDisplay {
+        ChatRowDisplay.make(message: message ?? thaiMessage, result: result, showsOriginals: showsOriginals)
+    }
+
+    // MARK: - Translated
+
+    @Test func aTranslatedMessageShowsTheTranslationWithWhereItCameFrom() {
+        let shown = display(.translated(text: "Hello, how are you today?", fromCode: "th"))
+
+        #expect(shown == ChatRowDisplay(text: "Hello, how are you today?", caption: .translatedFrom(code: "th")))
+    }
+
+    @Test func aTranslationWithNoKnownSourceKeepsANilCode() {
+        let shown = display(.translated(text: "Hello", fromCode: nil))
+
+        #expect(shown == ChatRowDisplay(text: "Hello", caption: .translatedFrom(code: nil)))
+    }
+
+    @Test func showingOriginalsShowsATranslatedMessageAsWrittenWithNoCaption() {
+        let shown = display(.translated(text: "Hello, how are you today?", fromCode: "th"), showsOriginals: true)
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: nil))
+    }
+
+    // MARK: - As written
+
+    @Test func aMessageAsWrittenShowsTheOriginalWithNoCaption() {
+        #expect(display(.asWritten) == ChatRowDisplay(text: thaiMessage.body, caption: nil))
+        #expect(display(.asWritten, showsOriginals: true) == ChatRowDisplay(text: thaiMessage.body, caption: nil))
+    }
+
+    @Test func anEmojiOnlyMessageShowsAsWrittenWithNoCaption() {
+        let emoji = ChatMessage(body: "😀👍")
+
+        #expect(display(.asWritten, message: emoji) == ChatRowDisplay(text: "😀👍", caption: nil))
+    }
+
+    // MARK: - Not translated
+
+    @Test func missingModelsShowTheOriginalWithTheirCaption() {
+        let shown = display(.notTranslated(.modelsNotInstalled(fromCode: "uk")))
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .modelsNotInstalled(fromCode: "uk")))
+    }
+
+    @Test func anUnsupportedPairShowsTheOriginalWithItsCaption() {
+        let shown = display(.notTranslated(.unsupportedPair))
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .unsupportedPair))
+    }
+
+    @Test func aFailedTranslationShowsTheOriginalWithItsCaption() {
+        let shown = display(.notTranslated(.failed))
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .failed))
+    }
+
+    @Test func showingOriginalsKeepsTheReasonAMessageWasNotTranslated() {
+        let shown = display(.notTranslated(.failed), showsOriginals: true)
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .failed))
+    }
+
+    // MARK: - Translating
+
+    @Test func aMessageBeingTranslatedShowsTheOriginalWhileItWaits() {
+        let shown = display(.translating)
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .translating))
+    }
+
+    // MARK: - Caption text
+
+    @Test func aTranslationFromAnUnknownLanguageNeverNamesAnEmptyLanguage() {
+        let text = ChatRowDisplay.Caption.translatedFrom(code: nil).text
+
+        #expect(text == String(localized: "Translated on this iPhone"))
+    }
+
+    @Test func aTranslationFromAKnownLanguageNamesIt() {
+        let text = ChatRowDisplay.Caption.translatedFrom(code: "th").text
+
+        #expect(text == String(localized: "Translated on this iPhone from \(ListeningLanguage.thai.displayName())"))
+    }
+
+    @Test func eachReasonHasItsOwnWordsAndTranslatingHasNone() {
+        #expect(
+            ChatRowDisplay.Caption.modelsNotInstalled(fromCode: "uk").text
+                == String(localized: "Not translated: the language models aren't installed."))
+        #expect(
+            ChatRowDisplay.Caption.unsupportedPair.text
+                == String(localized: "This language pair can't be translated on this iPhone."))
+        #expect(ChatRowDisplay.Caption.failed.text == String(localized: "Couldn't translate this message."))
+        #expect(ChatRowDisplay.Caption.translating.text == nil)
+    }
+}

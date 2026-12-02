@@ -420,6 +420,61 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Update required"].exists)
     }
 
+    // MARK: - Chat
+
+    /// Send and the reading-language header, which the app draws, have a name and a frame of at least 44 × 44, and at the
+    /// largest text size the composer and Send stay on screen. The envelope is a toolbar item: the navigation bar sizes
+    /// it, as it does the system's Sign Out beside it, so it is held to that bar's height and not to 44 points. Its touch
+    /// area is covered by the hit-region audit of `testProfilePassesTheStableAudits` and by the phone check.
+    @MainActor
+    func testTheChatControlsAreAtLeast44PointsAndLabelled() throws {
+        let app = launch()
+        let envelope = toChatEnvelope(app)
+        let signOut = app.buttons["profile.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(envelope.label, "Messages")
+        XCTAssertGreaterThanOrEqual(envelope.frame.width, 44, "envelope is \(envelope.frame.size)")
+        XCTAssertGreaterThanOrEqual(
+            envelope.frame.height, signOut.frame.height,
+            "envelope is \(envelope.frame.size), Sign Out \(signOut.frame.size): \(app.debugDescription)")
+
+        toChatConversation(app)
+        let send = app.buttons["chat.send"]
+        let reading = app.buttons["chat.readingLanguage"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(reading.waitForExistence(timeout: 10), app.debugDescription)
+        assertLabelledAndAtLeast44(send, name: "Send", in: app)
+        assertLabelledAndAtLeast44(reading, name: "reading language", in: app)
+        XCTAssertEqual(send.label, "Send")
+        XCTAssertTrue(reading.label.hasPrefix("Reading in:"), reading.label)
+        // VoiceOver hears who wrote each message: the label stays the text, the value is the sender.
+        let messages = app.descendants(matching: .any).matching(identifier: "chat.message")
+        let mine = messages.matching(NSPredicate(format: "label == %@", "Hi! I'm good, thanks.")).firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(mine.value as? String, "You")
+        let theirs = messages.matching(NSPredicate(format: "value == %@", "@friend")).firstMatch
+        XCTAssertTrue(theirs.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertNotEqual(theirs.label, mine.label)
+        app.terminate()
+
+        let big = launch(textSize: Self.largestText)
+        toChatConversation(big)
+        let window = big.windows.firstMatch.frame
+        let composer = big.descendants(matching: .any)["chat.composer"].firstMatch
+        let bigSend = big.buttons["chat.send"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), big.debugDescription)
+        XCTAssertTrue(bigSend.waitForExistence(timeout: 10), big.debugDescription)
+        for (name, control) in [("composer", composer), ("Send", bigSend)] {
+            XCTAssertTrue(window.contains(control.frame), "\(name) runs off screen at \(control.frame)")
+            XCTAssertTrue(waitUntilHittable(control), "\(name) cannot be reached: \(big.debugDescription)")
+        }
+        assertLabelledAndAtLeast44(bigSend, name: "Send at the largest size", in: big)
+        let shot = XCTAttachment(screenshot: big.screenshot())
+        shot.name = "chat-largest-text"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     // MARK: - Helpers
 
     @MainActor
@@ -572,6 +627,42 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         guard link.exists, link.isHittable else { return false }
         link.tap()
         return app.descendants(matching: .any)["blockedAccounts.row"].waitForExistence(timeout: 15)
+    }
+
+    @MainActor
+    private func assertLabelledAndAtLeast44(
+        _ control: XCUIElement, name: String, in app: XCUIApplication, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let size = control.frame.size
+        XCTAssertFalse(control.label.isEmpty, "\(name) has no label", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(
+            size.width, 44, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(
+            size.height, 44, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
+    }
+
+    /// The Profile tab's envelope, on screen.
+    @MainActor
+    private func toChatEnvelope(_ app: XCUIApplication) -> XCUIElement {
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 25), app.debugDescription)
+        profileTab.tap()
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
+        return envelope
+    }
+
+    /// The envelope, then `@friend`'s conversation from the inbox (the UI-test chat seeds it).
+    @MainActor
+    private func toChatConversation(_ app: XCUIApplication) {
+        toChatEnvelope(app).tap()
+        let row = app.buttons.matching(identifier: "chat.inbox.row")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "@friend")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.conversation"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     /// The Delete Account row is the last of Settings, whose list builds its rows as they come into view: swipes up

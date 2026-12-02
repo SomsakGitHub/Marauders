@@ -5,10 +5,35 @@
 
 import SwiftUI
 
-/// Where a push inside a profile's `NavigationStack` goes: a follower or following list, or another account's profile.
+/// Where a push inside a profile's `NavigationStack` goes: a follower or following list, another account's profile, a
+/// conversation with another account, or the inbox.
 enum ProfileRoute: Hashable {
     case followList(handle: String, kind: FollowListKind)
     case profile(handle: String)
+    case chat(handle: String)
+    case chatInbox
+
+    /// `path` with the conversation with `handle` on top. A conversation the path already holds for that person (the
+    /// viewer left it open and came back another way) is gone back to instead of pushed again: two screens of one
+    /// conversation would take each other's delivered messages away (the outbox hears one screen per handle).
+    static func path(_ path: [ProfileRoute], openingChatWith handle: String) -> [ProfileRoute] {
+        let key = UserHandle.normalized(handle)
+        let open = path.firstIndex { route in
+            guard case .chat(let other) = route else { return false }
+            return UserHandle.normalized(other) == key
+        }
+        guard let open else { return path + [.chat(handle: handle)] }
+        return Array(path[...open])
+    }
+}
+
+/// What the chat screens a profile stack pushes need: their view models, built by the composition root, and the
+/// translations and reading language every chat screen shares.
+struct ChatNavigation {
+    let makeConversationViewModel: (String) -> ChatConversationViewModel
+    let makeInboxViewModel: () -> ChatInboxViewModel
+    let translation: ChatTranslationModel
+    let reading: ChatReadingLanguageStore
 }
 
 /// What the screens that push profiles and lists need. `ContentView` builds it once and hands it down, so the Profile
@@ -18,6 +43,7 @@ struct ProfileNavigation {
     let followsViewModel: UserFollowsViewModel
     let makePublicProfileViewModel: (String) -> PublicProfileViewModel
     let makeFollowListViewModel: (String, FollowListKind) -> FollowListViewModel
+    let chat: ChatNavigation
 }
 
 /// The screen a `ProfileRoute` opens. Every profile stack registers it with `navigationDestination(for:)`, so a push
@@ -32,6 +58,10 @@ struct ProfileRouteDestination: View {
             PublicProfileDestination(handle: handle, navigation: navigation)
         case .followList(let handle, let kind):
             FollowListView(handle: handle, kind: kind, navigation: navigation)
+        case .chat(let handle):
+            ChatConversationDestination(handle: handle, navigation: navigation)
+        case .chatInbox:
+            ChatInboxDestination(navigation: navigation)
         }
     }
 }
@@ -49,5 +79,40 @@ private struct PublicProfileDestination: View {
 
     var body: some View {
         PublicProfileScreen(viewModel: viewModel, authViewModel: authViewModel)
+    }
+}
+
+/// A conversation, kept in `@State` for the same reason.
+private struct ChatConversationDestination: View {
+    @State private var viewModel: ChatConversationViewModel
+    private let navigation: ProfileNavigation
+
+    init(handle: String, navigation: ProfileNavigation) {
+        _viewModel = State(initialValue: navigation.chat.makeConversationViewModel(handle))
+        self.navigation = navigation
+    }
+
+    var body: some View {
+        ChatConversationView(
+            viewModel: viewModel,
+            translation: navigation.chat.translation,
+            reading: navigation.chat.reading,
+            authViewModel: navigation.authViewModel
+        )
+    }
+}
+
+/// The inbox, kept in `@State` for the same reason.
+private struct ChatInboxDestination: View {
+    @State private var viewModel: ChatInboxViewModel
+    private let navigation: ProfileNavigation
+
+    init(navigation: ProfileNavigation) {
+        _viewModel = State(initialValue: navigation.chat.makeInboxViewModel())
+        self.navigation = navigation
+    }
+
+    var body: some View {
+        ChatInboxView(viewModel: viewModel, translation: navigation.chat.translation, reading: navigation.chat.reading)
     }
 }

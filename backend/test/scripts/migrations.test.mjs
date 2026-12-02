@@ -46,11 +46,12 @@ const REAL_NAMES = [
   "022_refresh_tokens.sql",
   "023_feed_video_upload_key.sql",
   "024_reports_blocks_bans.sql",
+  "025_chat.sql",
 ];
 
 // Statements per real file: 001 to 023 measured on 2026-11-19 with the inline algorithm of the old migrate.mjs,
-// 024 counted when it was added.
-const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8];
+// 024 and 025 counted when they were added.
+const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8, 5];
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -114,7 +115,7 @@ function recordedLike(files) {
   return files.map(({ name, sha256 }) => ({ name, sha256 }));
 }
 
-test("lists the 23 real files in numeric order and never 004", async () => {
+test("lists the 24 real files in numeric order and never 004", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   assert.deepEqual(files.map((entry) => entry.name), REAL_NAMES);
   assert.deepEqual(NEVER_MIGRATED, ["004_purge_feed_videos.sql"]);
@@ -135,7 +136,7 @@ test("splits statements as the old script did", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   const statementsPerFile = files.map((entry) => statementsFromSql(entry.text));
   assert.deepEqual(statementsPerFile.map((statements) => statements.length), REAL_STATEMENT_COUNTS);
-  assert.equal(statementsPerFile.flat().length, 60);
+  assert.equal(statementsPerFile.flat().length, 65);
   for (const statement of statementsPerFile.flat()) {
     assert.ok(!statement.includes("--"), "comments are stripped");
     assert.equal(statement, statement.trim());
@@ -153,6 +154,58 @@ test("024 is eight idempotent statements", async () => {
   assert.equal(statements.filter((statement) => /^CREATE (UNIQUE )?INDEX /.test(statement)).length, 5);
   for (const statement of statements) {
     assert.match(statement, /\bIF NOT EXISTS\b/);
+  }
+});
+
+test("025 is five idempotent statements", async () => {
+  const files = await listMigrationFiles(SQL_DIR);
+  const entry = files.find((candidate) => candidate.name === "025_chat.sql");
+  assert.ok(entry, "025_chat.sql exists");
+  const statements = statementsFromSql(entry.text);
+  assert.equal(statements.length, 5);
+  assert.equal(statements.filter((statement) => statement.startsWith("CREATE TABLE ")).length, 2);
+  assert.equal(statements.filter((statement) => /^CREATE (UNIQUE )?INDEX /.test(statement)).length, 3);
+  for (const statement of statements) {
+    assert.match(statement, /\bIF NOT EXISTS\b/);
+  }
+
+  // The rules that Tasks 3 and 4 rely on, read from the statements so that a comment cannot satisfy them.
+  const sql = statements.join("\n");
+  // RF 1: the length is counted in Unicode code points (char_length), as the Worker and the app count it.
+  for (const rule of ["user_low < user_high", "char_length(body) BETWEEN 1 AND 1000"]) {
+    assert.ok(sql.includes(rule), `${rule} is in the statements`);
+  }
+  assert.equal(sql.match(/ON DELETE CASCADE/g)?.length, 4);
+  // Four keys and no fifth: every key goes with the account or the conversation it points at.
+  assert.equal(sql.match(/\bREFERENCES\b/g)?.length, 4);
+  // Inline REFERENCES, so that Postgres names the keys chat_conversations_user_low_fkey and so on, each to its table.
+  for (const [column, table] of [
+    ["user_low", "app_users"],
+    ["user_high", "app_users"],
+    ["conversation_id", "chat_conversations"],
+    ["sender_user_id", "app_users"],
+  ]) {
+    assert.match(sql, new RegExp(`\\b${column} UUID NOT NULL REFERENCES ${table} \\(id\\) ON DELETE CASCADE`));
+  }
+  // A send that is repeated is found by its client id, so every message has one.
+  assert.match(sql, /\bclient_id UUID NOT NULL,/);
+  // The three indexes, each with exactly these columns in this order.
+  for (const index of [
+    "chat_conversations_low_last_idx ON chat_conversations (user_low, last_message_at DESC)",
+    "chat_conversations_high_last_idx ON chat_conversations (user_high, last_message_at DESC)",
+    "chat_messages_conversation_created_idx ON chat_messages (conversation_id, created_at DESC, id DESC)",
+  ]) {
+    assert.ok(
+      statements.includes(`CREATE INDEX IF NOT EXISTS ${index}`),
+      `the statements create the index ${index}`,
+    );
+  }
+  for (const rule of [
+    "UNIQUE (user_low, user_high)",
+    "last_sender_user_id IN (user_low, user_high)",
+    "UNIQUE (conversation_id, sender_user_id, client_id)",
+  ]) {
+    assert.ok(sql.includes(rule), `${rule} is in the statements`);
   }
 });
 

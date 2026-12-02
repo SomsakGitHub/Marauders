@@ -12,6 +12,8 @@ enum APIConfiguration {
     private static let commentLimitMax = 50
     /// The Worker's `FEED_LIMIT_MAX`, which the follower and following lists share.
     private static let followListLimitMax = 50
+    /// The Worker's `CHAT_PAGE_MAX`.
+    private static let chatPageLimitMax = 50
 
     /// HTTPS origin of the Worker (no trailing slash), from `APIBaseURL`: the `MARAUDERS_API_BASE_URL` key of
     /// Info.plist (production in a Release build and, while there is one backend, in a Debug build too), or in a Debug
@@ -206,6 +208,64 @@ enum APIConfiguration {
     static func likeURL(videoID: UUID) throws -> URL {
         let base = try apiBaseURL()
         guard let url = URL(string: "v1/videos/\(videoID.uuidString)/like", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// The viewer's conversations, newest first (GET, Bearer).
+    static func chatsURL() throws -> URL {
+        let base = try apiBaseURL()
+        guard let url = URL(string: "v1/chats", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// How many conversations are unread (GET, Bearer).
+    static func chatUnreadURL() throws -> URL {
+        let base = try apiBaseURL()
+        guard let url = URL(string: "v1/chats/unread", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// The messages of the conversation with `handle`: GET lists them newest first (`limit`, and `before` to page back to
+    /// older ones or `after` to ask for newer ones, never both), POST adds one. Both need a session.
+    static func chatMessagesURL(handle: String, limit: Int? = nil, before: UUID? = nil, after: UUID? = nil) throws
+        -> URL
+    {
+        let base = try apiBaseURL()
+        let encoded = handle.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? handle
+        guard
+            let pathURL = URL(string: "v1/chats/\(encoded)/messages", relativeTo: base),
+            var components = URLComponents(url: pathURL, resolvingAgainstBaseURL: true)
+        else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        var queryItems: [URLQueryItem] = []
+        if let limit {
+            queryItems.append(URLQueryItem(name: "limit", value: String(min(max(limit, 1), chatPageLimitMax))))
+        }
+        if let before {
+            queryItems.append(URLQueryItem(name: "before", value: before.uuidString))
+        }
+        if let after {
+            queryItems.append(URLQueryItem(name: "after", value: after.uuidString))
+        }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        guard let url = components.url else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// The viewer has read the conversation with `handle` (POST `{ throughMessageId }`, Bearer).
+    static func chatReadURL(handle: String) throws -> URL {
+        let base = try apiBaseURL()
+        let encoded = handle.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? handle
+        guard let url = URL(string: "v1/chats/\(encoded)/read", relativeTo: base) else {
             throw APIConfigurationError.invalidBaseURL
         }
         return url

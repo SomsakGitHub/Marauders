@@ -14,6 +14,8 @@ struct PublicProfileScreen: View {
 
     /// Closes the sheet this profile is shown in, or pops it when it was pushed.
     @Environment(\.dismiss) private var dismiss
+    /// Message opens the conversation through this, in the Profile tab, never inside a profile sheet.
+    @Environment(\.openChat) private var onMessage
     @State private var selectedClip: FeedVideo?
     /// A guest's Follow opens sign-in over the profile, so they are still on it once signed in.
     @State private var showingSignIn = false
@@ -173,7 +175,7 @@ struct PublicProfileScreen: View {
             stats
 
             if viewModel.canFollow {
-                followButton
+                actions
                     .padding(.top, 4)
             }
         }
@@ -208,6 +210,40 @@ struct PublicProfileScreen: View {
             ProfileStat(count: viewModel.profile?.videoCount ?? 0, label: "Clips")
                 .accessibilityIdentifier("publicProfile.clipCount")
         }
+    }
+
+    /// Follow, and beside it Message for someone who follows the viewer back. They stack when the text is too large to
+    /// fit them side by side.
+    @ViewBuilder
+    private var actions: some View {
+        if viewModel.canMessage, let onMessage {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    followButton
+                    messageButton(onMessage)
+                }
+                VStack(spacing: 8) {
+                    followButton
+                    messageButton(onMessage)
+                }
+            }
+            .padding(.horizontal, 16)
+        } else {
+            followButton
+        }
+    }
+
+    /// Opens the conversation with this person in the Profile tab (`ContentView` closes a profile sheet first).
+    private func messageButton(_ onMessage: OpenChatAction) -> some View {
+        Button {
+            onMessage(viewModel.profile?.handle ?? viewModel.handle)
+        } label: {
+            Text("Message")
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 140, minHeight: 30)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("publicProfile.message")
     }
 
     /// Red Follow as on TikTok; once followed it turns grey, and tapping it again stops following.

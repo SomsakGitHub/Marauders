@@ -22,6 +22,7 @@ struct ContentView: View {
     let friendLocationsViewModel: FriendLocationsViewModel
     let languageModelsViewModel: LanguageModelsViewModel
     let accountDeletionViewModel: AccountDeletionViewModel
+    let chat: ChatServices
 
     @State private var showingSignIn = false
     @State private var signInDismissalID = 0
@@ -68,11 +69,14 @@ struct ContentView: View {
                 authViewModel: authViewModel,
                 profileViewModel: profileViewModel,
                 navigation: profileNavigation,
+                path: $router.profilePath,
                 onSignIn: { showingSignIn = true }
             )
             .tabItem {
                 Label("Profile", systemImage: "person.crop.circle.fill")
             }
+            // How many conversations are unread; none shows no badge.
+            .badge(chat.unread.count)
             .tag(MainTab.profile)
 
             UploadTabView(
@@ -139,6 +143,15 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(ForegroundLocationReporter.interval))
             }
         }
+        // The unread count is asked for when the app comes to the foreground signed in, then every minute while it stays
+        // there. Nothing runs in the background.
+        .task(id: authViewModel.isSignedIn && scenePhase == .active) {
+            guard authViewModel.isSignedIn, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await chat.unread.refresh()
+                try? await Task.sleep(for: ChatRules.unreadPollInterval)
+            }
+        }
         .onChange(of: authViewModel.isSignedIn) { _, signedIn in
             if signedIn { showingSignIn = false }
             // The profile is dropped on sign-out only; after a sign-in the Profile tab may already be loading the
@@ -153,6 +166,10 @@ struct ContentView: View {
             // The task above asks the Worker about sharing when the viewer signs in, but it can start before this reset,
             // which then drops its answer and leaves the switches waiting for the next ask: ask again.
             if signedIn { Task { await friendLocationsViewModel.refresh() } }
+            // The previous viewer's unread count, unsent messages, drafts and translations, in a task of their own (see
+            // `restartForSessionChange`), and the screens they had pushed on the Profile tab.
+            chat.restartForSessionChange(signedIn: signedIn)
+            router.profilePath = []
             // The feed is reset and loaded again in a task of its own: SwiftUI runs this handler from inside the
             // next write to an observed model, and a reset inside the feed's own write (of `loadState` in
             // `reload()`) left the spinner on for good.
@@ -177,6 +194,9 @@ struct ContentView: View {
                 onClose: { showingDeleteAccount = false }
             )
         }
+        // Outside the sheets, so a profile sheet's Message button has it too: it closes the sheet, selects the Profile
+        // tab and opens the conversation on that tab's stack.
+        .environment(\.openChat, OpenChatAction(open: { router.openChat(handle: $0) }))
     }
 
     /// A test user of the Simulator's sign in has no Apple ID to confirm a deletion with, so a Simulator build offers
@@ -210,7 +230,8 @@ struct ContentView: View {
         followsViewModel: container.followsViewModel,
         friendLocationsViewModel: container.friendLocationsViewModel,
         languageModelsViewModel: container.languageModelsViewModel,
-        accountDeletionViewModel: container.accountDeletionViewModel
+        accountDeletionViewModel: container.accountDeletionViewModel,
+        chat: container.chat
     )
     .environment(\.dubbingViewModelFactory, DubbingViewModelFactory(make: { container.makeDubbingViewModel() }))
     .environment(\.listeningLanguageAvailability, container.listeningLanguageAvailability)
@@ -218,4 +239,5 @@ struct ContentView: View {
     .environment(\.listeningLanguagePicker, container.listeningLanguagePicker)
     .environment(\.videoThumbnailLoader, container.videoThumbnailLoader)
     .environment(\.moderationViewModel, container.moderationViewModel)
+    .environment(\.chatUnreadViewModel, container.chat.unread)
 }

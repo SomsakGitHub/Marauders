@@ -35,12 +35,13 @@ function json(body: unknown, status = 200): Response {
  * Comment text as stored: trimmed (JavaScript's `trim()` leaves a U+0085 at either end; only the app trims that), no
  * control characters other than tab and line breaks (the C0 and C1 controls and DEL are dropped; U+0085 stays, it is a
  * line break). Null when it is empty, has nothing a reader can see (only zero-width or filler characters), contains
- * an unpaired surrogate, or is too long. Only the first 10 line breaks are kept; the rest become spaces.
+ * an unpaired surrogate, or is longer than `maxChars` code points (a comment's 500 unless a caller, the chat, gives
+ * its own). Only the first 10 line breaks are kept; the rest become spaces.
  */
-export function normalizeCommentBody(raw: unknown): string | null {
+export function normalizeCommentBody(raw: unknown, maxChars: number = COMMENT_MAX_CHARS): string | null {
   if (typeof raw !== "string") return null;
   const body = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f]/g, "").trim();
-  if (!body || [...body].length > COMMENT_MAX_CHARS) return null;
+  if (!body || [...body].length > maxChars) return null;
   if (UNPAIRED_SURROGATE_RE.test(body) || !VISIBLE_CHARACTER_RE.test(body)) return null;
   // A break that became a space can sit at the edge of the text, so trim once more.
   return limitLineBreaks(body).trim();

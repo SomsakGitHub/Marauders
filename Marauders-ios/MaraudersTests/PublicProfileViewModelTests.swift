@@ -80,10 +80,12 @@ struct PublicProfileViewModelTests {
 
     // MARK: - Follow
 
-    private func friend(following: Bool? = false, followers: Int? = 3, isViewer: Bool? = false) -> PublicUserProfile {
+    private func friend(
+        following: Bool? = false, followers: Int? = 3, isViewer: Bool? = false, followsViewer: Bool? = nil
+    ) -> PublicUserProfile {
         PublicUserProfile(
             handle: "@friend", followerCount: followers, followingCount: followers == nil ? nil : 5,
-            followedByViewer: following, isViewer: isViewer
+            followedByViewer: following, followsViewer: followsViewer, isViewer: isViewer
         )
     }
 
@@ -224,6 +226,81 @@ struct PublicProfileViewModelTests {
         #expect(viewModel.followerCount == 4)
     }
 
+    // MARK: - Message
+
+    /// Two people who follow each other may write to each other: the viewer follows the account, and it follows back.
+    @Test func anAccountThatFollowsTheViewerBackCanBeMessaged() async {
+        let (viewModel, _, _) = makeFollowingSUT(friend(following: true, followsViewer: true))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(viewModel.canMessage)
+    }
+
+    @Test func anAccountThatDoesNotFollowTheViewerBackCannotBeMessaged() async {
+        let (viewModel, _, _) = makeFollowingSUT(friend(following: true, followsViewer: false))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(!viewModel.canMessage)
+    }
+
+    @Test func anAccountTheViewerDoesNotFollowCannotBeMessagedEvenIfItFollowsTheViewer() async {
+        let (viewModel, _, _) = makeFollowingSUT(friend(following: false, followsViewer: true))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(!viewModel.canMessage)
+    }
+
+    /// A Worker that predates the field sends nothing, so nothing is known about the account: no Message.
+    @Test func aProfileFromAWorkerWithoutFollowsViewerOffersNoMessage() async {
+        let (viewModel, _, _) = makeFollowingSUT(friend(following: true, followsViewer: nil))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(!viewModel.canMessage)
+    }
+
+    @Test func theViewersOwnProfileOffersNoMessage() async {
+        let (viewModel, _, _) = makeFollowingSUT(friend(following: true, isViewer: true, followsViewer: true))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(!viewModel.canMessage)
+    }
+
+    /// What counts is whether the viewer follows the account now, not what the profile loaded with: unfollowing on this
+    /// screen takes Message away at once, before the Worker has answered, and it stays away after.
+    @Test func unfollowingOnThisScreenTakesMessageAway() async {
+        let (viewModel, follows, _) = makeFollowingSUT(
+            friend(following: true, followsViewer: true),
+            results: [
+                .success(UserFollowChange(following: false, followerCount: 2, viewerFollowingCount: 0))
+            ])
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.canMessage)
+
+        viewModel.toggleFollow()
+        #expect(!viewModel.canMessage)
+
+        await waitUntilIdle(follows)
+        #expect(!viewModel.canMessage)
+    }
+
+    /// And a follow made on this screen brings it in, as the account already follows the viewer back.
+    @Test func followingOnThisScreenBringsMessageIn() async {
+        let (viewModel, follows, _) = makeFollowingSUT(friend(following: false, followsViewer: true))
+        await viewModel.loadIfNeeded()
+        #expect(!viewModel.canMessage)
+
+        viewModel.toggleFollow()
+        #expect(viewModel.canMessage)
+
+        await waitUntilIdle(follows)
+        #expect(viewModel.canMessage)
+    }
+
     // MARK: - A clip the viewer reported
 
     private func clip(_ name: String) -> FeedVideo {
@@ -251,6 +328,23 @@ struct PublicProfileViewModelTests {
                 == PublicUserProfile(
                     handle: "@friend", country: "TH", avatarURL: avatar, videoCount: 3, videos: [clips[0], clips[2]],
                     followerCount: 4, followingCount: 5, followedByViewer: true, isViewer: false))
+    }
+
+    /// The profile is rebuilt field by field without the clip; one it forgot to carry over would take Message away.
+    @Test func aReportedClipLeavesCanMessageAsItWas() async {
+        let clips = [clip("a"), clip("b")]
+        let (viewModel, _, _) = makeFollowingSUT(
+            PublicUserProfile(
+                handle: "@friend", videoCount: 2, videos: clips, followerCount: 4, followingCount: 5,
+                followedByViewer: true, followsViewer: true, isViewer: false))
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.canMessage)
+
+        viewModel.apply([.clip(clips[0].id)])
+
+        #expect(viewModel.clips.map(\.id) == [clips[1].id])
+        #expect(viewModel.profile?.followsViewer == true)
+        #expect(viewModel.canMessage)
     }
 
     @Test func effectsThatNameNoClipOfTheGridChangeNothing() async {

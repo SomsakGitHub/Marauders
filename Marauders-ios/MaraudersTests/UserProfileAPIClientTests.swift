@@ -209,6 +209,28 @@ struct UserProfileAPIClientTests {
         #expect(profile.isViewer == false)
     }
 
+    /// Whether the account follows the viewer back is what lets the profile offer Message. A Worker that predates the
+    /// field sends nothing, which is not the same as false.
+    @Test func fetchPublicProfileDecodesWhetherTheAccountFollowsTheViewerBack() async throws {
+        let cases: [(payload: String, expected: Bool?)] = [
+            (#"{"handle":"@friend","videoCount":0,"videos":[],"followedByViewer":true,"followsViewer":true}"#, true),
+            (#"{"handle":"@friend","videoCount":0,"videos":[],"followedByViewer":true,"followsViewer":false}"#, false),
+            (#"{"handle":"@friend","videoCount":0,"videos":[],"followedByViewer":true}"#, nil),
+        ]
+        for (payload, expected) in cases {
+            let session = StubURLSessionFactory.make { request in
+                (StubURLSessionFactory.httpResponse(for: request, statusCode: 200), Data(payload.utf8))
+            }
+            defer { StubURLSessionFactory.reset(session) }
+
+            let profile = try await UserProfileAPIClient(session: session, authorization: Self.authorization)
+                .fetchPublicProfile(handle: "@friend")
+
+            #expect(profile.followsViewer == expected, "\(payload)")
+            #expect(profile.followedByViewer == true, "the other follow field is read on its own: \(payload)")
+        }
+    }
+
     /// The Worker refuses a bad session even on this public read; the profile is still shown, as a guest sees it.
     @Test func aRejectedSessionReadsThePublicProfileAsAGuest() async throws {
         let payload =

@@ -58,8 +58,9 @@ nonisolated enum CommentRules {
         text.unicodeScalars.count
     }
 
-    /// The text to send: surrounding whitespace removed. Nil when nothing a reader could see is left or it is too long.
-    static func normalized(_ raw: String) -> String? {
+    /// The text to send: surrounding whitespace removed. Nil when nothing a reader could see is left or it is longer than
+    /// `maxCharacters`, which is a comment's limit unless a caller with its own passes it (a chat message, `ChatRules`).
+    static func normalized(_ raw: String, maxCharacters: Int = CommentRules.maxCharacters) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hasVisibleCharacter(trimmed), characterCount(trimmed) <= maxCharacters else { return nil }
         return trimmed

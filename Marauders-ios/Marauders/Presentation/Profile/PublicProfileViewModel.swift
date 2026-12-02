@@ -47,6 +47,13 @@ final class PublicProfileViewModel {
         return follows?.isFollowing(profile.handle, fallback: loaded) ?? loaded
     }
 
+    /// Whether the profile offers Message: the viewer follows the account now (a follow made on this screen counts, as
+    /// it does for the Follow button) and the account follows the viewer back. A nil `followsViewer` (a Worker that
+    /// predates it) is not known, so Message is not offered.
+    var canMessage: Bool {
+        canFollow && isFollowing && profile?.followsViewer == true
+    }
+
     /// Nil from a Worker that predates follows.
     var followerCount: Int? {
         guard let profile else { return nil }
@@ -107,6 +114,7 @@ final class PublicProfileViewModel {
             followerCount: current.followerCount,
             followingCount: current.followingCount,
             followedByViewer: current.followedByViewer,
+            followsViewer: current.followsViewer,
             isViewer: current.isViewer
         )
     }

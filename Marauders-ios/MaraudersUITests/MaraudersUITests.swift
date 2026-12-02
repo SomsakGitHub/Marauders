@@ -1900,6 +1900,329 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["publicProfile.clip"].exists, "a guest's tap reported nothing")
     }
 
+    // MARK: - Chat
+
+    /// The UI-test chat (`UITestChatRepository`) has `@friend`, whose last message is unread, and `@olena`, read. The
+    /// Profile tab counts the unread conversation, the envelope opens the inbox with a dot on `@friend`, and reading
+    /// `@friend` takes the dot and the tab's count away.
+    @MainActor
+    func testTheInboxListsConversationsAndTheProfileTabCountsWhatIsUnread() throws {
+        let app = launchApp()
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(
+            // XCUITest reads a tab's `.badge(1)` as the value "1 item".
+            waitUntilValue(profileTab, is: "1 item"),
+            "the Profile tab reads \(String(describing: profileTab.value)): \(app.debugDescription)")
+
+        openChatInbox(app)
+        let friend = chatInboxRow(app, handle: "@friend")
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(chatInboxRow(app, handle: "@olena").exists, app.debugDescription)
+        let dots = app.descendants(matching: .any).matching(identifier: "chat.inbox.unread")
+        XCTAssertEqual(dots.count, 1, app.debugDescription)
+        let dot = dots.firstMatch
+        XCTAssertEqual(dot.label, "Unread")
+        XCTAssertTrue(
+            friend.frame.minY <= dot.frame.midY && dot.frame.midY <= friend.frame.maxY,
+            "the dot is on @friend's row: \(app.debugDescription)")
+        attachFeedScreenshot(app, name: "chat-inbox-unread")
+
+        friend.tap()
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").waitForExistence(timeout: 10), app.debugDescription)
+        goBack(app)
+
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(dot), "the dot is still on @friend: \(app.debugDescription)")
+        XCTAssertTrue(
+            waitUntilNoValue(profileTab),
+            "the Profile tab still reads \(String(describing: profileTab.value)): \(app.debugDescription)")
+    }
+
+    /// RF 4: `@friend`'s Thai messages read in English with a caption that says so; the viewer's own has none. Show
+    /// originals puts the Thai back without captions, and Translate all brings the English back.
+    @MainActor
+    func testAConversationShowsTheOtherPersonsMessageInTheReadersLanguageAndTheOriginalOnRequest() throws {
+        let app = launchApp()
+        openChatInbox(app)
+        openConversation(app, handle: "@friend")
+
+        let captions = app.descendants(matching: .any).matching(identifier: "chat.translatedFrom")
+        XCTAssertTrue(captions.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilCount(captions, is: 2), app.debugDescription)
+        for index in 0..<captions.count {
+            XCTAssertEqual(captions.element(boundBy: index).label, "Translated on this iPhone from Thai")
+        }
+        XCTAssertTrue(chatMessage(app, "Hello! How are you today?").exists, app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").exists, app.debugDescription)
+        let own = chatMessage(app, "Hi! I'm good, thanks.")
+        XCTAssertTrue(own.exists, app.debugDescription)
+        for index in 0..<captions.count {
+            let caption = captions.element(boundBy: index).frame
+            XCTAssertFalse(
+                caption.minY >= own.frame.maxY && caption.minY - own.frame.maxY < 12,
+                "a caption sits under the viewer's own message: \(app.debugDescription)")
+        }
+        attachFeedScreenshot(app, name: "chat-translated")
+
+        let toggle = app.buttons["chat.showOriginals"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(toggle.label, "Show originals")
+        toggle.tap()
+        XCTAssertTrue(
+            chatMessage(app, "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "ดีใจที่ได้คุยกัน").exists, app.debugDescription)
+        XCTAssertTrue(own.exists, app.debugDescription)
+        XCTAssertTrue(waitUntilCount(captions, is: 0), app.debugDescription)
+        XCTAssertFalse(chatMessage(app, "Hello! How are you today?").exists, app.debugDescription)
+        XCTAssertTrue(waitUntilLabel(toggle, is: "Translate all"), app.debugDescription)
+
+        toggle.tap()
+        XCTAssertTrue(chatMessage(app, "Hello! How are you today?").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").exists, app.debugDescription)
+        XCTAssertTrue(waitUntilCount(captions, is: 2), app.debugDescription)
+        XCTAssertFalse(chatMessage(app, "ดีใจที่ได้คุยกัน").exists, app.debugDescription)
+    }
+
+    /// RF 2: a send that fails stays on screen as "Not sent. Tap to retry.", the inbox says so, and it is still there
+    /// when the conversation opens again; a tap sends it, and it shows once.
+    @MainActor
+    func testSendingShowsTheMessageAndAFailedSendStaysUntilItIsRetried() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_SEND_FAILS_ONCE"])
+        openChatInbox(app)
+        openConversation(app, handle: "@friend")
+
+        sendChatMessage(app, "On my way")
+        let unsent = app.descendants(matching: .any)["chat.unsent"]
+        XCTAssertTrue(unsent.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(unsent.label, "On my way")
+        XCTAssertEqual(unsent.value as? String, "Not sent. Tap to retry.")
+        attachFeedScreenshot(app, name: "chat-not-sent")
+
+        goBack(app)
+        let friend = chatInboxRow(app, handle: "@friend")
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(
+            friend.label.contains("Not sent: On my way"),
+            "the inbox row reads \"\(friend.label)\": \(app.debugDescription)")
+
+        friend.tap()
+        XCTAssertTrue(unsent.waitForExistence(timeout: 10), "the unsent message is gone: \(app.debugDescription)")
+        XCTAssertEqual(unsent.label, "On my way")
+
+        unsent.tap()
+        XCTAssertTrue(waitUntilGone(unsent), app.debugDescription)
+        let sent = chatMessages(app, "On my way")
+        XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        // Past one 5-second poll, so a copy the poll brought in would show too.
+        pause(6)
+        XCTAssertEqual(sent.count, 1, "\"On my way\" shows more than once: \(app.debugDescription)")
+        XCTAssertFalse(unsent.exists, app.debugDescription)
+
+        // Only a delivered message becomes the conversation's last message: a send stuck going out would not.
+        goBack(app)
+        assertInboxRow(app, handle: "@friend", showsDelivered: "On my way")
+    }
+
+    /// R27 (a): Message on the profile of someone the viewer follows and who follows them back closes the sheet and
+    /// opens the conversation in the Profile tab, where a message can be sent.
+    @MainActor
+    func testAMutualFollowsProfileOffersMessageAndTheChatOpensInTheProfileTab() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+        let follow = app.buttons["publicProfile.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.buttons["publicProfile.message"].exists, "Message waits for a mutual follow")
+        follow.tap()
+        XCTAssertTrue(waitUntilLabel(follow, is: "Following"), app.debugDescription)
+
+        let message = app.buttons["publicProfile.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(message.label, "Message")
+        message.tap()
+
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["publicProfile.root"]),
+            "the profile sheet is still open: \(app.debugDescription)")
+        let conversation = app.descendants(matching: .any)["chat.conversation"]
+        XCTAssertTrue(conversation.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.tabBars.buttons["Profile"].isSelected, app.debugDescription)
+        XCTAssertTrue(app.navigationBars["@traveler"].exists, app.debugDescription)
+        attachFeedScreenshot(app, name: "chat-from-profile")
+
+        sendChatMessage(app, "Hi from the sheet")
+        let sent = chatMessages(app, "Hi from the sheet")
+        XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        pause(6)
+        XCTAssertFalse(app.descendants(matching: .any)["chat.unsent"].exists, app.debugDescription)
+        XCTAssertEqual(sent.count, 1, "the message shows more than once: \(app.debugDescription)")
+
+        // Only a delivered message becomes the conversation's last message: a send stuck going out would not.
+        goBack(app)
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 10), app.debugDescription)
+        envelope.tap()
+        assertInboxRow(app, handle: "@traveler", showsDelivered: "Hi from the sheet")
+    }
+
+    /// RF 3: Block from the conversation's "…" asks first, closes the conversation onto the inbox, which says so and no
+    /// longer lists the person.
+    @MainActor
+    func testBlockingFromTheConversationClosesItAndDropsItFromTheInbox() throws {
+        let app = launchApp()
+        openChatInbox(app)
+        openConversation(app, handle: "@friend")
+
+        chooseFromMore(app, button: "chat.more", identifier: "moderation.block", label: "Block @friend")
+        confirmBlock(app, handle: "@friend")
+
+        let banner = moderationBanner(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(banner.label, "Blocked @friend. You can undo this in Settings.")
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["chat.conversation"]),
+            "the conversation is still open: \(app.debugDescription)")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.inbox"].exists, app.debugDescription)
+        attachFeedScreenshot(app, name: "chat-blocked")
+        XCTAssertTrue(waitUntilGone(chatInboxRow(app, handle: "@friend")), app.debugDescription)
+        XCTAssertTrue(chatInboxRow(app, handle: "@olena").exists, app.debugDescription)
+    }
+
+    /// The header says the reading language; Thai shows `@friend`'s messages as written with no caption, and English
+    /// translates them again.
+    @MainActor
+    func testTheReadingLanguageCanBeChangedFromTheConversation() throws {
+        let app = launchApp()
+        openChatInbox(app)
+        openConversation(app, handle: "@friend")
+
+        let reading = app.buttons["chat.readingLanguage"]
+        XCTAssertTrue(reading.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(reading.label, "Reading in: English", "a launch starts with no saved choice")
+        let captions = app.descendants(matching: .any).matching(identifier: "chat.translatedFrom")
+        XCTAssertTrue(waitUntilCount(captions, is: 2), app.debugDescription)
+
+        chooseReadingLanguage(app, "Thai")
+        XCTAssertTrue(waitUntilLabel(reading, is: "Reading in: Thai"), app.debugDescription)
+        XCTAssertTrue(
+            chatMessage(app, "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "ดีใจที่ได้คุยกัน").exists, app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Hi! I'm good, thanks.").exists, app.debugDescription)
+        XCTAssertTrue(waitUntilCount(captions, is: 0), app.debugDescription)
+        XCTAssertFalse(app.buttons["chat.showOriginals"].exists, "nothing is translated, so nothing has an original")
+        attachFeedScreenshot(app, name: "chat-reading-thai")
+
+        chooseReadingLanguage(app, "English")
+        XCTAssertTrue(waitUntilLabel(reading, is: "Reading in: English"), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Hello! How are you today?").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").exists, app.debugDescription)
+        XCTAssertTrue(waitUntilCount(captions, is: 2), app.debugDescription)
+    }
+
+    /// The Profile tab, then the envelope at the leading side of its navigation bar: the inbox.
+    @MainActor
+    private func openChatInbox(_ app: XCUIApplication) {
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15), app.debugDescription)
+        profileTab.tap()
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
+        envelope.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// `handle`'s inbox row previews `text` as its last message, with nothing marked as not sent.
+    @MainActor
+    private func assertInboxRow(
+        _ app: XCUIApplication, handle: String, showsDelivered text: String, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.inbox"].waitForExistence(timeout: 10), app.debugDescription,
+            file: file, line: line)
+        let row = chatInboxRow(app, handle: handle)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        XCTAssertTrue(
+            row.label.contains(text), "the inbox row reads \"\(row.label)\": \(app.debugDescription)", file: file,
+            line: line)
+        XCTAssertFalse(row.label.contains("Not sent"), "the inbox row reads \"\(row.label)\"", file: file, line: line)
+    }
+
+    /// The inbox row of `handle`: its label starts with the handle, then the preview.
+    @MainActor
+    private func chatInboxRow(_ app: XCUIApplication, handle: String) -> XCUIElement {
+        app.buttons.matching(identifier: "chat.inbox.row")
+            .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", handle, "\(handle), "))
+            .firstMatch
+    }
+
+    /// Opens `handle`'s conversation from the inbox and waits for its messages.
+    @MainActor
+    private func openConversation(_ app: XCUIApplication, handle: String) {
+        let row = chatInboxRow(app, handle: handle)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.conversation"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(identifier: "chat.message").firstMatch.waitForExistence(
+                timeout: 10), app.debugDescription)
+    }
+
+    /// Every message bubble that reads `text`.
+    @MainActor
+    private func chatMessages(_ app: XCUIApplication, _ text: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: "chat.message")
+            .matching(NSPredicate(format: "label == %@", text))
+    }
+
+    @MainActor
+    private func chatMessage(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        chatMessages(app, text).firstMatch
+    }
+
+    /// Types `text` in the composer and taps Send.
+    @MainActor
+    private func sendChatMessage(_ app: XCUIApplication, _ text: String) {
+        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        composer.tap()
+        composer.typeText(text)
+        let send = app.buttons["chat.send"]
+        XCTAssertTrue(waitUntilEnabled(send), app.debugDescription)
+        send.tap()
+    }
+
+    /// Opens the reading-language menu and picks `language` by its English name.
+    @MainActor
+    private func chooseReadingLanguage(_ app: XCUIApplication, _ language: String) {
+        app.buttons["chat.readingLanguage"].tap()
+        let item = app.buttons[language].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        item.tap()
+    }
+
+    @MainActor
+    private func waitUntilCount(_ query: XCUIElementQuery, is count: Int, timeout: TimeInterval = 10) -> Bool {
+        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count), object: query)
+        return XCTWaiter().wait(for: [matches], timeout: timeout) == .completed
+    }
+
+    /// A tab with no badge has no value.
+    @MainActor
+    private func waitUntilNoValue(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        let none = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == nil OR value == ''"), object: element)
+        return XCTWaiter().wait(for: [none], timeout: timeout) == .completed
+    }
+
+    /// Lets time pass with nothing to wait for, so something that would happen later has the chance to.
+    @MainActor
+    private func pause(_ seconds: TimeInterval) {
+        _ = XCTWaiter().wait(for: [XCTestExpectation(description: "pause")], timeout: seconds)
+    }
+
     // MARK: - Blocked accounts
 
     /// Settings builds its rows as they come into view, and the Account section is its last: swipes up until `row` can

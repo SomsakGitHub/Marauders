@@ -7,10 +7,10 @@ const PROFILE_VIDEO_LIMIT = 50;
 
 /**
  * Public profile by handle — viewable without authentication (TikTok-style). `viewerID` is the signed-in viewer asking,
- * or null for a guest: it decides `followedByViewer` and `isViewer`, and what the viewer cannot see. An account that has a
- * block with the viewer, in either direction, is `profile not found` (the same answer as for an account that does not
- * exist, with no clips asked for), and a clip the viewer reported is left out of the clips. Otherwise everyone sees the
- * same profile.
+ * or null for a guest: it decides `followedByViewer`, `followsViewer` (the account follows the viewer back, so the app
+ * may offer Message) and `isViewer`, and what the viewer cannot see. An account that has a block with the viewer, in
+ * either direction, is `profile not found` (the same answer as for an account that does not exist, with no clips asked
+ * for), and a clip the viewer reported is left out of the clips. Otherwise everyone sees the same profile.
  */
 export async function handlePublicProfileGet(
   _request: Request,
@@ -59,6 +59,7 @@ export async function handlePublicProfileGet(
       followerCount: account.followerCount,
       followingCount: account.followingCount,
       followedByViewer: account.followedByViewer,
+      followsViewer: account.followsViewer,
       isViewer,
       videos,
     });

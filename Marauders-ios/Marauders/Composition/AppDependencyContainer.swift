@@ -60,6 +60,10 @@ final class AppDependencyContainer {
     private let profileRepository: UserProfileRepository
     private let commentRepository: CommentRepository
     private let followListRepository: FollowListRepository
+    /// The unread count, the outbox, the translations and the reading language that every chat screen shares.
+    /// `AppRootView` hands them to the app shell and puts the unread count in the environment.
+    let chat: ChatServices
+    private let chatRepository: ChatRepository
     /// The uploader this container talks to; none under UI tests, whose uploader never uploads.
     private let backgroundUploader: BackgroundClipUploader?
 
@@ -75,6 +79,7 @@ final class AppDependencyContainer {
         accountDeletionRepository: AccountDeletionRepository? = nil,
         reportRepository: ReportRepository? = nil,
         userBlockRepository: UserBlockRepository? = nil,
+        chatRepository: ChatRepository? = nil,
         sessionStores: (
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
@@ -342,6 +347,34 @@ final class AppDependencyContainer {
             blocked: blockedHandles
         )
 
+        let resolveChatRepository: ChatRepository
+        if let chatRepository {
+            resolveChatRepository = chatRepository
+        } else if AppRuntimeConfiguration.isUITesting {
+            // The rejected-session UI tests too: the unread check at launch would end their session before what they
+            // test. `UITEST_CHAT_SEND_FAILS_ONCE` makes the first send fail, so a test can see a message that was not
+            // sent and send it again.
+            resolveChatRepository = UITestChatRepository(
+                failsOnce: ProcessInfo.processInfo.arguments.contains("UITEST_CHAT_SEND_FAILS_ONCE"))
+        } else {
+            resolveChatRepository = DefaultChatRepository(
+                apiClient: ChatAPIClient(client: transport, authorization: apiAuthorization))
+        }
+        self.chatRepository = resolveChatRepository
+        // The simulator cannot translate, so UI tests get an engine that answers by itself, and finds the language too.
+        let chatTranslation =
+            AppRuntimeConfiguration.isUITesting
+            ? ChatTranslationModel(engine: UITestChatTranslationEngine(), detectsThroughEngine: true)
+            : ChatTranslationModel(engine: AppleChatTranslationEngine())
+        let chat = ChatServices(
+            unread: ChatUnreadViewModel(load: LoadChatUnreadCountUseCase(repository: resolveChatRepository)),
+            outbox: ChatOutbox(send: SendChatMessageUseCase(repository: resolveChatRepository)),
+            translation: chatTranslation,
+            // The one listening store the rest of the app reads: a viewer who never chose a chat language reads chat
+            // in the language they listen in.
+            reading: ChatReadingLanguageStore.forApp(defaults: viewerDefaults, listening: listeningLanguageStore))
+        self.chat = chat
+
         coordinator = AppCoordinator(
             router: router,
             feedViewModel: feedViewModel,
@@ -369,6 +402,10 @@ final class AppDependencyContainer {
                 friendLocationsViewModel?.removeFriend(handle: handle)
                 await feedViewModel?.removeClips(byAuthor: handle)
             }
+            // What the viewer had not sent them goes, and the count no longer counts their conversation. The inbox
+            // hides their row by itself, through the blocked handles.
+            chat.outbox.discard(handle: handle)
+            Task { await chat.unread.refresh() }
         }
         followsViewModel.onViewerFollowingCountChange = { [weak profileViewModel] count in
             profileViewModel?.applyFollowingCount(count)
@@ -453,6 +490,31 @@ final class AppDependencyContainer {
         )
     }
 
+    /// One conversation, for the screen that shows it. A read marker that goes through asks for the unread count again,
+    /// so the badge follows what the viewer read.
+    func makeChatConversationViewModel(handle: String) -> ChatConversationViewModel {
+        let viewModel = ChatConversationViewModel(
+            handle: handle,
+            loadMessages: LoadChatMessagesUseCase(repository: chatRepository),
+            markRead: MarkChatReadUseCase(repository: chatRepository),
+            outbox: chat.outbox
+        )
+        viewModel.onUnreadChanged = { [unread = chat.unread] in
+            Task { await unread.refresh() }
+        }
+        return viewModel
+    }
+
+    /// A new inbox for each screen that shows one (the screen keeps it); its answer sets the shared unread count.
+    func makeChatInboxViewModel() -> ChatInboxViewModel {
+        ChatInboxViewModel(
+            load: LoadChatInboxUseCase(repository: chatRepository),
+            outbox: chat.outbox,
+            blocked: blockedHandles,
+            unread: chat.unread
+        )
+    }
+
     /// What the screens that push profiles and follower lists need, in one value for the Profile tab and the profile
     /// sheet, so both push the same screens against the same follows and the same session.
     var profileNavigation: ProfileNavigation {
@@ -460,7 +522,13 @@ final class AppDependencyContainer {
             authViewModel: authViewModel,
             followsViewModel: followsViewModel,
             makePublicProfileViewModel: { [self] in makePublicProfileViewModel(handle: $0) },
-            makeFollowListViewModel: { [self] in makeFollowListViewModel(handle: $0, kind: $1) }
+            makeFollowListViewModel: { [self] in makeFollowListViewModel(handle: $0, kind: $1) },
+            chat: ChatNavigation(
+                makeConversationViewModel: { [self] in makeChatConversationViewModel(handle: $0) },
+                makeInboxViewModel: { [self] in makeChatInboxViewModel() },
+                translation: chat.translation,
+                reading: chat.reading
+            )
         )
     }
 
