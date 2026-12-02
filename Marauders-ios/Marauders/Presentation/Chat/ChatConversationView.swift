@@ -132,6 +132,7 @@ struct ChatConversationView: View {
                         ChatMessageRow(
                             display: display(of: message),
                             fromViewer: message.fromViewer,
+                            otherHandle: viewModel.handle,
                             onDownload: { download(for: message) },
                             onRetry: { retryTranslation(of: message) }
                         )

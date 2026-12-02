@@ -3590,6 +3590,16 @@
         }
       }
     },
+    "You" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คุณ"
+          }
+        }
+      }
+    },
     "You can't follow yourself" : {
       "localizations" : {
         "th" : {

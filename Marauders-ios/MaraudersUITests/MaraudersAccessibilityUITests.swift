@@ -447,6 +447,14 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         assertLabelledAndAtLeast44(reading, name: "reading language", in: app)
         XCTAssertEqual(send.label, "Send")
         XCTAssertTrue(reading.label.hasPrefix("Reading in:"), reading.label)
+        // VoiceOver hears who wrote each message: the label stays the text, the value is the sender.
+        let messages = app.descendants(matching: .any).matching(identifier: "chat.message")
+        let mine = messages.matching(NSPredicate(format: "label == %@", "Hi! I'm good, thanks.")).firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(mine.value as? String, "You")
+        let theirs = messages.matching(NSPredicate(format: "value == %@", "@friend")).firstMatch
+        XCTAssertTrue(theirs.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertNotEqual(theirs.label, mine.label)
         app.terminate()
 
         let big = launch(textSize: Self.largestText)

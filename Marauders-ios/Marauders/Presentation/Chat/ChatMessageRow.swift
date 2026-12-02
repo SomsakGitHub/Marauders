@@ -10,6 +10,8 @@ import SwiftUI
 struct ChatMessageRow: View {
     let display: ChatRowDisplay
     let fromViewer: Bool
+    /// The other person's handle as the screen shows it: VoiceOver says it after their messages.
+    let otherHandle: String
     /// Downloads the language models of a `modelsNotInstalled` message.
     var onDownload: () -> Void = {}
     /// Translates a `failed` message again.
@@ -20,6 +22,8 @@ struct ChatMessageRow: View {
             ChatBubble(text: display.text, fromViewer: fromViewer)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: display.text))
+                // Who wrote it: the side and the colour say so on screen only.
+                .accessibilityValue(fromViewer ? Text("You") : Text(verbatim: otherHandle))
                 .accessibilityIdentifier("chat.message")
             caption
         }
@@ -105,6 +109,7 @@ struct ChatPendingRow: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: item.body))
+                .accessibilityValue(Text("You"))
                 .accessibilityIdentifier("chat.message")
         case .failed(let reason, let canRetry):
             Button {
