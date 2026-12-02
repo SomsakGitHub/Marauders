@@ -231,10 +231,13 @@ final class ChatConversationViewModel {
         sequence > appliedSequence && state != .unavailable
     }
 
-    /// A 404 ends the conversation: the other person is gone or a block hides them.
+    /// A 404 ends the conversation: the other person is gone or a block hides them. The viewer's messages to them that
+    /// were not sent go too: the screen closes, so nothing could offer to remove them, and the inbox would keep a row
+    /// for them that opens a conversation which closes again. The banner the screen shows as it closes says why.
     private func endsConversation(_ error: Error) -> Bool {
         guard let error = error as? ChatError, error == .notFound else { return false }
         state = .unavailable
+        outbox.discard(handle: handle)
         return true
     }
 

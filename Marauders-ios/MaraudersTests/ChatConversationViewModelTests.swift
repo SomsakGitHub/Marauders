@@ -303,6 +303,85 @@ struct ChatConversationViewModelTests {
         #expect(read.state == .unavailable)
     }
 
+    /// Puts one failed (retryable) item for `handle` in the outbox; the repository's sends must fail.
+    private func failedItem(in outbox: ChatOutbox, to handle: String = Self.handle) async {
+        outbox.send("Not sent to \(handle)", to: handle)
+        await waitUntil { outbox.items(for: handle).allSatisfy { $0.state != .sending } }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aFailedSendToSomeoneWhoIsGoneLeavesNoUnsentRow() async {
+        let (viewModel, repository, outbox) = await loadedSUT(
+            [message("hi", at: 1)], then: [.failure(ChatError.notFound)], sendResults: [.failure(ChatError.notFound)])
+        let inbox = ChatInboxViewModel(
+            load: LoadChatInboxUseCase(repository: repository), outbox: outbox, blocked: BlockedHandles(),
+            unread: ChatUnreadViewModel(load: LoadChatUnreadCountUseCase(repository: repository)))
+        viewModel.draft = "Still there?"
+        viewModel.send()
+        await waitUntil { viewModel.pending.allSatisfy { $0.state != .sending } }
+        #expect(
+            viewModel.pending.map(\.state) == [
+                .failed(reason: ChatError.notFound.localizedDescription, canRetry: false)
+            ])
+        #expect(inbox.rows.map(\.handle) == [Self.handle])
+
+        // The next poll learns the person is gone and the screen closes.
+        await viewModel.poll()
+
+        #expect(viewModel.state == .unavailable)
+        #expect(outbox.items(for: Self.handle).isEmpty)
+        #expect(inbox.rows.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func everyPathThatEndsTheConversationDiscardsItsUnsentMessages() async {
+        let failingSends: [Result<ChatMessage, Error>] = [.failure(ChatError.serverError(503))]
+        let only = message("hi", at: 1)
+
+        // The first load.
+        let (firstLoad, _, firstOutbox) = makeSUT(
+            fetchResults: [.failure(ChatError.notFound)], sendResults: failingSends)
+        await failedItem(in: firstOutbox)
+        await failedItem(in: firstOutbox, to: "@bob")
+        await firstLoad.loadIfNeeded()
+        #expect(firstLoad.state == .unavailable)
+        #expect(firstOutbox.items(for: Self.handle).isEmpty)
+        // Another conversation's message stays.
+        #expect(firstOutbox.items(for: "@bob").count == 1)
+
+        // A reload.
+        let (reload, _, reloadOutbox) = await loadedSUT(
+            [only], then: [.failure(ChatError.notFound)], sendResults: failingSends)
+        await failedItem(in: reloadOutbox)
+        await reload.reload()
+        #expect(reload.state == .unavailable)
+        #expect(reloadOutbox.items(for: Self.handle).isEmpty)
+
+        // An older page.
+        let (older, _, olderOutbox) = await loadedSUT(
+            [only], hasMore: true, then: [.failure(ChatError.notFound)], sendResults: failingSends)
+        await failedItem(in: olderOutbox)
+        await older.loadOlder()
+        #expect(older.state == .unavailable)
+        #expect(olderOutbox.items(for: Self.handle).isEmpty)
+
+        // A poll.
+        let (poll, _, pollOutbox) = await loadedSUT(
+            [only], then: [.failure(ChatError.notFound)], sendResults: failingSends)
+        await failedItem(in: pollOutbox)
+        await poll.poll()
+        #expect(poll.state == .unavailable)
+        #expect(pollOutbox.items(for: Self.handle).isEmpty)
+
+        // The read marker.
+        let (read, readRepository, readOutbox) = await loadedSUT([only], sendResults: failingSends)
+        await failedItem(in: readOutbox)
+        readRepository.readResult = .failure(ChatError.notFound)
+        read.setVisible(true)
+        await waitUntil { read.state == .unavailable }
+        #expect(readOutbox.items(for: Self.handle).isEmpty)
+    }
+
     @Test func afterAnUnfollowTheHistoryStaysAndSendingIsOff() async {
         let only = message("hi", at: 1)
         let (viewModel, _, _) = await loadedSUT([only], then: [page([], canSend: false)])
