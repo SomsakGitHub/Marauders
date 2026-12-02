@@ -105,6 +105,42 @@ struct ChatCompositionTests {
         #expect(chat.reading.language == .thai)
     }
 
+    /// SwiftUI runs `ContentView`'s session handler from inside the next write to an observed model, which can be the
+    /// outbox's own write of an item's state: the reset must happen in a task of its own, never inline.
+    @Test func aSessionRestartResetsInATaskOfItsOwnThenRefreshesTheUnreadCountOnSignIn() async {
+        let repository = StubChatRepository(
+            unreadResults: [.success(2)], sendResults: [.failure(ChatError.serverError(503))])
+        let container = makeContainer(repository)
+        let chat = container.chat
+        chat.outbox.send("not sent", to: "@alice")
+        await waitUntil { !chat.outbox.unsentItems.isEmpty }
+
+        let restart = chat.restartForSessionChange(signedIn: true)
+
+        // Nothing changed inside the caller's statement.
+        #expect(chat.outbox.items(for: "@alice").count == 1)
+        #expect(repository.unreadFetchCount == 0)
+        await restart.value
+        #expect(chat.outbox.items(for: "@alice").isEmpty)
+        #expect(repository.unreadFetchCount == 1)
+        #expect(chat.unread.count == 2)
+    }
+
+    @Test func aSessionRestartOnSignOutResetsAndAsksNothing() async {
+        let repository = StubChatRepository(sendResults: [.failure(ChatError.serverError(503))])
+        let container = makeContainer(repository)
+        let chat = container.chat
+        chat.outbox.send("not sent", to: "@alice")
+        await waitUntil { !chat.outbox.unsentItems.isEmpty }
+
+        let restart = chat.restartForSessionChange(signedIn: false)
+        #expect(chat.outbox.items(for: "@alice").count == 1)
+        await restart.value
+
+        #expect(chat.outbox.items(for: "@alice").isEmpty)
+        #expect(repository.unreadFetchCount == 0)
+    }
+
     @Test func blockingAPersonDropsTheirUnsentMessagesAndRefreshesTheUnreadCount() async {
         let repository = StubChatRepository(sendResults: [.failure(ChatError.serverError(503))])
         let container = makeContainer(repository)

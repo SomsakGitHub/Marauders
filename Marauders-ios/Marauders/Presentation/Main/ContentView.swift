@@ -166,11 +166,10 @@ struct ContentView: View {
             // The task above asks the Worker about sharing when the viewer signs in, but it can start before this reset,
             // which then drops its answer and leaves the switches waiting for the next ask: ask again.
             if signedIn { Task { await friendLocationsViewModel.refresh() } }
-            // The previous viewer's unread count, unsent messages, drafts and translations, and the screens they had
-            // pushed on the Profile tab. The unread loop above can ask before this reset drops its answer: ask again.
-            chat.resetForSessionChange()
+            // The previous viewer's unread count, unsent messages, drafts and translations, in a task of their own (see
+            // `restartForSessionChange`), and the screens they had pushed on the Profile tab.
+            chat.restartForSessionChange(signedIn: signedIn)
             router.profilePath = []
-            if signedIn { Task { await chat.unread.refresh() } }
             // The feed is reset and loaded again in a task of its own: SwiftUI runs this handler from inside the
             // next write to an observed model, and a reset inside the feed's own write (of `loadState` in
             // `reload()`) left the spinner on for good.
