@@ -17,5 +17,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [011](011-account-deletion.md) | Account deletion: Apple first, then the files, then the rows |
 | [012](012-force-update.md) | Force update: a minimum build read from Firebase Remote Config |
 | [013](013-report-and-block.md) | Report and block: hide for the reporter, act by script, deny the Apple ID |
+| [014](014-chat-with-translation.md) | Chat between people who follow each other: REST and polling, each reader's iPhone translates |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)
