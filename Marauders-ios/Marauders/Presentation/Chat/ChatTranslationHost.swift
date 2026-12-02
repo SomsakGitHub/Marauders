@@ -16,6 +16,26 @@ extension View {
     }
 }
 
+/// Picks the configuration the host's `.translationTask` runs next. The task runs its action only when the value
+/// changes, and two configurations of one pair are equal when their versions are, so a new request never builds a fresh
+/// value for the pair already set (a fresh one invalidated once would equal the last one): it invalidates the current
+/// value again, and its version grows 1, 2, 3. A different pair, or no configuration yet, starts a fresh value.
+enum ChatTranslationConfiguration {
+    static func next(
+        after current: TranslationSession.Configuration?, source: Locale.Language?, target: Locale.Language
+    ) -> TranslationSession.Configuration {
+        var next: TranslationSession.Configuration
+        if let current, current.source == source, current.target == target {
+            next = current
+        } else {
+            next = TranslationSession.Configuration(source: source, target: target)
+        }
+        // Invalidating makes the task run this request even when the pair is the one before.
+        next.invalidate()
+        return next
+    }
+}
+
 /// Answers each request it runs exactly once: `completeHosted` when the session translated (or downloaded), `failHosted`
 /// on a real error. A run that was cancelled (the view went away, the scene left the foreground) is not a failure and
 /// answers nothing: the request stays at the head, and the host runs it again when the view appears or the scene comes
@@ -57,12 +77,10 @@ private struct ChatTranslationHost: ViewModifier {
         }
         guard head.id != running?.request.id else { return }
         running = HostedRun(token: UUID(), request: head)
-        let next = TranslationSession.Configuration(
+        configuration = ChatTranslationConfiguration.next(
+            after: configuration,
             source: head.sourceCode.map { Locale.Language(identifier: $0) },
             target: Locale.Language(identifier: head.targetCode))
-        // Invalidating makes a request for the same pair as the one before run again.
-        configuration = next
-        configuration?.invalidate()
     }
 
     private func run(in session: TranslationSession) async {
@@ -85,6 +103,10 @@ private struct ChatTranslationHost: ViewModifier {
                 }
             }
             guard request.id == model.hostedRequest?.id else { return }
+            // For a download-only request `completeHosted` runs `prepareWaiting` inside this very action while the head
+            // has already moved on, so `onChange` renews the configuration and cancels this task. Harmless today:
+            // `LanguageAvailability.status` and the always-throwing `translate` ignore cancellation. A future engine
+            // that honours it could drop the waiting messages.
             await model.completeHosted(request, outcomes: outcomes)
         } catch {
             // Only the run's own cancellation: an error the session throws itself (a declined download, say) is a
