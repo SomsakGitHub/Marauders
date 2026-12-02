@@ -47,6 +47,21 @@ enum CommentTranslation {
         return .detectedByTranslation
     }
 
+    /// The language `text` is surely in, as the app's base code: the declared one, else the recognizer's guess when it
+    /// is at least `minimumConfidence` sure of it. Nil for text with no words and for an unsure guess. The chat uses it
+    /// to tell a sender who switched to the reader's language from a short or wordless message.
+    static func confidentLanguage(ofText text: String, declaredLanguage: String?) -> String? {
+        if let declared = declaredLanguage, ListeningLanguage(identifier: declared) != nil {
+            return baseCode(of: declared)
+        }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let best = recognizer.languageHypotheses(withMaximum: 1).first, best.value >= minimumConfidence,
+            ListeningLanguage(identifier: best.key.rawValue) != nil
+        else { return nil }
+        return baseCode(of: best.key.rawValue)
+    }
+
     /// The language comments open in for a viewer in this country (ISO 3166-1 code): its main language, "TH" is
     /// Thai and "US" English. Nil for an unknown country or one whose language the app cannot translate into.
     static func language(forCountry country: String?) -> ListeningLanguage? {

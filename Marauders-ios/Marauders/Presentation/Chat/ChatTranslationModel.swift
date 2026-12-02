@@ -42,7 +42,8 @@ final class ChatTranslationModel {
 
     /// The requests waiting for a host, oldest first; the first one is `hostedRequest`.
     @ObservationIgnored private var queue: [HostedRequest] = []
-    /// Per conversation (normalized handle), the language of the other person's newest confident message.
+    /// Per conversation (normalized handle), the language of the other person's newest confident message, the reading
+    /// language included (a hint in it means "no foreign hint").
     @ObservationIgnored private var hints: [String: Hint] = [:]
     /// The messages that said "models not installed", per pair, to prepare again once the pair is downloaded.
     @ObservationIgnored private var waitingForModels: [Pair: [Waiting]] = [:]
@@ -105,7 +106,15 @@ final class ChatTranslationModel {
             guard
                 let source = CommentTranslation.source(
                     forText: message.body, declaredLanguage: message.language, target: reading)
-            else { continue }
+            else {
+                // A message surely in the reading language says the sender writes it now: it replaces an older foreign
+                // hint, so a later short message is not translated from a language they left. Text with no words or
+                // an unsure guess says nothing and leaves the hint.
+                let written = CommentTranslation.confidentLanguage(
+                    ofText: message.body, declaredLanguage: message.language)
+                if written == reading.code { remember(reading.code, for: conversation, at: message.createdAt) }
+                continue
+            }
             let code: String?
             switch source {
             case .known(let declared):

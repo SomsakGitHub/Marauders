@@ -268,6 +268,39 @@ struct ChatTranslationModelTests {
             model.result(for: laterOK, from: "@friend", reading: english) == .translated(text: "en:ok", fromCode: "es"))
     }
 
+    @Test func aConfidentMessageInTheReadingLanguageReplacesAnOlderForeignHint() async throws {
+        let (model, engine) = makeSUT()
+        let greeting = message(Self.thaiGreeting, at: 1)
+        let inEnglish = message(Self.english, at: 2)
+        let ok = message("ok", at: 3)
+
+        // The sender wrote Thai, then switched to the reader's English: "ok" is not Thai.
+        await model.prepare([greeting, inEnglish, ok], from: "@friend", reading: english, allowsHosting: true)
+
+        #expect(engine.calls.count == 1)
+        #expect(engine.calls.first?.items.map(\.id) == [greeting.id])
+        #expect(model.result(for: inEnglish, from: "@friend", reading: english) == .asWritten)
+        let request = try #require(model.hostedRequest)
+        #expect(request.items.map(\.id) == [ok.id])
+        #expect(request.sourceCode == nil)
+    }
+
+    @Test func textWithNoWordsOrAnUnsureGuessKeepsTheForeignHint() async {
+        let (model, engine) = makeSUT()
+        let greeting = message(Self.thaiGreeting, at: 1)
+        let laugh = message("555", at: 2)
+        let emoji = message("😀👍", at: 3)
+        let nice = message("nice", at: 4)
+        let ok = message("ok", at: 5)
+
+        // Neither digits, emoji nor an unsure English guess say the sender switched language.
+        await model.prepare([greeting, laugh, emoji, nice, ok], from: "@friend", reading: english, allowsHosting: true)
+
+        #expect(model.result(for: ok, from: "@friend", reading: english) == .translated(text: "en:ok", fromCode: "th"))
+        #expect(engine.calls.allSatisfy { $0.sourceCode == "th" })
+        #expect(model.hostedRequest == nil)
+    }
+
     // MARK: - Kept results
 
     @Test func theResultIsKeptPerMessageAndReadingLanguage() async {
@@ -345,6 +378,8 @@ struct ChatTranslationModelTests {
         await gate.open()
         await inbox.value
 
+        // The released inbox call did reach the engine, so what follows is not a vacuous pass.
+        #expect(engine.calls.count == 2)
         #expect(model.hostedRequest?.id == request.id)
         #expect(model.result(for: greeting, from: "@friend", reading: english) == .translating)
         await model.completeHosted(
