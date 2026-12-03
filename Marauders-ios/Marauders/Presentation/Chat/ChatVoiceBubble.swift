@@ -67,7 +67,7 @@ struct ChatVoiceBubble: View {
             .buttonStyle(.plain)
             .disabled(!isEnabled)
             .accessibilityLabel(Text(verbatim: content.playLabel))
-            .accessibilityValue(Text(verbatim: content.accessibilityValue))
+            .accessibilityValue(Text(verbatim: content.playValue))
             .accessibilityIdentifier("chat.voice.play")
 
             VStack(alignment: .leading, spacing: 4) {

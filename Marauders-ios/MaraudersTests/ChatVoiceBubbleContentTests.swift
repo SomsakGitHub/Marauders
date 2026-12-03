@@ -135,6 +135,70 @@ struct ChatVoiceBubbleContentTests {
         #expect(delivered.stateText == unsent.stateText)
     }
 
+    // MARK: - What the Play button says
+
+    /// Every state a bubble can be in, with the words the state puts after the length (none for the states that put none).
+    private var everyState: [(state: ChatVoicePlayback.State, stateWords: String?)] {
+        [
+            (.idle, nil),
+            (.loading, nil),
+            (.playing(progress: 0.4), String(localized: "Playing")),
+            (.paused(progress: 0.4), String(localized: "Paused")),
+            (.failed, nil),
+        ]
+    }
+
+    private let everySubject: [ChatVoiceBubbleContent.Subject] = [.message, .unsent]
+
+    /// The Play button is the element VoiceOver lands on, and "Play" alone says neither what it plays nor for how long. So
+    /// its value is the length in every state of every bubble: a delivered message's, and the viewer's own that is not
+    /// delivered yet (whose bubble carries the length in its label, which the button does not read).
+    @Test func thePlayButtonSaysTheLengthInEveryStateOfEveryBubble() {
+        for subject in everySubject {
+            for (state, _) in everyState {
+                let value = content(state, subject: subject).playValue
+                #expect(value.contains(voice.spokenLength), "\(subject) \(state)")
+            }
+        }
+    }
+
+    /// "Playing" or "Paused" follows the length, after a comma, while the message is either; the other states add nothing.
+    @Test func thePlayButtonAddsPlayingOrPausedAfterTheLengthAndNothingElse() {
+        for subject in everySubject {
+            for (state, stateWords) in everyState {
+                let expected = stateWords.map { "\(voice.spokenLength), \($0)" } ?? voice.spokenLength
+                #expect(content(state, subject: subject).playValue == expected, "\(subject) \(state)")
+            }
+        }
+        // As the sentences VoiceOver says, a length that has a comma of its own included.
+        #expect(content(.idle, subject: .unsent).playValue == "12 seconds")
+        #expect(content(.playing(progress: 0.3), subject: .unsent).playValue == "12 seconds, Playing")
+        #expect(content(.paused(progress: 0.3), subject: .unsent).playValue == "12 seconds, Paused")
+        let long = ChatVoiceBubbleContent(
+            voice: ChatVoice(durationMs: 65_000), state: .playing(progress: 0.2), subject: .unsent)
+        #expect(long.playValue == "1 minute, 5 seconds, Playing")
+    }
+
+    /// The bubble of a delivered message already says "12 seconds, Playing", and its button says the same.
+    @Test func thePlayButtonOfADeliveredMessageSaysWhatTheBubbleSays() {
+        for (state, _) in everyState {
+            let delivered = content(state)
+            #expect(delivered.playValue == delivered.accessibilityValue, "\(state)")
+        }
+    }
+
+    /// The bubble of an unsent message is named "Voice message 0:12" and says only the state, so as not to say the length
+    /// twice. Its button has no such name, so its value is the bubble's with the length put in front.
+    @Test func thePlayButtonOfAnUnsentBubbleDiffersFromItsBubbleOnlyByTheLength() {
+        for (state, _) in everyState {
+            let unsent = content(state, subject: .unsent)
+            let bubbleSays = unsent.accessibilityValue
+            let expected = bubbleSays.isEmpty ? voice.spokenLength : "\(voice.spokenLength), \(bubbleSays)"
+            #expect(unsent.playValue == expected, "\(state)")
+            #expect(unsent.playValue != bubbleSays, "\(state)")
+        }
+    }
+
     // MARK: - The words under an unsent bubble
 
     private func unsentItem(body: String, voice: ChatOutbox.Item.Voice? = nil) -> ChatOutbox.Item {

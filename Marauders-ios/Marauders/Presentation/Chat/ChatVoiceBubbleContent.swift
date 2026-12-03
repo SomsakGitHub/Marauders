@@ -118,4 +118,12 @@ struct ChatVoiceBubbleContent: Equatable {
         let length: String? = subject == .message ? voice.spokenLength : nil
         return [length, stateText].compactMap { $0 }.joined(separator: ", ")
     }
+
+    /// What the Play button says as its value, for every bubble: the length and, while the message plays or is paused, the
+    /// state, "12 seconds, Playing". The button is the element VoiceOver lands on, and "Play" alone says neither what it
+    /// plays nor for how long. The bubble's own value leaves the length out for a message that is not delivered yet, because
+    /// that bubble's label has it; the button has no such label, so it says the length for both.
+    var playValue: String {
+        [voice.spokenLength, stateText].compactMap { $0 }.joined(separator: ", ")
+    }
 }
