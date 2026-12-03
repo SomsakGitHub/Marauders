@@ -109,6 +109,9 @@ final class ChatVoiceRecorderTests {
         private let log: EventLog
         /// Seconds recorded, set by the test as the recording goes on.
         var currentTime: TimeInterval = 0
+        /// As `AVAudioRecorder.isRecording` is: true once recording has started, false once it has stopped, whoever
+        /// stopped it. A test sets it to model an engine that is paused.
+        var isRecording = false
         var onFinished: (@MainActor (Bool) -> Void)?
         var recordSucceeds = true
         /// `AVAudioRecorder` tells its delegate about a `stop()` too.
@@ -124,6 +127,7 @@ final class ChatVoiceRecorderTests {
             log.add(.recordFor(seconds: duration))
             // The real recorder creates its file as it starts, and leaves it there when it cannot go on.
             FileManager.default.createFile(atPath: url.path, contents: Data("audio".utf8))
+            isRecording = recordSucceeds
             return recordSucceeds
         }
 
@@ -131,13 +135,22 @@ final class ChatVoiceRecorderTests {
             stops += 1
             log.add(.stopEngine)
             // As `AVAudioRecorder.currentTime` is once the recorder has stopped: so a length read after the stop is 0.
+            isRecording = false
             currentTime = 0
             if finishesWhenStopped { onFinished?(true) }
         }
 
-        /// The engine ends by itself, as `AVAudioRecorder` does at the duration it was given, or when it fails.
-        func finish(successfully: Bool) {
+        /// The engine stops itself at the duration it was given: it is not recording any more and reads 0, but its
+        /// delegate has not told anyone yet (the real one tells a moment later, through a hop to the main actor).
+        func stopsItself() {
+            isRecording = false
             currentTime = 0
+        }
+
+        /// The engine stops itself and then tells, as `AVAudioRecorder` does at the duration it was given, or when it
+        /// fails.
+        func finish(successfully: Bool) {
+            stopsItself()
             onFinished?(successfully)
         }
     }
@@ -511,10 +524,12 @@ final class ChatVoiceRecorderTests {
         #expect(recorder.stop()?.durationMs == 400)
     }
 
+    /// An engine that is still recording and reads 0 has captured nothing yet: it has NOT reached the limit.
     @Test func stopWithNothingCapturedReturnsNilAndDeletesTheFile() throws {
         try recorder.start()
         let engine = try engine()
         engine.currentTime = 0
+        #expect(engine.isRecording)
 
         #expect(recorder.stop() == nil)
 
@@ -746,6 +761,7 @@ final class ChatVoiceRecorderTests {
         try recorder.start()
         let engine = try engine()
         engine.currentTime = 0
+        #expect(engine.isRecording, "still recording, with nothing yet")
 
         postSystemEnd(end)
 
@@ -864,6 +880,183 @@ final class ChatVoiceRecorderTests {
         #expect(log.events == eventsBefore)
         #expect(session.state == .recording)
         #expect(try engine().stops == 0)
+    }
+
+    // MARK: - A stop or an end right at the limit
+
+    /// `AVAudioRecorder` stops itself at the limit and reads 0 from then on, while the finish it tells its delegate only
+    /// reaches the recorder a moment later (through a hop to the main actor). What lands in that moment must not read the
+    /// 0 as "nothing captured": the message is whole. The fake engine models the moment: it has stopped itself and has
+    /// not told anyone yet.
+    @Test func aStopRightAtTheLimitKeepsTheWholeRecording() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 59.9
+        let lateFinish = engine.onFinished
+        engine.stopsItself()
+
+        let recording = recorder.stop()
+
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: 60_000))
+        #expect(fileExists(engine.url), "the whole message is kept")
+        #expect(session.state == .feed)
+        #expect(log.events == conversation())
+        #expect(center.observerCount == 0)
+        #expect(ended.entries.isEmpty)
+
+        // The finish that was on its way arrives, and changes nothing.
+        let events = log.events
+        lateFinish?(true)
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == events)
+        #expect(recorder.elapsedMs == 0)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func anEndBySystemRightAtTheLimitIsTheLimit(end: SystemEnd) throws {
+        try recorder.start()
+        let engine = try engine()
+        let lateFinish = engine.onFinished
+        engine.stopsItself()
+
+        postSystemEnd(end)
+
+        #expect(ended.entries.map(\.end) == [.reachedLimit])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 60_000)])
+        #expect(ended.entries.map(\.session) == [SessionState.feed])
+        #expect(fileExists(engine.url), "the whole message is kept")
+        #expect(log.events == conversation(ended: .reachedLimit))
+        #expect(center.observerCount == 0)
+
+        // The finish that was on its way arrives, and changes nothing.
+        let events = log.events
+        lateFinish?(true)
+        lateFinish?(false)
+        #expect(ended.entries.count == 1)
+        #expect(log.events == events)
+    }
+
+    @Test func theRecordingThatStoppedItselfReadsTheLimit() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 30
+        #expect(recorder.elapsedMs == 30_000)
+
+        engine.stopsItself()
+
+        #expect(recorder.elapsedMs == 60_000)
+    }
+
+    /// Only an engine that reads 0 AND is not recording has reached the limit. One that is not recording but has a
+    /// length (paused by the system, say) keeps the length it has; one that is recording and reads 0 has captured
+    /// nothing yet (`stopWithNothingCapturedReturnsNilAndDeletesTheFile`).
+    @Test func anEngineThatIsNotRecordingButHasALengthKeepsIt() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2.5
+        engine.isRecording = false
+
+        #expect(recorder.elapsedMs == 2_500)
+        #expect(recorder.stop() == ChatVoiceRecording(fileURL: engine.url, durationMs: 2_500))
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func anEndBySystemOfAnEngineThatIsNotRecordingButHasALengthIsAnInterruption(end: SystemEnd) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2.5
+        engine.isRecording = false
+
+        postSystemEnd(end)
+
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 2_500)])
+    }
+
+    // MARK: - A recorder that is let go of while it records
+
+    /// Whoever owns the recorder ends a running recording with `cancel()` or `stop()`. If it lets go without, the
+    /// `deinit` is the safety net: the recording is cancelled the same way, and nobody is told.
+    @Test(arguments: [SessionState.feed, .ambientMixing, .systemDefault])
+    func aRecorderLetGoOfWhileRecordingHandsTheSessionBackAndDeletesTheFile(remembered: SessionState) throws {
+        session.start(from: remembered)
+        var letGo: ChatVoiceRecorder? = makeRecorder(queue: nil)
+        weak let watched = letGo
+        try letGo?.start()
+        let engine = try engine()
+        engine.currentTime = 3
+        let lateFinish = engine.onFinished
+        #expect(session.state == .recording)
+        #expect(center.observerCount == 3)
+        #expect(fileExists(engine.url))
+
+        letGo = nil
+
+        #expect(watched == nil, "nothing else holds the recorder")
+        #expect(session.state == remembered)
+        #expect(log.events == conversation(handingBackTo: remembered), "the way back, and no onEnded")
+        #expect(engine.stops == 1)
+        #expect(center.observerCount == 0)
+        #expect(!fileExists(engine.url))
+        #expect(filesInDirectory().isEmpty)
+        #expect(ended.entries.isEmpty, "a deinit tells nobody")
+
+        // What was already on its way finds nobody.
+        let events = log.events
+        lateFinish?(true)
+        postInterruption()
+        postBackground()
+        #expect(log.events == events)
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// The last reference can be dropped on any thread (a task that held the recorder, say). The `deinit` is isolated to
+    /// the main actor, so it runs there all the same.
+    @Test func aRecorderLetGoOfOnAnotherThreadHandsTheSessionBackOnTheMainActor() async throws {
+        try startAndHandToAnotherThread()
+        let engine = try engine()
+
+        await waitUntil { session.state == .feed }
+
+        #expect(session.state == .feed)
+        #expect(log.events == conversation())
+        #expect(engine.stops == 1)
+        #expect(center.observerCount == 0)
+        #expect(!fileExists(engine.url))
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// Starts a recording and leaves the recorder to a closure that runs on another thread. The closure holds the last
+    /// reference and drops it there.
+    private func startAndHandToAnotherThread() throws {
+        let recorder = makeRecorder(queue: nil)
+        try recorder.start()
+        DispatchQueue.global().async { _ = recorder }
+    }
+
+    /// The safety net does not reach for a recording that the caller ended: the file it was handed is the caller's.
+    @Test func aRecorderLetGoOfAfterItsRecordingEndedLeavesTheRecordingAlone() throws {
+        var letGo: ChatVoiceRecorder? = makeRecorder(queue: nil)
+        try letGo?.start()
+        try engine().currentTime = 2
+        let recording = try #require(letGo?.stop())
+        let events = log.events
+
+        letGo = nil
+
+        #expect(log.events == events, "nothing more is asked of the system")
+        #expect(fileExists(recording.fileURL), "the file that was handed over is the caller's")
+        #expect(session.state == .feed)
+    }
+
+    @Test func anIdleRecorderLetGoOfAsksNothingOfTheSystem() {
+        var letGo: ChatVoiceRecorder? = makeRecorder(queue: nil)
+        #expect(letGo?.elapsedMs == 0)
+
+        letGo = nil
+
+        #expect(log.events.isEmpty)
+        #expect(ended.entries.isEmpty)
     }
 
     // MARK: - The production queue

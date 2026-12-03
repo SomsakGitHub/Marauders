@@ -15,6 +15,9 @@ import UIKit
 protocol VoiceRecorderEngine: AnyObject {
     /// Seconds recorded so far. Like `AVAudioRecorder.currentTime`, it reads 0 once the engine has stopped.
     var currentTime: TimeInterval { get }
+    /// Whether the engine is recording. It is not once it has stopped, whoever stopped it: `AVAudioRecorder` also
+    /// stops itself at the duration it was given, reads 0 from then on, and tells its delegate only a moment later.
+    var isRecording: Bool { get }
     /// Told when the engine ends on its own: true when it recorded the whole duration it was given, false when it
     /// failed. An engine may tell about a `stop()` too, so whoever stops it detaches this first.
     var onFinished: (@MainActor (_ successfully: Bool) -> Void)? { get set }
@@ -44,10 +47,13 @@ protocol VoiceAudioSession: AnyObject {
 ///
 /// While it records, the audio session is `.playAndRecord`. Every way a recording can end goes through the one
 /// `teardown()`: the person's stop, a cancel, an interruption, a lost route, the app going to the background, the limit
-/// reached, a failure, and a start that throws half way. It stops listening, stops the engine and sets the session back
-/// to the category, mode and options it had when the recording began, so the feed is never left with a session in
-/// recording mode. Whatever reaches the recorder after that, a late callback or a late notification, finds it idle and
-/// does nothing.
+/// reached, a failure, a start that throws half way, and the recorder being released while it records. It stops
+/// listening, stops the engine and sets the session back to the category, mode and options it had when the recording
+/// began, so the feed is never left with a session in recording mode. Whatever reaches the recorder after that, a late
+/// callback or a late notification, finds it idle and does nothing.
+///
+/// The owner ends a running recording with `cancel()` or `stop()` when it lets go of the recorder. The `deinit` is only a
+/// safety net for when it does not.
 final class ChatVoiceRecorder: VoiceRecording {
     /// AAC-LC, mono, 16,000 Hz at 32,000 bit/s: speech grade, and 240,000 bytes for a message of the longest length
     /// (the Worker takes a file of up to 1,000,000 bytes).
@@ -94,6 +100,13 @@ final class ChatVoiceRecorder: VoiceRecording {
         var observers: [any NSObjectProtocol] = []
     }
 
+    /// What an engine has captured when a recording ends, read BEFORE the teardown.
+    private struct Capture {
+        let milliseconds: Int
+        /// The engine stopped itself at the limit, and the finish it tells its delegate is still on its way.
+        let reachedLimit: Bool
+    }
+
     private let directory: URL
     private let audioSession: VoiceAudioSession
     private let makeEngine: @MainActor (URL) throws -> VoiceRecorderEngine
@@ -122,6 +135,14 @@ final class ChatVoiceRecorder: VoiceRecording {
         self.makeEngine = makeEngine
         self.notificationCenter = notificationCenter
         self.notificationQueue = notificationQueue
+    }
+
+    /// A safety net, not a way to end a recording: whoever owns the recorder ends a running recording with `cancel()` or
+    /// `stop()` before it lets go. If it does not, the recording is cancelled here the way `cancel()` does it: the
+    /// engine stops, the observers go, the audio session is set back as it was found and the file is deleted. `onEnded`
+    /// is not called: nobody is left to hear it.
+    isolated deinit {
+        cancel()
     }
 
     // MARK: Permission
@@ -179,15 +200,15 @@ final class ChatVoiceRecorder: VoiceRecording {
 
     var elapsedMs: Int {
         guard let engine = take?.engine else { return 0 }
-        return Self.milliseconds(engine.currentTime)
+        return Self.capture(of: engine).milliseconds
     }
 
     func stop() -> ChatVoiceRecording? {
         guard let ending = take else { return nil }
         // The length first: `AVAudioRecorder.currentTime` is 0 once the recorder has stopped.
-        let milliseconds = Self.milliseconds(ending.engine?.currentTime ?? 0)
+        let capture = Self.capture(of: ending.engine)
         teardown()
-        return recording(at: ending.url, milliseconds: milliseconds)
+        return recording(at: ending.url, milliseconds: capture.milliseconds)
     }
 
     func cancel() {
@@ -217,15 +238,19 @@ final class ChatVoiceRecorder: VoiceRecording {
         }
     }
 
-    /// The system took the recording away. What was captured is handed over.
+    /// The system took the recording away. What was captured is handed over. When the engine had stopped itself at the
+    /// limit a moment before, the recording reached the limit, and that is what is said.
     private func endBySystem(take id: UUID) {
         guard let ending = take, ending.id == id else { return }
-        let milliseconds = Self.milliseconds(ending.engine?.currentTime ?? 0)
+        let capture = Self.capture(of: ending.engine)
         teardown()
-        onEnded?(.interrupted, recording(at: ending.url, milliseconds: milliseconds))
+        onEnded?(
+            capture.reachedLimit ? .reachedLimit : .interrupted,
+            recording(at: ending.url, milliseconds: capture.milliseconds))
     }
 
-    /// The three ways the system ends a recording, each as `.interrupted`.
+    /// The three ways the system ends a recording, each as `.interrupted` (or as `.reachedLimit`, when the engine had
+    /// just stopped itself at the limit).
     private func observeEnds(of id: UUID) -> [any NSObjectProtocol] {
         [
             // The audio session became inactive: a call, an alarm, Siri or another app's audio took it. This is what
@@ -277,6 +302,19 @@ final class ChatVoiceRecorder: VoiceRecording {
 
     // MARK: Helpers
 
+    /// What `engine` has captured. `AVAudioRecorder` stops itself at the limit and reads 0 from then on, and the finish
+    /// it tells its delegate reaches the recorder only a moment later. So an engine that is not recording, that this
+    /// recorder did not stop (it stops one only in `teardown()`, which ends the take) and that reads 0 has reached the
+    /// limit: the message is whole. An engine that is recording and reads 0 has captured nothing yet.
+    private static func capture(of engine: VoiceRecorderEngine?) -> Capture {
+        guard let engine else { return Capture(milliseconds: 0, reachedLimit: false) }
+        let milliseconds = Self.milliseconds(engine.currentTime)
+        if milliseconds == 0, !engine.isRecording {
+            return Capture(milliseconds: ChatRules.maxVoiceMilliseconds, reachedLimit: true)
+        }
+        return Capture(milliseconds: milliseconds, reachedLimit: false)
+    }
+
     /// The recording to hand over, or nil, with its file deleted, when nothing was captured.
     private func recording(at url: URL, milliseconds: Int) -> ChatVoiceRecording? {
         guard milliseconds > 0 else {
@@ -319,6 +357,8 @@ final class SystemVoiceRecorderEngine: NSObject, VoiceRecorderEngine, AVAudioRec
     }
 
     var currentTime: TimeInterval { recorder.currentTime }
+
+    var isRecording: Bool { recorder.isRecording }
 
     func record(forDuration duration: TimeInterval) -> Bool {
         recorder.record(forDuration: duration)

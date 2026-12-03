@@ -15,7 +15,8 @@ nonisolated enum VoiceRecordingPermission: Equatable, Sendable {
 
 /// Why a recording ended when the person did not stop it.
 nonisolated enum VoiceRecordingEnd: Equatable, Sendable {
-    /// The longest a voice message may be (`ChatRules.maxVoiceMilliseconds`) has been recorded.
+    /// The longest a voice message may be (`ChatRules.maxVoiceMilliseconds`) has been recorded. A system end that comes
+    /// just as the recorder stops itself at the limit is this too.
     case reachedLimit
     /// The system took the audio away (a call, an alarm, another app's audio), the headphones or the microphone in use
     /// were unplugged, or the app went to the background.
@@ -33,6 +34,10 @@ nonisolated enum VoiceRecordingError: Error, Equatable, Sendable {
 ///
 /// However a recording ends, the audio session is put back as it was found before the recording began, so the feed
 /// plays again afterwards.
+///
+/// Whoever owns a recorder must end a running recording with `cancel()` or `stop()` when it lets go of the recorder (the
+/// chat screen is popped, the session ends). A recorder that is released while it records cancels itself, but that is
+/// only a safety net: it deletes the file and tells nobody, so the owner never learns of the recording.
 @MainActor
 protocol VoiceRecording: AnyObject {
     /// Whether the viewer has let the app use the microphone.
@@ -46,11 +51,13 @@ protocol VoiceRecording: AnyObject {
     /// recording is already running or the microphone could not be started; nothing is left behind then.
     func start() throws
 
-    /// How long the running recording is, in milliseconds, up to the limit. 0 when none is running.
+    /// How long the running recording is, in milliseconds, up to the limit; a recording that has just stopped itself at
+    /// the limit reads the limit. 0 when none is running.
     var elapsedMs: Int { get }
 
     /// Ends the running recording and hands over its file and length. Nil when none is running, or when nothing was
-    /// captured (then the file is deleted). The recorder keeps no minimum length: dropping a short one is the caller's.
+    /// captured (then the file is deleted). A recording that has just stopped itself at the limit is handed over whole.
+    /// The recorder keeps no minimum length: dropping a short one is the caller's.
     func stop() -> ChatVoiceRecording?
 
     /// Ends the running recording and deletes its file. Does nothing when none is running.
