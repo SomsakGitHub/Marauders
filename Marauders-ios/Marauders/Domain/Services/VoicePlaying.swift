@@ -35,7 +35,9 @@ protocol VoicePlaying: AnyObject {
     /// How far the file has played, in whole milliseconds. 0 when no file is loaded.
     var currentTimeMs: Int { get }
 
-    /// Called once when the file that is playing ends: on its own, with an error, or because it could not be resumed. It
+    /// Called once when the file that is playing (or paused) ends: on its own, with an error, because it could not be
+    /// resumed, or because the system took the sound away (the audio session became inactive, the app left the screen,
+    /// or the headphones in use were taken away), which stops it. It
     /// is never called for a file that `stop()` or a later `play(fileURL:)` ended, not even if the system reports that
     /// file's end a moment after, so the owner may take every call to be about the file it started last.
     var onFinished: (@MainActor () -> Void)? { get set }

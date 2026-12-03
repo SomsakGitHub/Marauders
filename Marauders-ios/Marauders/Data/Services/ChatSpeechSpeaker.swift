@@ -44,7 +44,9 @@ protocol SpeechSynthesizerEngine: AnyObject {
 /// text has the same words. No object's identity is compared (an address can be used again once an object is freed), and
 /// nothing that is not `Sendable` crosses to the main actor.
 ///
-/// What `onFinished` hears: a text that ended on its own or that the system cancelled, once. A text that `stop()` ended
+/// What `onFinished` hears: a text that ended on its own or that the system cancelled, once; and a text the system took
+/// the sound away from (`ChatPlaybackEnds`: the session became inactive, the app left the screen, or the headphones were
+/// taken away), which the speaker stops first, once. A text that `stop()` ended
 /// or that a later `speak` replaced is never reported, because nobody is waiting for it. A text with nothing to say, or
 /// no voice for its language (R44), is not spoken, never in the system's default voice, which would misread it, and is
 /// reported at once.
@@ -58,7 +60,11 @@ final class ChatSpeechSpeaker: SpeechSpeaking {
 
     private let audioSession: VoicePlaybackSession
     private let makeEngine: @MainActor (_ ended: @escaping @MainActor () -> Void) -> SpeechSynthesizerEngine
+    private let notificationCenter: NotificationCenter
+    private let notificationQueue: OperationQueue?
     private var current: Utterance?
+    /// The observers of the system's ends of the text that is spoken (`ChatPlaybackEnds`); none otherwise.
+    private var observers: [any NSObjectProtocol] = []
     /// The turns given out so far.
     private var turns = 0
 
@@ -67,19 +73,27 @@ final class ChatSpeechSpeaker: SpeechSpeaking {
     /// - Parameters:
     ///   - audioSession: the shared audio session.
     ///   - makeEngine: makes the engine that speaks one text, which tells the closure it is given when the text ends.
+    ///   - notificationCenter: where the system's notifications are posted.
+    ///   - notificationQueue: where those notifications are handled: the main queue; a test passes nil to see the effect
+    ///     of a notification as it posts one.
     init(
         audioSession: VoicePlaybackSession = SystemVoicePlaybackSession(),
         makeEngine: @escaping @MainActor (_ ended: @escaping @MainActor () -> Void) -> SpeechSynthesizerEngine = {
             SystemSpeechSynthesizerEngine(ended: $0)
-        }
+        },
+        notificationCenter: NotificationCenter = .default,
+        notificationQueue: OperationQueue? = .main
     ) {
         self.audioSession = audioSession
         self.makeEngine = makeEngine
+        self.notificationCenter = notificationCenter
+        self.notificationQueue = notificationQueue
     }
 
     /// A safety net, not a way to end a text: whoever owns the speaker stops it before it lets go. If it does not, the
     /// voice does not talk on with nobody left to stop it.
     isolated deinit {
+        ChatPlaybackEnds.remove(observers, from: notificationCenter)
         current?.engine.stop()
     }
 
@@ -100,6 +114,10 @@ final class ChatSpeechSpeaker: SpeechSpeaking {
         let engine = makeEngine { [weak self] in self?.utteranceEnded(turn: turn) }
         // The utterance is the speaker's before the engine is asked, so an end that arrives inside `speak` is heard.
         current = Utterance(turn: turn, engine: engine)
+        // And the system's ends are watched from then on; whichever end comes first takes the observers away.
+        observers = ChatPlaybackEnds.observe(center: notificationCenter, queue: notificationQueue) { [weak self] in
+            self?.endedBySystem(turn: turn)
+        }
         if !engine.speak(text, languageTag: languageTag) {
             // No voice for the language: the same end as any other, which is heard once.
             utteranceEnded(turn: turn)
@@ -110,6 +128,7 @@ final class ChatSpeechSpeaker: SpeechSpeaking {
         guard let ending = current else { return }
         // Forgotten before it is stopped, so an engine that reports its own stop from inside `stop()` is not heard.
         current = nil
+        stopObserving()
         ending.engine.stop()
     }
 
@@ -120,7 +139,24 @@ final class ChatSpeechSpeaker: SpeechSpeaking {
     private func utteranceEnded(turn: Int) {
         guard current?.turn == turn else { return }
         current = nil
+        stopObserving()
         onFinished?()
+    }
+
+    /// The system took the sound away (`ChatPlaybackEnds`) from the text of `turn`: it is stopped, so it does not speak
+    /// on (on the loudspeaker, after the headphones went), and its end is told once. The engine's own word about that
+    /// stop finds no current text and is dropped, as is a word for a text that already ended or was replaced.
+    private func endedBySystem(turn: Int) {
+        guard let ending = current, ending.turn == turn else { return }
+        current = nil
+        stopObserving()
+        ending.engine.stop()
+        onFinished?()
+    }
+
+    private func stopObserving() {
+        ChatPlaybackEnds.remove(observers, from: notificationCenter)
+        observers = []
     }
 
     /// The domain and code of an error: enough to find it again, and no description, which could carry a text.

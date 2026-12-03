@@ -6,6 +6,7 @@
 import AVFoundation
 import Foundation
 import Testing
+import UIKit
 
 @testable import Marauders
 
@@ -183,6 +184,7 @@ struct ChatSpeechSpeakerTests {
     private let log: Log
     private let session: FakeSession
     private let engines: Engines
+    private let center = ChatVoiceRecorderTests.RecordingNotificationCenter()
     private let speaker: ChatSpeechSpeaker
     private let tag = "th-TH"
 
@@ -193,7 +195,10 @@ struct ChatSpeechSpeakerTests {
         self.log = log
         self.session = session
         self.engines = engines
-        speaker = ChatSpeechSpeaker(audioSession: session, makeEngine: { engines.make(ended: $0) })
+        // A nil queue runs a notification's observer where it is posted, so a test sees its effect at once.
+        speaker = ChatSpeechSpeaker(
+            audioSession: session, makeEngine: { engines.make(ended: $0) }, notificationCenter: center,
+            notificationQueue: nil)
         speaker.onFinished = { log.add(.finished) }
     }
 
@@ -629,6 +634,86 @@ struct ChatSpeechSpeakerTests {
 
         #expect(released == nil)
         #expect(log.events(since: before).isEmpty)
+    }
+
+    // MARK: - The system takes the sound away (R97)
+
+    /// A call or Siri (the session became inactive), the app leaving the screen, or the headphones being taken away.
+    typealias SystemEnd = ChatVoicePlayerTests.SystemEnd
+
+    private func post(_ end: SystemEnd) { end.post(on: center) }
+
+    private func postRouteChange(_ reason: AVAudioSession.RouteChangeReason) {
+        SystemEnd.postRouteChange(reason, on: center)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func aSystemEndStopsTheTextAndTellsItOnce(_ end: SystemEnd) throws {
+        speaker.speak("one", languageTag: tag)
+        let before = log.count
+
+        post(end)
+        #expect(log.events(since: before) == [.stop(1), .finished])
+
+        // A second word changes nothing, and the engine's own late word (the cancel of its stop) is not heard either.
+        post(end)
+        post(.background)
+        try engine().cancel()
+        #expect(log.events(since: before) == [.stop(1), .finished])
+        #expect(center.observerCount == 0)
+    }
+
+    @Test(arguments: [
+        AVAudioSession.RouteChangeReason.categoryChange, .newDeviceAvailable, .override, .unknown,
+    ])
+    func anyOtherRouteChangeLeavesTheTextSpoken(_ reason: AVAudioSession.RouteChangeReason) {
+        speaker.speak("one", languageTag: tag)
+        let before = log.count
+
+        postRouteChange(reason)
+
+        #expect(log.events(since: before).isEmpty)
+        #expect(center.observerCount == 3)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func aSystemEndWithNothingSpokenDoesNothing(_ end: SystemEnd) throws {
+        post(end)
+        #expect(log.events.isEmpty)
+
+        speaker.speak("one", languageTag: tag)
+        speaker.stop()
+        let afterStop = log.count
+        post(end)
+        #expect(log.events(since: afterStop).isEmpty)
+
+        speaker.speak("two", languageTag: tag)
+        try engine(1).finish()
+        let afterEnd = log.count
+        post(end)
+        #expect(log.events(since: afterEnd).isEmpty)
+
+        // A text that is never spoken (no voice) registers nothing.
+        engines.hasVoice = false
+        speaker.speak("three", languageTag: tag)
+        #expect(center.observerCount == 0)
+    }
+
+    /// One set of observers for the text that is spoken: a second text replaces the first's, and a word that was on its
+    /// way for the first (the production queue is the main queue) leaves the second spoken.
+    @Test func aSecondTextKeepsOneSetOfObserversAndALateWordOfTheFirstChangesNothing() {
+        speaker.speak("one", languageTag: tag)
+        let oldBlocks = center.blocks(for: UIApplication.didEnterBackgroundNotification)
+        speaker.speak("two", languageTag: tag)
+        #expect(center.observerCount == 3)
+        let before = log.count
+
+        for block in oldBlocks { block(Notification(name: UIApplication.didEnterBackgroundNotification)) }
+        #expect(log.events(since: before).isEmpty)
+
+        post(.inactive)
+        #expect(log.events(since: before) == [.stop(2), .finished])
+        #expect(center.observerCount == 0)
     }
 
     // MARK: - The system's engine

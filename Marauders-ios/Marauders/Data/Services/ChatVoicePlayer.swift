@@ -5,6 +5,46 @@
 
 import AVFoundation
 import Foundation
+import UIKit
+
+// MARK: - The system's ends of a sound
+
+/// The three ways the system takes a voice message or a spoken translation away (R97), the ones the recorder ends a
+/// recording on (R18): the audio session became inactive (a call, an alarm, Siri or another app's audio took it); the app
+/// left the screen; and the headphones or the speaker in use were taken away, a route change with the reason
+/// `.oldDeviceUnavailable` and no other (the player's own `setCategory` posts `.categoryChange`, and new headphones must
+/// not stop a sound). Without them a silenced engine never reports an end, the bubble stays "Playing", and a pulled
+/// headset can leave the sound on the loudspeaker.
+@MainActor
+enum ChatPlaybackEnds {
+    /// Registers the three observers on `center`; each calls `ended` on the main actor. The caller removes them when its
+    /// sound ends however it ends.
+    static func observe(
+        center: NotificationCenter, queue: OperationQueue?, ended: @escaping @MainActor @Sendable () -> Void
+    ) -> [any NSObjectProtocol] {
+        [
+            center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: queue) { _ in
+                MainActor.assumeIsolated { ended() }
+            },
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: queue) {
+                notification in
+                let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                    .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+                guard reason == .oldDeviceUnavailable else { return }
+                MainActor.assumeIsolated { ended() }
+            },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: queue) { _ in
+                MainActor.assumeIsolated { ended() }
+            },
+        ]
+    }
+
+    static func remove(_ observers: [any NSObjectProtocol], from center: NotificationCenter) {
+        for observer in observers {
+            center.removeObserver(observer)
+        }
+    }
+}
 
 // MARK: - The two seams
 
@@ -66,26 +106,40 @@ extension VoicePlaybackSession {
 /// And it never deactivates the session, not when it pauses, not when it stops, not when a file ends, and it puts
 /// nothing back afterwards: the feed expects `.playback`.
 ///
-/// A file ends in one of three ways, each told to `onFinished` once: it plays to its end, it fails, or it cannot be
-/// resumed. A file that `stop()` or a later `play(fileURL:)` ended is never told, even when the engine reports its end a
+/// A file ends in one of four ways, each told to `onFinished` once: it plays to its end, it fails, it cannot be resumed,
+/// or the system takes the sound away while it plays or is paused (`ChatPlaybackEnds`), which stops it. A file that `stop()` or a later `play(fileURL:)` ended is never told, even when the engine reports its end a
 /// moment after: the engine is detached before it is stopped.
 final class ChatVoicePlayer: VoicePlaying {
     private let audioSession: VoicePlaybackSession
     private let makeEngine: @MainActor (URL) throws -> VoicePlayerEngine
+    private let notificationCenter: NotificationCenter
+    private let notificationQueue: OperationQueue?
     /// The file that is playing or paused.
     private var engine: VoicePlayerEngine?
+    /// The observers of the system's ends of the file that is playing or paused (`ChatPlaybackEnds`); none otherwise.
+    private var observers: [any NSObjectProtocol] = []
+    /// The files started so far. A system end carries the number of its file, so the late word of a file that was
+    /// stopped or replaced finds another number and is dropped.
+    private var plays = 0
 
     var onFinished: (@MainActor () -> Void)?
 
     /// - Parameters:
     ///   - audioSession: the shared audio session.
     ///   - makeEngine: makes the engine that plays a file.
+    ///   - notificationCenter: where the system's notifications are posted.
+    ///   - notificationQueue: where those notifications are handled: the main queue; a test passes nil to see the effect
+    ///     of a notification as it posts one.
     init(
         audioSession: VoicePlaybackSession = SystemVoicePlaybackSession(),
-        makeEngine: @escaping @MainActor (URL) throws -> VoicePlayerEngine = { try SystemVoicePlayerEngine(url: $0) }
+        makeEngine: @escaping @MainActor (URL) throws -> VoicePlayerEngine = { try SystemVoicePlayerEngine(url: $0) },
+        notificationCenter: NotificationCenter = .default,
+        notificationQueue: OperationQueue? = .main
     ) {
         self.audioSession = audioSession
         self.makeEngine = makeEngine
+        self.notificationCenter = notificationCenter
+        self.notificationQueue = notificationQueue
     }
 
     func play(fileURL: URL) throws {
@@ -99,6 +153,12 @@ final class ChatVoicePlayer: VoicePlaying {
             }
             guard starting.play() else { throw VoicePlayingError.cannotPlay }
             engine = starting
+            plays += 1
+            let play = plays
+            observers = ChatPlaybackEnds.observe(center: notificationCenter, queue: notificationQueue) {
+                [weak self] in
+                self?.endedBySystem(play: play)
+            }
         } catch {
             if !(error is VoicePlayingError) {
                 AppLog.error("voice", "playback not started: \(Self.describe(error))")
@@ -130,6 +190,7 @@ final class ChatVoicePlayer: VoicePlaying {
     func stop() {
         guard let ending = engine else { return }
         engine = nil
+        stopObserving()
         // An engine may tell about its own stop, and nobody is waiting for that.
         ending.onFinished = nil
         ending.stop()
@@ -146,8 +207,26 @@ final class ChatVoicePlayer: VoicePlaying {
     private func fileEnded() {
         guard let ending = engine else { return }
         engine = nil
+        stopObserving()
         ending.onFinished = nil
         onFinished?()
+    }
+
+    /// The system took the sound away (`ChatPlaybackEnds`) from the file `play`, playing or paused: it is stopped, so it
+    /// does not play on (on the loudspeaker, after the headphones went), and its end is told once. The word of a file that
+    /// already ended, or that another replaced, changes nothing.
+    private func endedBySystem(play: Int) {
+        guard play == plays, let ending = engine else { return }
+        engine = nil
+        stopObserving()
+        ending.onFinished = nil
+        ending.stop()
+        onFinished?()
+    }
+
+    private func stopObserving() {
+        ChatPlaybackEnds.remove(observers, from: notificationCenter)
+        observers = []
     }
 
     /// Whole milliseconds of `seconds`. A reading that is not a time (negative, not a number, or beyond what an owner

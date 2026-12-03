@@ -6,6 +6,7 @@
 import AVFoundation
 import Foundation
 import Testing
+import UIKit
 
 @testable import Marauders
 
@@ -146,6 +147,7 @@ final class ChatVoicePlayerTests {
     private let log: EventLog
     private let session: FakeSession
     private let engines: Engines
+    private let center = ChatVoiceRecorderTests.RecordingNotificationCenter()
     private let player: ChatVoicePlayer
     private let first = URL(fileURLWithPath: "/tmp/chat-voice-tests/first.m4a")
     private let second = URL(fileURLWithPath: "/tmp/chat-voice-tests/second.m4a")
@@ -157,7 +159,10 @@ final class ChatVoicePlayerTests {
         self.log = log
         self.session = session
         self.engines = engines
-        player = ChatVoicePlayer(audioSession: session, makeEngine: { try engines.make($0) })
+        // A nil queue runs a notification's observer where it is posted, so a test sees its effect at once.
+        player = ChatVoicePlayer(
+            audioSession: session, makeEngine: { try engines.make($0) }, notificationCenter: center,
+            notificationQueue: nil)
         player.onFinished = { log.add(.finished) }
     }
 
@@ -435,6 +440,125 @@ final class ChatVoicePlayerTests {
         player.stop()
 
         #expect(log.events.isEmpty)
+    }
+
+    // MARK: - The system takes the sound away (R97)
+
+    /// A call or Siri (the session became inactive), the app leaving the screen, or the headphones being taken away.
+    /// The speaker's, the playback's and the listen model's tests post them too.
+    enum SystemEnd: CaseIterable, Sendable {
+        case inactive
+        case background
+        case oldDeviceUnavailable
+
+        func post(on center: NotificationCenter) {
+            switch self {
+            case .inactive: center.post(name: AVAudioSession.didBecomeInactiveNotification, object: nil)
+            case .background: center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+            case .oldDeviceUnavailable: Self.postRouteChange(.oldDeviceUnavailable, on: center)
+            }
+        }
+
+        static func postRouteChange(_ reason: AVAudioSession.RouteChangeReason, on center: NotificationCenter) {
+            center.post(
+                name: AVAudioSession.routeChangeNotification, object: nil,
+                userInfo: [AVAudioSessionRouteChangeReasonKey: NSNumber(value: reason.rawValue)])
+        }
+    }
+
+    private func post(_ end: SystemEnd) { end.post(on: center) }
+
+    private func postRouteChange(_ reason: AVAudioSession.RouteChangeReason) {
+        SystemEnd.postRouteChange(reason, on: center)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func aSystemEndStopsAPlayingFileAndTellsItOnce(_ end: SystemEnd) throws {
+        try player.play(fileURL: first)
+        let before = log.count
+
+        post(end)
+        #expect(log.events(since: before) == [.stop, .finished])
+        #expect(player.currentTimeMs == 0)
+
+        // A second word changes nothing, and the engine's own late word is not heard either.
+        post(end)
+        post(.inactive)
+        try engine().finish()
+        #expect(log.events(since: before) == [.stop, .finished])
+        #expect(center.observerCount == 0)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func aSystemEndStopsAPausedFileToo(_ end: SystemEnd) throws {
+        try player.play(fileURL: first)
+        player.pause()
+        let before = log.count
+
+        post(end)
+
+        #expect(log.events(since: before) == [.stop, .finished])
+        #expect(center.observerCount == 0)
+    }
+
+    /// The player's own `setCategory` posts `.categoryChange`, and new headphones must not stop a message.
+    @Test(arguments: [
+        AVAudioSession.RouteChangeReason.categoryChange, .newDeviceAvailable, .override, .unknown,
+    ])
+    func anyOtherRouteChangeLeavesTheFilePlaying(_ reason: AVAudioSession.RouteChangeReason) throws {
+        try player.play(fileURL: first)
+        let before = log.count
+
+        postRouteChange(reason)
+
+        #expect(log.events(since: before).isEmpty)
+        #expect(center.observerCount == 3)
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func aSystemEndWithNothingPlayingDoesNothing(_ end: SystemEnd) throws {
+        post(end)
+        #expect(log.events.isEmpty)
+
+        try player.play(fileURL: first)
+        player.stop()
+        let afterStop = log.count
+        post(end)
+        #expect(log.events(since: afterStop).isEmpty)
+
+        try player.play(fileURL: second)
+        try engine(1).finish()
+        let afterEnd = log.count
+        post(end)
+        #expect(log.events(since: afterEnd).isEmpty)
+        #expect(center.observerCount == 0)
+    }
+
+    /// One set of observers for the file that plays: a second file replaces the first's.
+    @Test func aSecondFileKeepsOneSetOfObservers() throws {
+        try player.play(fileURL: first)
+        try player.play(fileURL: second)
+        #expect(center.observerCount == 3)
+        let before = log.count
+
+        post(.background)
+
+        #expect(log.events(since: before) == [.stop, .finished])
+        #expect(center.observerCount == 0)
+    }
+
+    /// A word that was already on its way when its file was stopped and a new one started (the production queue is the
+    /// main queue) is about the old file, and the new one plays on.
+    @Test func aLateWordOfAStoppedFileLeavesTheNextFilePlaying() throws {
+        try player.play(fileURL: first)
+        let oldBlocks = center.blocks(for: UIApplication.didEnterBackgroundNotification)
+        try player.play(fileURL: second)
+        let before = log.count
+
+        for block in oldBlocks { block(Notification(name: UIApplication.didEnterBackgroundNotification)) }
+
+        #expect(log.events(since: before).isEmpty)
+        #expect(center.observerCount == 3)
     }
 
     // MARK: - The time

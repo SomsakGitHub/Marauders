@@ -23,8 +23,9 @@ protocol SpeechSpeaking: AnyObject {
     /// for it. Nothing happens when nothing is spoken.
     func stop()
 
-    /// Called once when the text that is being spoken ends: it was spoken to its end, the system cancelled it, or it
-    /// could not be spoken. It is never called for a text that `stop()` or a later `speak` ended, not even if the system
+    /// Called once when the text that is being spoken ends: it was spoken to its end, the system cancelled it, it could
+    /// not be spoken, or the system took the sound away (the audio session became inactive, the app left the screen, or
+    /// the headphones in use were taken away), which stops it. It is never called for a text that `stop()` or a later `speak` ended, not even if the system
     /// reports that text's end a moment after, so the owner may take every call to be about the text it asked for last.
     var onFinished: (@MainActor () -> Void)? { get set }
 }

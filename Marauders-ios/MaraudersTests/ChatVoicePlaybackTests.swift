@@ -455,6 +455,36 @@ final class ChatVoicePlaybackTests {
         await ticker.untilIdle()
     }
 
+    /// R97: a call, Siri, the app leaving the screen or the headphones taken away end the message through the REAL player
+    /// (over a fake engine and session): the bubble is idle, its sampler stops and the output is free.
+    @Test(arguments: ChatVoicePlayerTests.SystemEnd.allCases)
+    func aSystemEndOfThePlayerReturnsTheMessageToIdleStopsTheSamplerAndFreesTheOutput(
+        _ end: ChatVoicePlayerTests.SystemEnd
+    ) async throws {
+        let log = ChatVoicePlayerTests.EventLog()
+        let engines = ChatVoicePlayerTests.Engines(log: log)
+        let center = ChatVoiceRecorderTests.RecordingNotificationCenter()
+        let player = ChatVoicePlayer(
+            audioSession: ChatVoicePlayerTests.FakeSession(log: log), makeEngine: { try engines.make($0) },
+            notificationCenter: center, notificationQueue: nil)
+        let ticker = ticker
+        let playback = ChatVoicePlayback(
+            player: player, cache: cache, fetch: FetchChatVoiceAudioUseCase(repository: downloads),
+            coordinator: coordinator, sampleInterval: interval, sleep: { try await ticker.sleep($0) })
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        await ticker.untilSleeping()
+        try #require(playback.state(for: a) == .playing(progress: 0))
+        try #require(coordinator.current == .voiceMessage)
+
+        end.post(on: center)
+
+        #expect(playback.state(for: a) == .idle)
+        #expect(coordinator.current == nil)
+        await ticker.untilIdle()
+        #expect(ticker.sleeping == 0)
+        #expect(center.observerCount == 0)
+    }
+
     /// The player cannot resume the file, ends it, and says so before `resume` returns: the playback must not write
     /// `.playing` over that.
     @Test func aFileThatCannotBeResumedEndsAndIsNotBroughtBackToPlaying() async {

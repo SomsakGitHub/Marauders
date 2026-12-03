@@ -424,6 +424,32 @@ struct ChatListenModelTests {
         #expect(log.events.isEmpty)
     }
 
+    // MARK: - The system takes the sound away (R97)
+
+    /// A call, Siri, the app leaving the screen or the headphones taken away end the text through the REAL speaker (over
+    /// a fake engine and session): the Listen returns to idle and the output is free.
+    @Test(arguments: ChatVoicePlayerTests.SystemEnd.allCases)
+    func aSystemEndOfTheSpeakerReturnsTheListenToIdleAndFreesTheOutput(_ end: ChatVoicePlayerTests.SystemEnd) {
+        let log = ChatSpeechSpeakerTests.Log()
+        let engines = ChatSpeechSpeakerTests.Engines(log: log)
+        let center = ChatVoiceRecorderTests.RecordingNotificationCenter()
+        let speaker = ChatSpeechSpeaker(
+            audioSession: ChatSpeechSpeakerTests.FakeSession(log: log), makeEngine: { engines.make(ended: $0) },
+            notificationCenter: center, notificationQueue: nil)
+        let coordinator = ChatAudioCoordinator()
+        let model = ChatListenModel(speaker: speaker, voices: voices, coordinator: coordinator)
+        model.toggle(messageID: a, text: hello, offer: wave)
+        #expect(model.isSpeaking(a))
+        #expect(coordinator.current == .speech)
+
+        end.post(on: center)
+
+        #expect(!model.isSpeaking(a))
+        #expect(model.spokenText == nil)
+        #expect(coordinator.current == nil)
+        #expect(center.observerCount == 0)
+    }
+
     // MARK: - Lifetime
 
     /// The coordinator outlives the model, and it must not keep the model alive: a model that was released leaves a
