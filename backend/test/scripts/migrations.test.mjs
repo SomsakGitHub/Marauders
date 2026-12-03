@@ -217,10 +217,12 @@ test("026 is the five statements of the spec, in order, and never drops a table 
   const names = files.map((candidate) => candidate.name);
   assert.equal(names.indexOf(entry.name), names.indexOf("025_chat.sql") + 1, "026 comes right after 025");
 
-  // The block of the spec's "Data (migration 026)", as exact strings (the CHECK's second line starts with four spaces,
-  // its third with one). The order is what lets the file run twice: the two columns are added IF NOT EXISTS, and each
+  // The block of the spec's "Data (migration 026)", as exact strings (the CHECK's lines after the first start with four
+  // spaces, one and five). The order is what lets the file run twice: the two columns are added IF NOT EXISTS, and each
   // check is dropped IF EXISTS before the content check is added, which also removes the check that 025 made inline
   // on `body` (Postgres's default name chat_messages_body_check, to be confirmed by the PGlite run before production).
+  // The voice branch writes `audio_duration_ms IS NOT NULL` out: a CHECK accepts a NULL result, and BETWEEN on a
+  // missing length is NULL, so without it a row with a key and no length would get through.
   assert.deepEqual(statementsFromSql(entry.text), [
     "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS audio_key TEXT",
     "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS audio_duration_ms INTEGER",
@@ -229,7 +231,8 @@ test("026 is the five statements of the spec, in order, and never drops a table 
     [
       "ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_content_check CHECK (",
       "    (audio_key IS NULL AND audio_duration_ms IS NULL AND char_length(body) BETWEEN 1 AND 1000)",
-      " OR (audio_key IS NOT NULL AND audio_duration_ms BETWEEN 1 AND 60000 AND char_length(body) BETWEEN 0 AND 3000))",
+      " OR (audio_key IS NOT NULL AND audio_duration_ms IS NOT NULL",
+      "     AND audio_duration_ms BETWEEN 1 AND 60000 AND char_length(body) BETWEEN 0 AND 3000))",
     ].join("\n"),
   ]);
 
