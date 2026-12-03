@@ -19,13 +19,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders never uses the camera. This notice exists only because a library it includes contains code that can ask for camera or microphone access, which the app does not call."
+            "value" : "Marauders never uses the camera. This notice exists only because a library it includes contains code that can ask for camera access, which the app does not call."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders ไม่ใช้กล้องเลย ข้อความนี้มีอยู่เพียงเพราะไลบรารีที่แอปใช้มีโค้ดที่ขอสิทธิ์เข้าถึงกล้องหรือไมโครโฟนได้ ซึ่งแอปไม่ได้เรียกใช้"
+            "value" : "Marauders ไม่ใช้กล้องเลย ข้อความนี้มีอยู่เพียงเพราะไลบรารีที่แอปใช้มีโค้ดที่ขอสิทธิ์เข้าถึงกล้องได้ ซึ่งแอปไม่ได้เรียกใช้"
           }
         }
       }
@@ -70,13 +70,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders never uses the microphone. This notice exists only because the on-device speech model it includes contains a microphone permission request that the app does not call."
+            "value" : "Marauders uses the microphone only when you record a voice message in a chat."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders ไม่ใช้ไมโครโฟนเลย ข้อความนี้มีอยู่เพียงเพราะโมเดลเสียงพูดบนเครื่องที่แอปใช้มีคำขอสิทธิ์ไมโครโฟน ซึ่งแอปไม่ได้เรียกใช้"
+            "value" : "Marauders ใช้ไมโครโฟนเฉพาะเมื่อคุณอัดข้อความเสียงในแชทเท่านั้น"
           }
         }
       }
