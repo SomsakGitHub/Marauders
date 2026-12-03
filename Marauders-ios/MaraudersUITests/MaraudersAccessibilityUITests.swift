@@ -484,6 +484,54 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         add(shot)
     }
 
+    /// The review card of a voice message whose language needs a speech pack that this iPhone does not have yet, at the
+    /// largest text size. Download is the only way to get text in this state, so the sentence and the button are on
+    /// screen at rest, without a scroll: the sentence whole, Download under it and clear of the Record again and Send row.
+    /// A limit of 240 points on the text area, button included, used to cut the sentence and put Download below its edge.
+    @MainActor
+    func testThePackMissingNoteAndDownloadAreInViewAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"], textSize: Self.largestText)
+        toChatConversation(app)
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        stop.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.voice.card"].waitForExistence(timeout: 10), app.debugDescription)
+        let language = app.buttons["chat.voice.language"]
+        XCTAssertTrue(language.waitForExistence(timeout: 10), app.debugDescription)
+        language.tap()
+        let russian = app.buttons["Russian"].firstMatch
+        XCTAssertTrue(russian.waitForExistence(timeout: 10), app.debugDescription)
+        russian.tap()
+
+        let note = app.descendants(matching: .any)["chat.voice.text"].firstMatch
+        let download = app.buttons["chat.voice.download"]
+        let recordAgain = app.buttons["chat.voice.recordAgain"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(recordAgain.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(note.label, "To write down Russian, this iPhone needs a speech pack from Apple.")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "chat-voice-pack-missing-largest-text"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Hittable says the button is drawn where a finger can reach it, not below the edge of a clipped area.
+        XCTAssertTrue(
+            waitUntilHittable(download), "Download cannot be tapped at rest: \(download.frame): \(app.debugDescription)"
+        )
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(note.frame), "the note runs off the screen: \(note.frame) in \(window)")
+        XCTAssertTrue(window.contains(download.frame), "Download runs off the screen: \(download.frame) in \(window)")
+        XCTAssertLessThanOrEqual(
+            note.frame.maxY, download.frame.minY, "Download is not under the note: \(download.frame) and \(note.frame)")
+        XCTAssertLessThanOrEqual(
+            download.frame.maxY, recordAgain.frame.minY,
+            "Download is not clear of Record again: \(download.frame) and \(recordAgain.frame)")
+    }
+
     // MARK: - Helpers
 
     @MainActor

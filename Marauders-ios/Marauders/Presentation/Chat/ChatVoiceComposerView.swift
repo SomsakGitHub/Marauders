@@ -150,10 +150,9 @@ struct ChatVoiceReviewCard: View {
 
     @State private var replayKey = UUID()
 
-    /// How tall the text area (the words and the button that belongs to them) may grow before it scrolls, in points and
-    /// not scaled with the text size: a transcript can run to a whole minute of speech, and a limit that grew with the text
-    /// would be taller than the screen at the largest sizes. It is tall enough to show a note of a few lines whole at the
-    /// largest size.
+    /// How tall the transcript may grow before it scrolls, in points and not scaled with the text size: a transcript can
+    /// run to a whole minute of speech, and a limit that grew with the text would be taller than the screen at the largest
+    /// sizes. A note, and the button that belongs to it, have no limit.
     private static let textAreaLimit: CGFloat = 240
 
     var body: some View {
@@ -260,10 +259,13 @@ struct ChatVoiceReviewCard: View {
 
     // MARK: The text
 
-    /// What the recording was written down as, or why it was not, with the button that belongs to the state, in a box as
-    /// tall as they are, up to `textAreaLimit`, which scrolls from there. A frame that has only a maximum grows to it
-    /// whatever its content needs, so a copy of the area that nobody sees sizes the box (the frame takes what it needs, no
-    /// more than the limit) and the copy that scrolls is drawn over it.
+    /// What the recording was written down as, or why it was not, with the button that belongs to the state. A transcript is
+    /// in a box as tall as it is, up to `textAreaLimit`, which scrolls from there. A frame that has only a maximum grows to
+    /// it whatever its content needs, so a copy of the area that nobody sees sizes the box (the frame takes what it needs,
+    /// no more than the limit) and the copy that scrolls is drawn over it. A note is a short sentence of the app's own, and
+    /// the button under it (Download or Try again) is how the sender goes on: both are drawn at their own height with
+    /// nothing to scroll, so that no text size cuts the sentence or puts the button out of sight.
+    @ViewBuilder
     private func textArea(_ content: ChatVoiceCardContent) -> some View {
         let area = VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -282,15 +284,19 @@ struct ChatVoiceReviewCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        return
+        if content.isTranscript {
             area
-            .hidden()
-            .frame(maxHeight: Self.textAreaLimit)
-            .fixedSize(horizontal: false, vertical: true)
-            .overlay(alignment: .topLeading) {
-                ScrollView { area }
-                    .scrollBounceBehavior(.basedOnSize)
-            }
+                .hidden()
+                .frame(maxHeight: Self.textAreaLimit)
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay(alignment: .topLeading) {
+                    ScrollView { area }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+        } else {
+            area
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func words(_ content: ChatVoiceCardContent) -> some View {
