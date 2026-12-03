@@ -49,6 +49,22 @@ export function chatMessageJSON(row: ChatMessageRow, viewerId: string): {
 }
 
 /**
+ * What a send that threw answers, for the text route and the voice route alike. The session token is checked without a
+ * database lookup, so it can outlive its account; the other account can also be removed between the lookup and the insert.
+ * Neither succeeds on a retry. Anything else is logged by its SQLSTATE and the database's message, never the request, and
+ * answers a generic 500.
+ */
+export function chatSendFailure(error: unknown): Response {
+  const { code, constraint } = (error ?? {}) as { code?: unknown; constraint?: unknown };
+  if (code === "23503" && constraint === "chat_messages_sender_user_id_fkey") return json({ error: "account not found" }, 401);
+  if (code === "23503" && (constraint === "chat_conversations_user_low_fkey" || constraint === "chat_conversations_user_high_fkey")) {
+    return json({ error: "profile not found" }, 404);
+  }
+  logDatabaseFailure("send", error);
+  return json({ error: "failed to send message" }, 500);
+}
+
+/**
  * POST /v1/chats/{handle}/messages: `{ body, language?, clientId }` from `viewerId` to the account `rawHandle` names (already
  * URL-decoded). A new message is 201, a repeat of a `clientId` the viewer already sent to this person is 200 with the
  * stored message; who may write is decided by the statement (`sendChatMessage`), never here.
@@ -79,15 +95,7 @@ export async function handleChatSend(request: Request, env: Env, rawHandle: stri
       case "conflict": return json({ error: "try again" }, 409);
     }
   } catch (error) {
-    const { code, constraint } = (error ?? {}) as { code?: unknown; constraint?: unknown };
-    // The session token is checked without a database lookup, so it can outlive its account; the other account can also
-    // be removed between the lookup and the insert. Neither succeeds on a retry.
-    if (code === "23503" && constraint === "chat_messages_sender_user_id_fkey") return json({ error: "account not found" }, 401);
-    if (code === "23503" && (constraint === "chat_conversations_user_low_fkey" || constraint === "chat_conversations_user_high_fkey")) {
-      return json({ error: "profile not found" }, 404);
-    }
-    logDatabaseFailure("send", error);
-    return json({ error: "failed to send message" }, 500);
+    return chatSendFailure(error);
   }
 }
 
