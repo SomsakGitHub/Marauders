@@ -60,10 +60,13 @@ final class AppDependencyContainer {
     private let profileRepository: UserProfileRepository
     private let commentRepository: CommentRepository
     private let followListRepository: FollowListRepository
-    /// The unread count, the outbox, the translations and the reading language that every chat screen shares.
-    /// `AppRootView` hands them to the app shell and puts the unread count in the environment.
+    /// The unread count, the outbox, the translations, the reading language and the voice services that every chat screen
+    /// shares. `AppRootView` hands them to the app shell and puts the unread count in the environment.
     let chat: ChatServices
     private let chatRepository: ChatRepository
+    /// What the voice services of `chat` run on: the iPhone's own recorder, transcriber, player, speaker and voices
+    /// outside UI tests, and the doubles inside. A test reads it to tell which.
+    let chatVoiceDevices: ChatVoiceDevices
     /// The uploader this container talks to; none under UI tests, whose uploader never uploads.
     private let backgroundUploader: BackgroundClipUploader?
 
@@ -80,6 +83,8 @@ final class AppDependencyContainer {
         reportRepository: ReportRepository? = nil,
         userBlockRepository: UserBlockRepository? = nil,
         chatRepository: (ChatRepository & ChatVoiceRepository)? = nil,
+        chatVoiceDevices: ChatVoiceDevices? = nil,
+        chatVoiceCache: ChatVoiceCache? = nil,
         sessionStores: (
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
@@ -353,10 +358,9 @@ final class AppDependencyContainer {
             resolveChatRepository = chatRepository
         } else if AppRuntimeConfiguration.isUITesting {
             // The rejected-session UI tests too: the unread check at launch would end their session before what they
-            // test. `UITEST_CHAT_SEND_FAILS_ONCE` makes the first send fail, so a test can see a message that was not
-            // sent and send it again.
-            resolveChatRepository = UITestChatRepository(
-                failsOnce: ProcessInfo.processInfo.arguments.contains("UITEST_CHAT_SEND_FAILS_ONCE"))
+            // test. `UITEST_CHAT_SEND_FAILS_ONCE` makes the first send, text or voice, fail, so a test can see a message
+            // that was not sent and send it again. `UITEST_CHAT_VOICE_SEED` adds two voice messages to `@friend`.
+            resolveChatRepository = UITestChatRepository(arguments: ProcessInfo.processInfo.arguments)
         } else {
             resolveChatRepository = DefaultChatRepository(
                 apiClient: ChatAPIClient(client: transport, authorization: apiAuthorization))
@@ -367,17 +371,28 @@ final class AppDependencyContainer {
             AppRuntimeConfiguration.isUITesting
             ? ChatTranslationModel(engine: UITestChatTranslationEngine(), detectsThroughEngine: true)
             : ChatTranslationModel(engine: AppleChatTranslationEngine())
+        // The voice chat's one cache and one set of devices for the whole session. The outbox moves the recording of a
+        // sent voice message into this cache, and the playback reads from it: two caches would send the sender's own
+        // message to be downloaded again.
+        let voiceDevices = chatVoiceDevices ?? ChatVoiceComposition.makeDevices()
+        self.chatVoiceDevices = voiceDevices
+        let voiceCache = chatVoiceCache ?? ChatVoiceCache()
+        let outbox = ChatOutbox(
+            send: SendChatMessageUseCase(repository: resolveChatRepository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: resolveChatRepository),
+            voiceFiles: voiceCache)
+        // The one listening store the rest of the app reads: a viewer who never chose a chat language reads chat in the
+        // language they listen in.
+        let chatReading = ChatReadingLanguageStore.forApp(defaults: viewerDefaults, listening: listeningLanguageStore)
         let chat = ChatServices(
             unread: ChatUnreadViewModel(load: LoadChatUnreadCountUseCase(repository: resolveChatRepository)),
-            outbox: ChatOutbox(
-                send: SendChatMessageUseCase(repository: resolveChatRepository),
-                sendVoice: SendChatVoiceMessageUseCase(repository: resolveChatRepository),
-                // A recording that was sent moves into the folder the playback reads from.
-                voiceFiles: ChatVoiceCache()),
+            outbox: outbox,
             translation: chatTranslation,
-            // The one listening store the rest of the app reads: a viewer who never chose a chat language reads chat
-            // in the language they listen in.
-            reading: ChatReadingLanguageStore.forApp(defaults: viewerDefaults, listening: listeningLanguageStore))
+            reading: chatReading,
+            voice: ChatVoiceComposition.makeServices(
+                devices: voiceDevices, cache: voiceCache, repository: resolveChatRepository, outbox: outbox,
+                reading: chatReading,
+                spokenLanguage: ChatVoiceComposition.makeSpokenLanguageStore(defaults: viewerDefaults)))
         self.chat = chat
 
         coordinator = AppCoordinator(

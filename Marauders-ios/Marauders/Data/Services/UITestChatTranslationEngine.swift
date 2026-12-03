@@ -13,6 +13,8 @@ struct UITestChatTranslationEngine: ChatTranslationEngine {
         "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง": ("Hello! How are you today?", "th"),
         "ดีใจที่ได้คุยกัน": ("Glad to talk with you.", "th"),
         "Привіт! Дякую за підписку.": ("Hi! Thanks for following.", "uk"),
+        // The text of the Thai voice message that `UITEST_CHAT_VOICE_SEED` adds (`UITestChatRepository`).
+        "ขอบคุณที่ติดตามนะครับ ไว้เจอกัน": ("Thanks for following! See you around.", "th"),
     ]
 
     func status(from sourceCode: String, to targetCode: String) async -> ChatPairStatus {
