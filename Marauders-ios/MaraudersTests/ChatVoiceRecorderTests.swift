@@ -110,12 +110,15 @@ final class ChatVoiceRecorderTests {
         /// Seconds recorded, set by the test as the recording goes on.
         var currentTime: TimeInterval = 0
         /// As `AVAudioRecorder.isRecording` is: true once recording has started, false once it has stopped, whoever
-        /// stopped it. A test sets it to model an engine that is paused.
+        /// stopped it.
         var isRecording = false
         var onFinished: (@MainActor (Bool) -> Void)?
         var recordSucceeds = true
         /// `AVAudioRecorder` tells its delegate about a `stop()` too.
         var finishesWhenStopped = false
+        /// Runs as the engine starts to record: a test makes the time pass in it, as a microphone that is slow to come up
+        /// does.
+        var onRecord: (@MainActor () -> Void)?
         private(set) var stops = 0
 
         init(url: URL, log: EventLog) {
@@ -128,6 +131,7 @@ final class ChatVoiceRecorderTests {
             // The real recorder creates its file as it starts, and leaves it there when it cannot go on.
             FileManager.default.createFile(atPath: url.path, contents: Data("audio".utf8))
             isRecording = recordSucceeds
+            onRecord?()
             return recordSucceeds
         }
 
@@ -140,11 +144,20 @@ final class ChatVoiceRecorderTests {
             if finishesWhenStopped { onFinished?(true) }
         }
 
-        /// The engine stops itself at the duration it was given: it is not recording any more and reads 0, but its
-        /// delegate has not told anyone yet (the real one tells a moment later, through a hop to the main actor).
-        func stopsItself() {
+        /// The engine stops itself at the duration it was given: it is not recording any more, but its delegate has not
+        /// told anyone yet (the real one tells a moment later, through a hop to the main actor). `AVAudioRecorder.h`
+        /// says `currentTime` is only valid while recording, so what it reads from now on is the test's to set: 0, as the
+        /// real recorder is said to read, or a stale value, or nonsense. The recorder must believe none of them.
+        func stopsItself(reading seconds: TimeInterval = 0) {
             isRecording = false
-            currentTime = 0
+            currentTime = seconds
+        }
+
+        /// Something else stopped the engine: a call, an alarm, a lost device, a failure. The same state as
+        /// `stopsItself`, and the same promise of nothing for `currentTime`.
+        func stoppedBySystem(reading seconds: TimeInterval = 0) {
+            isRecording = false
+            currentTime = seconds
         }
 
         /// The engine stops itself and then tells, as `AVAudioRecorder` does at the duration it was given, or when it
@@ -163,6 +176,7 @@ final class ChatVoiceRecorderTests {
         var refusesToMake = false
         var recordSucceeds = true
         var finishesWhenStopped = false
+        var onRecord: (@MainActor () -> Void)?
 
         init(log: EventLog) { self.log = log }
 
@@ -171,9 +185,19 @@ final class ChatVoiceRecorderTests {
             let engine = FakeEngine(url: url, log: log)
             engine.recordSucceeds = recordSucceeds
             engine.finishesWhenStopped = finishesWhenStopped
+            engine.onRecord = onRecord
             made.append(engine)
             return engine
         }
+    }
+
+    /// The monotonic clock the recorder times a stopped engine by. The test moves it.
+    @MainActor
+    final class FakeClock {
+        /// Not 0, so a recorder that forgets to take the start away reads a nonsense length.
+        private(set) var nowMs = 1_000_000
+
+        func advance(byMs milliseconds: Int) { nowMs += milliseconds }
     }
 
     /// A notification center that records what is registered with it: how many observers there are, and the block of
@@ -232,6 +256,7 @@ final class ChatVoiceRecorderTests {
     private let log: EventLog
     private let session: FakeAudioSession
     private let engines: Engines
+    private let clock = FakeClock()
     private let ended = EndedLog()
     private lazy var recorder: ChatVoiceRecorder = makeRecorder(queue: nil)
 
@@ -253,9 +278,10 @@ final class ChatVoiceRecorderTests {
     /// effect at once; the production queue is the main queue, which `makeRecorder(queue: .main)` brings in.
     private func makeRecorder(queue: OperationQueue?) -> ChatVoiceRecorder {
         let engines = engines
+        let clock = clock
         let recorder = ChatVoiceRecorder(
             directory: directory, audioSession: session, makeEngine: { try engines.make($0) },
-            notificationCenter: center, notificationQueue: queue)
+            uptimeMilliseconds: { clock.nowMs }, notificationCenter: center, notificationQueue: queue)
         let log = log
         let ended = ended
         let session = session
@@ -748,6 +774,8 @@ final class ChatVoiceRecorderTests {
         try recorder.start()
         let engine = try engine()
         engine.currentTime = 2.5
+        // While the engine records, its own time is the length, whatever the clock says.
+        clock.advance(byMs: 40_000)
 
         postSystemEnd(end)
 
@@ -882,18 +910,25 @@ final class ChatVoiceRecorderTests {
         #expect(try engine().stops == 0)
     }
 
-    // MARK: - A stop or an end right at the limit
+    // MARK: - A stopped engine is timed by our own clock
 
-    /// `AVAudioRecorder` stops itself at the limit and reads 0 from then on, while the finish it tells its delegate only
-    /// reaches the recorder a moment later (through a hop to the main actor). What lands in that moment must not read the
-    /// 0 as "nothing captured": the message is whole. The fake engine models the moment: it has stopped itself and has
-    /// not told anyone yet.
-    @Test func aStopRightAtTheLimitKeepsTheWholeRecording() throws {
+    /// `AVAudioRecorder.h` says `currentTime` is only valid while the recorder records. Once the engine has stopped by
+    /// someone else's hand (the limit, a call, a lost device, a failure) it may read 0, or a stale value, or anything:
+    /// the recorder does not believe it. The length of a recording that ended that way is what the recorder's own
+    /// monotonic clock says since the engine began to record, and about a minute on it is the limit. So these tests move
+    /// the fake clock, and set the fake engine's reading to values that would give a different answer if they were
+    /// believed.
+
+    /// The moment right at the limit: `AVAudioRecorder` has stopped itself, and the finish it tells its delegate only
+    /// reaches the recorder a moment later (through a hop to the main actor). The message is whole. The fake engine
+    /// models the moment: it has stopped itself and has not told anyone yet.
+    @Test(arguments: [0.0, 59.9])
+    func aStopRightAtTheLimitKeepsTheWholeRecording(readingSeconds: Double) throws {
         try recorder.start()
         let engine = try engine()
-        engine.currentTime = 59.9
         let lateFinish = engine.onFinished
-        engine.stopsItself()
+        clock.advance(byMs: 60_000)
+        engine.stopsItself(reading: readingSeconds)
 
         let recording = recorder.stop()
 
@@ -912,12 +947,13 @@ final class ChatVoiceRecorderTests {
         #expect(recorder.elapsedMs == 0)
     }
 
-    @Test(arguments: SystemEnd.allCases)
-    func anEndBySystemRightAtTheLimitIsTheLimit(end: SystemEnd) throws {
+    @Test(arguments: SystemEnd.allCases, [0.0, 59.9])
+    func anEndBySystemRightAtTheLimitIsTheLimit(end: SystemEnd, readingSeconds: Double) throws {
         try recorder.start()
         let engine = try engine()
         let lateFinish = engine.onFinished
-        engine.stopsItself()
+        clock.advance(byMs: 60_000)
+        engine.stopsItself(reading: readingSeconds)
 
         postSystemEnd(end)
 
@@ -936,41 +972,185 @@ final class ChatVoiceRecorderTests {
         #expect(log.events == events)
     }
 
-    @Test func theRecordingThatStoppedItselfReadsTheLimit() throws {
+    /// What a call or an alarm leaves: the engine stopped at 5 s on the clock, and `currentTime` says 0, or 5.0, or 42.0.
+    /// The clock rules, so the length is 5,000 ms in every case, and it is an interruption, not the limit.
+    @Test(arguments: SystemEnd.allCases, [0.0, 5.0, 42.0])
+    func anEndBySystemOfAStoppedEngineIsTimedByTheClock(end: SystemEnd, readingSeconds: Double) throws {
         try recorder.start()
         let engine = try engine()
-        engine.currentTime = 30
-        #expect(recorder.elapsedMs == 30_000)
+        clock.advance(byMs: 5_000)
+        engine.stoppedBySystem(reading: readingSeconds)
 
-        engine.stopsItself()
+        postSystemEnd(end)
 
-        #expect(recorder.elapsedMs == 60_000)
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 5_000)])
+        #expect(ended.entries.map(\.session) == [SessionState.feed])
+        #expect(fileExists(engine.url), "the capture is kept for the card")
+        #expect(log.events == conversation(ended: .interrupted))
+        #expect(center.observerCount == 0)
     }
 
-    /// Only an engine that reads 0 AND is not recording has reached the limit. One that is not recording but has a
-    /// length (paused by the system, say) keeps the length it has; one that is recording and reads 0 has captured
-    /// nothing yet (`stopWithNothingCapturedReturnsNilAndDeletesTheFile`).
-    @Test func anEngineThatIsNotRecordingButHasALengthKeepsIt() throws {
+    @Test(arguments: [0.0, 5.0, 42.0])
+    func aStopOfAStoppedEngineIsTimedByTheClock(readingSeconds: Double) throws {
+        try recorder.start()
+        let engine = try engine()
+        clock.advance(byMs: 5_000)
+        engine.stoppedBySystem(reading: readingSeconds)
+
+        let recording = recorder.stop()
+
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: 5_000))
+        #expect(fileExists(engine.url))
+        #expect(session.state == .feed)
+        #expect(log.events == conversation())
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// The limit on the clock is a second under a minute: the engine stops itself at 60 s, which the clock reads at about
+    /// 60,000 ms, and a second of tolerance is allowed. Just under it is an interruption with the length it has.
+    @Test(arguments: [
+        (1, false), (5_000, false), (58_999, false), (59_000, true), (59_999, true), (60_000, true), (75_000, true),
+    ])
+    func anEndBySystemReadsTheLimitAtAboutAMinuteOnTheClock(elapsedMs: Int, reachedLimit: Bool) throws {
+        try recorder.start()
+        let engine = try engine()
+        clock.advance(byMs: elapsedMs)
+        engine.stoppedBySystem(reading: 0)
+
+        postInterruption()
+
+        let end: VoiceRecordingEnd = reachedLimit ? .reachedLimit : .interrupted
+        let handedOverMs = reachedLimit ? 60_000 : elapsedMs
+        #expect(ended.entries.map(\.end) == [end])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: handedOverMs)])
+        #expect(fileExists(engine.url))
+    }
+
+    @Test(arguments: [
+        (1, false), (5_000, false), (58_999, false), (59_000, true), (59_999, true), (60_000, true), (75_000, true),
+    ])
+    func aStopReadsTheLimitAtAboutAMinuteOnTheClock(elapsedMs: Int, reachedLimit: Bool) throws {
+        try recorder.start()
+        let engine = try engine()
+        clock.advance(byMs: elapsedMs)
+        engine.stopsItself(reading: 0)
+
+        let recording = recorder.stop()
+
+        let handedOverMs = reachedLimit ? 60_000 : elapsedMs
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: handedOverMs))
+        #expect(fileExists(engine.url))
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// Nothing on the clock is nothing captured, whatever the stopped engine says: no recording, and no file.
+    @Test(arguments: [0.0, 7.0])
+    func aStopOfAStoppedEngineWithNothingOnTheClockCapturesNothing(readingSeconds: Double) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.stoppedBySystem(reading: readingSeconds)
+
+        #expect(recorder.stop() == nil)
+
+        #expect(!fileExists(engine.url))
+        #expect(filesInDirectory().isEmpty)
+        #expect(session.state == .feed)
+    }
+
+    @Test(arguments: SystemEnd.allCases, [0.0, 7.0])
+    func anEndBySystemOfAStoppedEngineWithNothingOnTheClockHandsOverNil(end: SystemEnd, readingSeconds: Double) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.stoppedBySystem(reading: readingSeconds)
+
+        postSystemEnd(end)
+
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(ended.entries.map(\.recording) == [nil])
+        #expect(!fileExists(engine.url), "nothing captured, nothing kept")
+        #expect(session.state == .feed)
+    }
+
+    /// The clock never goes back, so this cannot happen; but a length is never negative.
+    @Test func aClockThatReadsBeforeTheStartCapturesNothing() throws {
+        try recorder.start()
+        let engine = try engine()
+        clock.advance(byMs: -500)
+        engine.stoppedBySystem(reading: 0)
+        #expect(recorder.elapsedMs == 0)
+
+        #expect(recorder.stop() == nil)
+
+        #expect(!fileExists(engine.url))
+    }
+
+    /// While the engine records, its own time is the length, whatever the clock says.
+    @Test func anEngineThatRecordsIsTimedByItsOwnTimeAndNotByTheClock() throws {
         try recorder.start()
         let engine = try engine()
         engine.currentTime = 2.5
-        engine.isRecording = false
+        clock.advance(byMs: 40_000)
 
         #expect(recorder.elapsedMs == 2_500)
         #expect(recorder.stop() == ChatVoiceRecording(fileURL: engine.url, durationMs: 2_500))
     }
 
-    @Test(arguments: SystemEnd.allCases)
-    func anEndBySystemOfAnEngineThatIsNotRecordingButHasALengthIsAnInterruption(end: SystemEnd) throws {
+    @Test func elapsedFollowsTheEngineWhileItRecordsAndTheClockOnceItHasStopped() throws {
         try recorder.start()
         let engine = try engine()
+        clock.advance(byMs: 12_345)
         engine.currentTime = 2.5
-        engine.isRecording = false
+        #expect(recorder.elapsedMs == 2_500, "recording: the engine's own time")
 
-        postSystemEnd(end)
+        engine.stoppedBySystem(reading: 7)
+        #expect(recorder.elapsedMs == 12_345, "stopped: the clock, and the 7 s it says are not believed")
 
-        #expect(ended.entries.map(\.end) == [.interrupted])
-        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 2_500)])
+        clock.advance(byMs: 100)
+        #expect(recorder.elapsedMs == 12_445)
+
+        clock.advance(byMs: 60_000)
+        #expect(recorder.elapsedMs == 60_000, "about a minute on the clock is the limit")
+    }
+
+    @Test(arguments: [0.0, 59.9])
+    func theRecordingThatStoppedItselfReadsTheLimit(readingSeconds: Double) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 30
+        clock.advance(byMs: 30_000)
+        #expect(recorder.elapsedMs == 30_000)
+
+        clock.advance(byMs: 30_000)
+        engine.stopsItself(reading: readingSeconds)
+
+        #expect(recorder.elapsedMs == 60_000)
+    }
+
+    /// The clock starts once the engine is recording, not before: the time a microphone takes to come up is not part of
+    /// the recording.
+    @Test func theClockStartsOnceTheEngineIsRecording() throws {
+        let clock = clock
+        engines.onRecord = { clock.advance(byMs: 400) }
+        try recorder.start()
+        let engine = try engine()
+        clock.advance(byMs: 5_000)
+        engine.stoppedBySystem(reading: 0)
+
+        postInterruption()
+
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 5_000)])
+    }
+
+    /// What the recorder uses when nobody gives it a clock: milliseconds, and moving as time does.
+    @Test func theSystemClockCountsMilliseconds() async throws {
+        let before = ChatVoiceRecorder.systemUptimeMilliseconds()
+
+        try await Task.sleep(for: .milliseconds(50))
+        let after = ChatVoiceRecorder.systemUptimeMilliseconds()
+
+        #expect(after - before >= 40, "it moved by about 50 ms")
+        #expect(after - before < 5_000, "in milliseconds, not microseconds or nanoseconds")
     }
 
     // MARK: - A recorder that is let go of while it records
