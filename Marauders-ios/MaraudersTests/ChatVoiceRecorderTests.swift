@@ -1,0 +1,1026 @@
+//
+//  ChatVoiceRecorderTests.swift
+//  Marauders
+//
+
+import AVFoundation
+import Foundation
+import Testing
+import UIKit
+
+@testable import Marauders
+
+/// The voice recorder over a fake engine and a fake audio session: the Simulator has no microphone, and a test has to be
+/// able to make the system end a recording whenever it likes.
+///
+/// What these tests guard most is the plan's first failure mode: a recording that ends in ANY way but a clean stop must
+/// not leave the audio session in recording mode, or the feed is silent afterwards. So every way out is checked on its
+/// own against the session's FINAL state, against the exact calls the recorder made to the system, in order, and
+/// against the notifications it listens to, which must be gone.
+///
+/// Nothing here may touch the real audio session: on the Simulator, activating a record category blocks the main thread
+/// for good (there is no microphone to wait for). The system's side of the seams is proven on a phone.
+///
+/// A class, so each test's own folder is removed after it.
+@MainActor
+final class ChatVoiceRecorderTests {
+    // MARK: - Fakes
+
+    /// What the audio session is set to: the three things a recording must hand back as it found them.
+    struct SessionState: Equatable, Sendable {
+        let category: AVAudioSession.Category
+        let mode: AVAudioSession.Mode
+        let options: AVAudioSession.CategoryOptions
+
+        /// What the feed sets (`VideoPlaybackConfigurator`), and so what it expects back after a recording.
+        static let feed = SessionState(category: .playback, mode: .moviePlayback, options: [.defaultToSpeaker])
+        /// Something else, so a recorder that puts back a state of its own choosing cannot pass.
+        static let ambientMixing = SessionState(category: .ambient, mode: .default, options: [.mixWithOthers])
+        /// What a session holds before anything configures it.
+        static let systemDefault = SessionState(category: .soloAmbient, mode: .default, options: [])
+        /// What the recorder sets while it records.
+        static let recording = SessionState(
+            category: .playAndRecord, mode: .default, options: [.defaultToSpeaker])
+    }
+
+    /// Everything the recorder asks of the system, in the order it asks.
+    enum Event: Equatable {
+        case setCategory(AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)
+        case setActive(Bool)
+        case recordFor(seconds: TimeInterval)
+        case stopEngine
+        case ended(VoiceRecordingEnd)
+    }
+
+    enum Refused: Error { case category, activation, engine }
+
+    @MainActor
+    final class EventLog {
+        private(set) var events: [Event] = []
+        func add(_ event: Event) { events.append(event) }
+    }
+
+    @MainActor
+    final class FakeAudioSession: VoiceAudioSession {
+        private let log: EventLog
+        private(set) var state: SessionState
+        /// The category the session refuses to switch to, like a session that cannot change while a call is on.
+        var refusedCategory: AVAudioSession.Category?
+        var activationFails = false
+        var permission = VoiceRecordingPermission.granted
+        var answerToRequest = true
+        private(set) var requests = 0
+
+        init(log: EventLog, state: SessionState = .feed) {
+            self.log = log
+            self.state = state
+        }
+
+        func start(from state: SessionState) { self.state = state }
+
+        var category: AVAudioSession.Category { state.category }
+        var mode: AVAudioSession.Mode { state.mode }
+        var categoryOptions: AVAudioSession.CategoryOptions { state.options }
+
+        func setCategory(
+            _ category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions
+        ) throws {
+            log.add(.setCategory(category, mode, options))
+            if category == refusedCategory { throw Refused.category }
+            state = SessionState(category: category, mode: mode, options: options)
+        }
+
+        func setActive(_ active: Bool) throws {
+            log.add(.setActive(active))
+            if active && activationFails { throw Refused.activation }
+        }
+
+        var recordPermission: VoiceRecordingPermission { permission }
+
+        func requestRecordPermission() async -> Bool {
+            requests += 1
+            return answerToRequest
+        }
+    }
+
+    @MainActor
+    final class FakeEngine: VoiceRecorderEngine {
+        let url: URL
+        private let log: EventLog
+        /// Seconds recorded, set by the test as the recording goes on.
+        var currentTime: TimeInterval = 0
+        var onFinished: (@MainActor (Bool) -> Void)?
+        var recordSucceeds = true
+        /// `AVAudioRecorder` tells its delegate about a `stop()` too.
+        var finishesWhenStopped = false
+        private(set) var stops = 0
+
+        init(url: URL, log: EventLog) {
+            self.url = url
+            self.log = log
+        }
+
+        func record(forDuration duration: TimeInterval) -> Bool {
+            log.add(.recordFor(seconds: duration))
+            // The real recorder creates its file as it starts, and leaves it there when it cannot go on.
+            FileManager.default.createFile(atPath: url.path, contents: Data("audio".utf8))
+            return recordSucceeds
+        }
+
+        func stop() {
+            stops += 1
+            log.add(.stopEngine)
+            // As `AVAudioRecorder.currentTime` is once the recorder has stopped: so a length read after the stop is 0.
+            currentTime = 0
+            if finishesWhenStopped { onFinished?(true) }
+        }
+
+        /// The engine ends by itself, as `AVAudioRecorder` does at the duration it was given, or when it fails.
+        func finish(successfully: Bool) {
+            currentTime = 0
+            onFinished?(successfully)
+        }
+    }
+
+    /// Makes the engines the recorder asks for, and keeps them so a test can drive the latest.
+    @MainActor
+    final class Engines {
+        private let log: EventLog
+        private(set) var made: [FakeEngine] = []
+        var refusesToMake = false
+        var recordSucceeds = true
+        var finishesWhenStopped = false
+
+        init(log: EventLog) { self.log = log }
+
+        func make(_ url: URL) throws -> FakeEngine {
+            if refusesToMake { throw Refused.engine }
+            let engine = FakeEngine(url: url, log: log)
+            engine.recordSucceeds = recordSucceeds
+            engine.finishesWhenStopped = finishesWhenStopped
+            made.append(engine)
+            return engine
+        }
+    }
+
+    /// A notification center that records what is registered with it: how many observers there are, and the block of
+    /// each. A test can then say that none is left, and can hand a block a notification that was already on its way when
+    /// its observer was removed.
+    final class RecordingNotificationCenter: NotificationCenter, @unchecked Sendable {
+        private struct Registration {
+            let name: Notification.Name?
+            let block: @Sendable (Notification) -> Void
+        }
+
+        private let lock = NSLock()
+        private var registered: [ObjectIdentifier: Registration] = [:]
+
+        var observerCount: Int { lock.withLock { registered.count } }
+
+        /// The blocks registered for `name` at this moment.
+        func blocks(for name: Notification.Name) -> [@Sendable (Notification) -> Void] {
+            lock.withLock { registered.values.filter { $0.name == name }.map(\.block) }
+        }
+
+        override func addObserver(
+            forName name: NSNotification.Name?, object: Any?, queue: OperationQueue?,
+            using block: @escaping @Sendable (Notification) -> Void
+        ) -> any NSObjectProtocol {
+            let observer = super.addObserver(forName: name, object: object, queue: queue, using: block)
+            lock.withLock {
+                registered[ObjectIdentifier(observer as AnyObject)] = Registration(name: name, block: block)
+            }
+            return observer
+        }
+
+        override func removeObserver(_ observer: Any) {
+            lock.withLock { _ = registered.removeValue(forKey: ObjectIdentifier(observer as AnyObject)) }
+            super.removeObserver(observer)
+        }
+    }
+
+    /// What `onEnded` was called with, and the state the audio session was in at that moment.
+    @MainActor
+    final class EndedLog {
+        struct Entry {
+            let end: VoiceRecordingEnd
+            let recording: ChatVoiceRecording?
+            let session: SessionState
+        }
+        private(set) var entries: [Entry] = []
+        func add(_ entry: Entry) { entries.append(entry) }
+    }
+
+    // MARK: - The rig
+
+    private let root = FileManager.default.temporaryDirectory.appending(
+        path: "ChatVoiceRecorderTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    private let center = RecordingNotificationCenter()
+    private let log: EventLog
+    private let session: FakeAudioSession
+    private let engines: Engines
+    private let ended = EndedLog()
+    private lazy var recorder: ChatVoiceRecorder = makeRecorder(queue: nil)
+
+    private var directory: URL { root.appending(path: "chat-voice-recordings", directoryHint: .isDirectory) }
+
+    init() {
+        let log = EventLog()
+        self.log = log
+        session = FakeAudioSession(log: log)
+        engines = Engines(log: log)
+    }
+
+    deinit {
+        // `root` is a URL, which any instance can remove.
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// A recorder over the fakes. A nil queue runs a notification's observer where it is posted, so a test sees its
+    /// effect at once; the production queue is the main queue, which `makeRecorder(queue: .main)` brings in.
+    private func makeRecorder(queue: OperationQueue?) -> ChatVoiceRecorder {
+        let engines = engines
+        let recorder = ChatVoiceRecorder(
+            directory: directory, audioSession: session, makeEngine: { try engines.make($0) },
+            notificationCenter: center, notificationQueue: queue)
+        let log = log
+        let ended = ended
+        let session = session
+        recorder.onEnded = { end, recording in
+            log.add(.ended(end))
+            ended.add(.init(end: end, recording: recording, session: session.state))
+        }
+        return recorder
+    }
+
+    private func engine() throws -> FakeEngine { try #require(engines.made.last) }
+
+    private func filesInDirectory() -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    }
+
+    private func fileExists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    private func postInterruption() {
+        center.post(name: AVAudioSession.didBecomeInactiveNotification, object: nil)
+    }
+
+    /// A route change; with no reason the notification carries none.
+    private func postRouteChange(_ reason: AVAudioSession.RouteChangeReason?) {
+        var userInfo: [AnyHashable: Any]?
+        if let reason { userInfo = [AVAudioSessionRouteChangeReasonKey: NSNumber(value: reason.rawValue)] }
+        center.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: userInfo)
+    }
+
+    private func postBackground() {
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    /// Posts from another thread, as the system does. With an observer on the main queue that thread waits in `post`
+    /// until the observer's block has run on the main thread, so this must not wait for it: the test awaits instead.
+    private func postFromAnotherThread(_ end: SystemEnd) {
+        let center = center
+        DispatchQueue.global().async {
+            center.post(name: end.name, object: nil, userInfo: end.userInfo)
+        }
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// What the recorder asks of the system to start: remember, switch, activate, record for the limit.
+    private let started: [Event] = [
+        .setCategory(.playAndRecord, .default, [.defaultToSpeaker]), .setActive(true), .recordFor(seconds: 60),
+    ]
+
+    /// What it asks to end a recording: stop the engine, then put the remembered state back. It never deactivates.
+    private func handedBack(to state: SessionState = .feed) -> [Event] {
+        [.stopEngine, .setCategory(state.category, state.mode, state.options)]
+    }
+
+    /// The whole conversation of a recording that began and ended: the start, what ending asks of the system, and then
+    /// `onEnded` when the recording ended in a way that calls it.
+    private func conversation(handingBackTo state: SessionState = .feed, ended end: VoiceRecordingEnd? = nil) -> [Event]
+    {
+        var events = started
+        events += handedBack(to: state)
+        if let end { events.append(.ended(end)) }
+        return events
+    }
+
+    /// Every way a recording can end.
+    enum Exit: CaseIterable, CustomTestStringConvertible {
+        case stop, cancel, interruption, routeLoss, background, reachedLimit, failedFinish
+
+        /// What `onEnded` says for the ways out that are not the person's own, and nil for the ones that are.
+        var end: VoiceRecordingEnd? {
+            switch self {
+            case .stop, .cancel: nil
+            case .interruption, .routeLoss, .background: .interrupted
+            case .reachedLimit: .reachedLimit
+            case .failedFinish: .failed
+            }
+        }
+
+        /// Every call of `onEnded` this way out makes.
+        var callbacks: [VoiceRecordingEnd] {
+            guard let end else { return [] }
+            return [end]
+        }
+
+        var testDescription: String { "\(self)" }
+    }
+
+    @discardableResult
+    private func perform(_ exit: Exit) throws -> ChatVoiceRecording? {
+        switch exit {
+        case .stop: return recorder.stop()
+        case .cancel:
+            recorder.cancel()
+            return nil
+        case .interruption:
+            postInterruption()
+            return nil
+        case .routeLoss:
+            postRouteChange(.oldDeviceUnavailable)
+            return nil
+        case .background:
+            postBackground()
+            return nil
+        case .reachedLimit:
+            try engine().finish(successfully: true)
+            return nil
+        case .failedFinish:
+            try engine().finish(successfully: false)
+            return nil
+        }
+    }
+
+    // MARK: - The settings
+
+    @Test func theSettingsAreSpeechGrade() {
+        let settings = ChatVoiceRecorder.settings
+
+        #expect(settings[AVFormatIDKey] as? Int == Int(kAudioFormatMPEG4AAC))
+        #expect(settings[AVNumberOfChannelsKey] as? Int == 1)
+        #expect((settings[AVSampleRateKey] as? NSNumber)?.doubleValue == 16_000)
+        let bitRate = (settings[AVEncoderBitRateKey] as? Int) ?? 0
+        #expect(bitRate == 32_000)
+        // The longest message in bytes: well under what the Worker takes (1,000,000).
+        #expect(bitRate * 60 / 8 == 240_000)
+        #expect(bitRate * 60 / 8 <= 500_000)
+    }
+
+    /// The Simulator builds the recorder, but cannot say more: `format` is empty (0 channels, 0 Hz) until the recorder is
+    /// prepared, and `prepareToRecord()` fails without a microphone.
+    @Test func aRealRecorderIsBuiltFromTheSettingsWithoutThrowing() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appending(path: "recorder.m4a")
+
+        let real = try AVAudioRecorder(url: url, settings: ChatVoiceRecorder.settings)
+
+        #expect(real.url == url)
+        #expect(!real.isRecording)
+    }
+
+    /// So the settings are proven on the encoder itself: it takes them, and the file that comes out is mono AAC at
+    /// 16,000 Hz.
+    @Test func theEncoderTakesTheSettingsAndWritesMonoAACAt16kHz() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appending(path: "encoded.m4a")
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let half = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000))
+        half.frameLength = 8_000
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: ChatVoiceRecorder.settings)
+            try file.write(from: half)
+        }
+
+        let written = try AVAudioFile(forReading: url)
+
+        #expect(written.fileFormat.channelCount == 1)
+        #expect(written.fileFormat.sampleRate == 16_000)
+        let formatID = (written.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.uint32Value
+        #expect(formatID == kAudioFormatMPEG4AAC)
+        // Half a second in, half a second out.
+        #expect(written.length == 8_000)
+    }
+
+    // MARK: - Starting
+
+    @Test func startSwitchesToPlayAndRecordActivatesAndRecordsForTheLimit() throws {
+        try recorder.start()
+
+        #expect(log.events == started)
+        #expect(session.state == .recording)
+        #expect(engines.made.count == 1)
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// The interruption, the route and the app going to the background.
+    @Test func whileRecordingTheRecorderListensForThreeNotifications() throws {
+        #expect(center.observerCount == 0)
+
+        try recorder.start()
+
+        #expect(center.observerCount == 3)
+    }
+
+    @Test func aRecordingIsAnM4AOfTheFolderNamedByAnId() throws {
+        try recorder.start()
+
+        let file = try engine().url
+        #expect(file.deletingLastPathComponent().path == directory.path)
+        #expect(file.pathExtension == "m4a")
+        #expect(UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil)
+    }
+
+    @Test func startMakesTheFolderWhenItIsMissing() throws {
+        #expect(!fileExists(directory))
+
+        try recorder.start()
+
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory))
+        #expect(isDirectory.boolValue)
+    }
+
+    @Test func eachRecordingGetsItsOwnFile() throws {
+        try recorder.start()
+        let first = try engine().url
+        _ = recorder.stop()
+        try recorder.start()
+
+        #expect(try engine().url != first)
+        #expect(engines.made.count == 2)
+    }
+
+    @Test func startWhileRecordingThrowsAndLeavesTheRunningRecordingAlone() throws {
+        try recorder.start()
+        let first = try engine()
+        first.currentTime = 1.5
+        let eventsBefore = log.events
+
+        #expect(throws: VoiceRecordingError.cannotStart) { try recorder.start() }
+
+        #expect(log.events == eventsBefore)
+        #expect(engines.made.count == 1)
+        #expect(session.state == .recording)
+        #expect(recorder.elapsedMs == 1_500)
+        #expect(ended.entries.isEmpty)
+    }
+
+    @Test func aRecordingStartsAgainAfterEveryWayOfEnding() throws {
+        for exit in Exit.allCases {
+            try recorder.start()
+            try engine().currentTime = 2
+            try perform(exit)
+
+            #expect(session.state == .feed, "after \(exit)")
+            try recorder.start()
+            #expect(session.state == .recording, "a new recording after \(exit)")
+            recorder.cancel()
+        }
+    }
+
+    // MARK: - Stopping and cancelling
+
+    /// The length is read BEFORE the engine stops: the fake, like `AVAudioRecorder`, reads 0 afterwards.
+    @Test(arguments: [(0.4, 400), (2.5, 2_500), (4.2, 4_200), (59.9996, 60_000), (75.0, 60_000)])
+    func stopReturnsTheFileAndTheEnginesLengthInMilliseconds(seconds: Double, milliseconds: Int) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = seconds
+
+        let recording = recorder.stop()
+
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: milliseconds))
+        #expect(fileExists(engine.url))
+        #expect(log.events == conversation())
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// The recorder keeps no floor: a capture of 400 ms is a recording here. The one-second rule is the composer's.
+    @Test func aShortCaptureIsStillARecording() throws {
+        try recorder.start()
+        try engine().currentTime = 0.4
+
+        #expect(recorder.stop()?.durationMs == 400)
+    }
+
+    @Test func stopWithNothingCapturedReturnsNilAndDeletesTheFile() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 0
+
+        #expect(recorder.stop() == nil)
+
+        #expect(!fileExists(engine.url))
+        #expect(session.state == .feed)
+    }
+
+    @Test func stopWhileIdleIsANoOp() {
+        #expect(recorder.stop() == nil)
+
+        #expect(log.events.isEmpty)
+    }
+
+    @Test func cancelDeletesTheFileSaysNothingAndHandsTheSessionBack() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 3
+
+        recorder.cancel()
+
+        #expect(!fileExists(engine.url))
+        #expect(filesInDirectory().isEmpty)
+        #expect(log.events == conversation())
+        #expect(ended.entries.isEmpty)
+    }
+
+    @Test func cancelWhileIdleIsANoOp() {
+        recorder.cancel()
+
+        #expect(log.events.isEmpty)
+        #expect(ended.entries.isEmpty)
+    }
+
+    @Test func discardDeletesAGivenRecordingsFile() throws {
+        try recorder.start()
+        try engine().currentTime = 2
+        let recording = try #require(recorder.stop())
+        #expect(fileExists(recording.fileURL))
+
+        recorder.discard(recording)
+
+        #expect(!fileExists(recording.fileURL))
+    }
+
+    @Test func discardOfAFileThatIsAlreadyGoneIsHarmless() {
+        recorder.discard(ChatVoiceRecording(fileURL: directory.appending(path: "gone.m4a"), durationMs: 1_000))
+
+        #expect(log.events.isEmpty)
+    }
+
+    // MARK: - Every way out hands the session back (Review Focus 1)
+
+    /// The whole conversation with the system, for each way out: the engine stopped once, then the remembered state set
+    /// back once, no deactivation, and `onEnded` (for the ways that call it) only after both.
+    @Test(arguments: Exit.allCases)
+    func everyWayOutHandsTheRememberedSessionBack(exit: Exit) throws {
+        try recorder.start()
+        try engine().currentTime = 2.5
+
+        try perform(exit)
+
+        #expect(session.state == .feed)
+        #expect(log.events == conversation(ended: exit.end))
+        #expect(try engine().stops == 1)
+        #expect(center.observerCount == 0, "no observer is left")
+        #expect(ended.entries.map(\.end) == exit.callbacks)
+        // The audio session is already back when the callback runs.
+        let sessionsAtTheCallback = [SessionState](repeating: .feed, count: exit.callbacks.count)
+        #expect(ended.entries.map(\.session) == sessionsAtTheCallback)
+    }
+
+    @Test(arguments: [SessionState.feed, .ambientMixing, .systemDefault], Exit.allCases)
+    func whateverWasRememberedIsWhatComesBack(remembered: SessionState, exit: Exit) throws {
+        session.start(from: remembered)
+        try recorder.start()
+        try engine().currentTime = 2.5
+        #expect(session.state == .recording)
+
+        try perform(exit)
+
+        #expect(session.state == remembered)
+        #expect(log.events == conversation(handingBackTo: remembered, ended: exit.end))
+    }
+
+    @Test(arguments: Exit.allCases)
+    func afterAnyEndNothingListensAnyMore(exit: Exit) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2.5
+        let lateFinish = engine.onFinished
+        try perform(exit)
+        let events = log.events
+        let calls = ended.entries.count
+
+        postInterruption()
+        postRouteChange(.oldDeviceUnavailable)
+        postBackground()
+        lateFinish?(true)
+        lateFinish?(false)
+        engine.finish(successfully: true)
+        engine.finish(successfully: false)
+
+        #expect(log.events == events)
+        #expect(ended.entries.count == calls)
+        #expect(session.state == .feed)
+        #expect(engine.stops == 1)
+        #expect(center.observerCount == 0)
+    }
+
+    enum StartFailure: CaseIterable, CustomTestStringConvertible {
+        case categoryRefused, activationRefused, engineNotMade, engineWillNotRecord
+
+        var testDescription: String { "\(self)" }
+    }
+
+    @Test(arguments: StartFailure.allCases)
+    func aStartThatThrowsHandsTheSessionBackAndLeavesNoFile(failure: StartFailure) throws {
+        var expected: [Event]
+        switch failure {
+        case .categoryRefused:
+            session.refusedCategory = .playAndRecord
+            expected = [.setCategory(.playAndRecord, .default, [.defaultToSpeaker])]
+        case .activationRefused:
+            session.activationFails = true
+            expected = Array(started.prefix(2))
+        case .engineNotMade:
+            engines.refusesToMake = true
+            expected = Array(started.prefix(2))
+        case .engineWillNotRecord:
+            engines.recordSucceeds = false
+            expected = started
+        }
+        // The engine, when there is one, is stopped before the state goes back.
+        if failure == .engineWillNotRecord { expected.append(.stopEngine) }
+        expected.append(.setCategory(.playback, .moviePlayback, [.defaultToSpeaker]))
+
+        #expect(throws: VoiceRecordingError.cannotStart) { try recorder.start() }
+
+        #expect(session.state == .feed)
+        #expect(log.events == expected)
+        #expect(filesInDirectory().isEmpty, "no stray file")
+        #expect(ended.entries.isEmpty)
+        #expect(recorder.elapsedMs == 0)
+        #expect(center.observerCount == 0)
+
+        // Idle again: with nothing wrong, the next start works.
+        session.refusedCategory = nil
+        session.activationFails = false
+        engines.refusesToMake = false
+        engines.recordSucceeds = true
+        try recorder.start()
+        #expect(session.state == .recording)
+    }
+
+    /// A folder that cannot be made fails before the session is touched.
+    @Test func aStartThatCannotMakeItsFolderThrowsBeforeTouchingTheSession() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // A file sits where the folder should be.
+        FileManager.default.createFile(atPath: directory.path, contents: Data())
+
+        #expect(throws: VoiceRecordingError.cannotStart) { try recorder.start() }
+
+        #expect(log.events.isEmpty)
+        #expect(session.state == .feed)
+    }
+
+    @Test func aRestoreThatFailsStillEndsTheRecording() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2
+        // The session will not go back (a call took it): the recorder is idle all the same.
+        session.refusedCategory = .playback
+
+        let recording = recorder.stop()
+
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: 2_000))
+        #expect(recorder.elapsedMs == 0)
+        session.refusedCategory = nil
+        try recorder.start()
+        #expect(session.state == .recording)
+    }
+
+    // MARK: - Ends by the system
+
+    enum SystemEnd: CaseIterable, CustomTestStringConvertible {
+        case interruption, routeLoss, background
+
+        var testDescription: String { "\(self)" }
+
+        /// The notification the system posts for this end.
+        var name: Notification.Name {
+            switch self {
+            case .interruption: AVAudioSession.didBecomeInactiveNotification
+            case .routeLoss: AVAudioSession.routeChangeNotification
+            case .background: UIApplication.didEnterBackgroundNotification
+            }
+        }
+
+        var userInfo: [AnyHashable: Any]? {
+            guard self == .routeLoss else { return nil }
+            let lost = AVAudioSession.RouteChangeReason.oldDeviceUnavailable
+            return [AVAudioSessionRouteChangeReasonKey: NSNumber(value: lost.rawValue)]
+        }
+    }
+
+    private func postSystemEnd(_ end: SystemEnd) {
+        switch end {
+        case .interruption: postInterruption()
+        case .routeLoss: postRouteChange(.oldDeviceUnavailable)
+        case .background: postBackground()
+        }
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func anEndBySystemHandsOverWhatWasCaptured(end: SystemEnd) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2.5
+
+        postSystemEnd(end)
+
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 2_500)])
+        #expect(fileExists(engine.url), "the capture is kept for the card")
+    }
+
+    @Test(arguments: SystemEnd.allCases)
+    func anEndBySystemHandsOverNilWhenNothingWasCaptured(end: SystemEnd) throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 0
+
+        postSystemEnd(end)
+
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(ended.entries.map(\.recording) == [nil])
+        #expect(!fileExists(engine.url), "nothing captured, nothing kept")
+        #expect(session.state == .feed)
+    }
+
+    /// Our own `setCategory` posts a route change with the reason `categoryChange`: it must not end anything. Neither
+    /// may a device that arrives, or any change that is not a loss.
+    @Test(arguments: [
+        AVAudioSession.RouteChangeReason.categoryChange, .newDeviceAvailable, .override, .routeConfigurationChange,
+        .wakeFromSleep, .unknown,
+    ])
+    func aRouteChangeThatIsNotALossDoesNotEndTheRecording(reason: AVAudioSession.RouteChangeReason) throws {
+        try recorder.start()
+        try engine().currentTime = 2
+
+        postRouteChange(reason)
+
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == started)
+        #expect(session.state == .recording)
+        #expect(recorder.elapsedMs == 2_000)
+    }
+
+    @Test func aRouteChangeThatSaysNothingDoesNotEndTheRecording() throws {
+        try recorder.start()
+
+        postRouteChange(nil)
+
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == started)
+    }
+
+    @Test func reachingTheLimitHandsOverTheWholeRecording() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 59.9
+
+        engine.finish(successfully: true)
+
+        #expect(ended.entries.map(\.end) == [.reachedLimit])
+        #expect(ended.entries.map(\.recording) == [ChatVoiceRecording(fileURL: engine.url, durationMs: 60_000)])
+        #expect(fileExists(engine.url))
+        #expect(log.events == conversation(ended: .reachedLimit))
+    }
+
+    /// Ruling R17: a failed encode leaves a file nobody can play, so the recorder keeps nothing and says nothing of it.
+    @Test func aFailedFinishHandsOverNilAndDeletesTheFile() throws {
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 12
+
+        engine.finish(successfully: false)
+
+        #expect(ended.entries.map(\.end) == [.failed])
+        #expect(ended.entries.map(\.recording) == [nil])
+        #expect(!fileExists(engine.url))
+        #expect(filesInDirectory().isEmpty)
+    }
+
+    @Test func onEndedFiresOncePerRecordingWhateverComesNext() throws {
+        try recorder.start()
+        try engine().currentTime = 2
+
+        postInterruption()
+        postRouteChange(.oldDeviceUnavailable)
+        postBackground()
+        try engine().finish(successfully: true)
+        try engine().finish(successfully: false)
+
+        #expect(ended.entries.count == 1)
+        #expect(log.events == conversation(ended: .interrupted))
+    }
+
+    @Test func onEndedIsNeverCalledForTheCallersOwnStopOrCancel() throws {
+        try recorder.start()
+        try engine().currentTime = 2
+        _ = recorder.stop()
+        try recorder.start()
+        recorder.cancel()
+
+        #expect(ended.entries.isEmpty)
+    }
+
+    /// `AVAudioRecorder` tells its delegate about a `stop()` too, and as a success: that is not the limit.
+    @Test func theFinishThatFollowsTheCallersOwnStopIsNotTheLimit() throws {
+        engines.finishesWhenStopped = true
+        try recorder.start()
+        let engine = try engine()
+        engine.currentTime = 2
+
+        let recording = recorder.stop()
+
+        #expect(recording == ChatVoiceRecording(fileURL: engine.url, durationMs: 2_000))
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == conversation())
+    }
+
+    /// The finish that follows a `stop()` can arrive after the next recording has begun. It belongs to the first one.
+    @Test func aLateFinishOfAnEarlierRecordingDoesNotEndTheNextOne() throws {
+        try recorder.start()
+        let first = try engine()
+        let lateFinish = first.onFinished
+        first.currentTime = 2
+        _ = recorder.stop()
+        try recorder.start()
+        let eventsBefore = log.events
+
+        lateFinish?(true)
+        lateFinish?(false)
+
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == eventsBefore)
+        #expect(session.state == .recording)
+        #expect(try engine().stops == 0)
+    }
+
+    // MARK: - The production queue
+
+    /// The system posts these from threads of its own, and the recorder must end the recording on the main actor.
+    @Test(arguments: SystemEnd.allCases)
+    func aNotificationFromAnotherThreadEndsTheRecordingOnTheMainActor(end: SystemEnd) async throws {
+        let recorder = makeRecorder(queue: .main)
+        try recorder.start()
+        try engine().currentTime = 2
+
+        postFromAnotherThread(end)
+        await waitUntil { !ended.entries.isEmpty }
+
+        #expect(ended.entries.map(\.end) == [.interrupted])
+        #expect(session.state == .feed)
+        #expect(center.observerCount == 0)
+    }
+
+    /// A notification that was already queued when its recording ended cannot be taken back by removing its observer.
+    /// What the system posted for a recording that is over must not end the one that follows.
+    @Test(arguments: SystemEnd.allCases)
+    func aNotificationAlreadyOnItsWayWhenARecordingEndedDoesNotEndTheNextOne(end: SystemEnd) throws {
+        try recorder.start()
+        let onItsWay = center.blocks(for: end.name)
+        #expect(onItsWay.count == 1)
+        _ = recorder.stop()
+        try recorder.start()
+        let eventsBefore = log.events
+
+        for block in onItsWay {
+            block(Notification(name: end.name, object: nil, userInfo: end.userInfo))
+        }
+
+        #expect(ended.entries.isEmpty)
+        #expect(log.events == eventsBefore)
+        #expect(session.state == .recording)
+        #expect(try engine().stops == 0)
+    }
+
+    // MARK: - Elapsed time
+
+    @Test func elapsedIsZeroWhileIdle() {
+        #expect(recorder.elapsedMs == 0)
+    }
+
+    @Test(arguments: [(0.0, 0), (0.0004, 0), (0.25, 250), (2.5, 2_500), (59.9996, 60_000), (75.0, 60_000), (-3.0, 0)])
+    func elapsedFollowsTheEngineInMillisecondsWithinTheLimit(seconds: Double, milliseconds: Int) throws {
+        try recorder.start()
+
+        try engine().currentTime = seconds
+
+        #expect(recorder.elapsedMs == milliseconds)
+    }
+
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func elapsedIsNeverNonsense(seconds: Double) throws {
+        try recorder.start()
+        try engine().currentTime = seconds
+
+        #expect((0...60_000).contains(recorder.elapsedMs))
+    }
+
+    @Test func elapsedIsZeroAgainOnceTheRecordingEnded() throws {
+        try recorder.start()
+        try engine().currentTime = 3
+
+        _ = recorder.stop()
+
+        #expect(recorder.elapsedMs == 0)
+    }
+
+    // MARK: - Permission
+
+    @Test(arguments: [
+        VoiceRecordingPermission.undetermined, .granted, .denied,
+    ])
+    func permissionIsWhatTheSystemSays(permission: VoiceRecordingPermission) {
+        session.permission = permission
+
+        #expect(recorder.permission == permission)
+    }
+
+    /// The system's own three answers, through the mapping the real session uses.
+    @Test(arguments: [
+        (AVAudioApplication.recordPermission.undetermined, VoiceRecordingPermission.undetermined),
+        (AVAudioApplication.recordPermission.granted, VoiceRecordingPermission.granted),
+        (AVAudioApplication.recordPermission.denied, VoiceRecordingPermission.denied),
+    ])
+    func theSystemsThreeAnswersMapOneToOne(
+        system: AVAudioApplication.recordPermission, expected: VoiceRecordingPermission
+    ) {
+        #expect(SystemVoiceAudioSession.permission(from: system) == expected)
+    }
+
+    @Test func requestPermissionReturnsFalseWhenDeniedWithoutAsking() async {
+        session.permission = .denied
+        session.answerToRequest = true
+
+        #expect(await recorder.requestPermission() == false)
+        #expect(session.requests == 0)
+    }
+
+    @Test func requestPermissionReturnsTrueWhenGrantedWithoutAsking() async {
+        session.permission = .granted
+        session.answerToRequest = false
+
+        #expect(await recorder.requestPermission() == true)
+        #expect(session.requests == 0)
+    }
+
+    @Test(arguments: [true, false])
+    func requestPermissionAsksOnceWhenUndeterminedAndReturnsTheAnswer(answer: Bool) async {
+        session.permission = .undetermined
+        session.answerToRequest = answer
+
+        #expect(await recorder.requestPermission() == answer)
+        #expect(session.requests == 1)
+    }
+
+    // MARK: - Files
+
+    @Test func sweepLeftoversDeletesEveryFileOfTheFolderAndNothingOutsideIt() throws {
+        let neighbour = root.appending(path: "other-folder", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: neighbour, withIntermediateDirectories: true)
+        let leftovers = ["a.m4a", "b.m4a", "c.tmp"].map { directory.appending(path: $0) }
+        let outside = [neighbour.appending(path: "keep.m4a"), root.appending(path: "keep-too.m4a")]
+        for file in leftovers + outside { FileManager.default.createFile(atPath: file.path, contents: Data("x".utf8)) }
+
+        ChatVoiceRecorder.sweepLeftovers(in: directory)
+
+        #expect(leftovers.allSatisfy { !fileExists($0) })
+        #expect(filesInDirectory().isEmpty)
+        #expect(outside.allSatisfy { fileExists($0) }, "a neighbour's file survives")
+    }
+
+    @Test func sweepLeftoversOfAFolderThatDoesNotExistIsHarmless() {
+        ChatVoiceRecorder.sweepLeftovers(in: directory)
+
+        #expect(!fileExists(directory))
+    }
+
+    @Test func recordingsLiveInAFolderOfTheTemporaryDirectory() {
+        let folder = ChatVoiceRecorder.recordingsDirectory
+
+        #expect(folder.lastPathComponent == "chat-voice-recordings")
+        #expect(folder.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.path)
+    }
+
+    // MARK: - Production defaults
+
+    @Test func theRecorderBuildsWithNoArgumentsAndStartsIdle() {
+        let recorder = ChatVoiceRecorder()
+
+        #expect(recorder.elapsedMs == 0)
+        #expect(recorder.stop() == nil)
+        recorder.cancel()
+    }
+}
