@@ -63,6 +63,9 @@ struct ChatVoiceTranscriberTests {
         case installs
         case throwsError
         case leavesItMissing
+        /// Reports 0.3, then waits until the test lets it go, and does not notice a cancellation: a download that
+        /// `downloadAndInstall()` would not give up. Let go, it reports 1.0 and the pack is installed.
+        case parksIgnoringCancellation
     }
 
     struct World: Sendable {
@@ -77,16 +80,20 @@ struct ChatVoiceTranscriberTests {
         var defaultText = "hello"
         var calls: [Call] = []
         var parked: [(text: String?, continuation: CheckedContinuation<String, any Error>)] = []
+        var parkedInstalls: [CheckedContinuation<Void, Never>] = []
     }
 
     final class FakeSpeech: VoiceSpeechAssets, VoiceDictating {
         let world: Mutex<World>
         let dictateStarted: AsyncStream<Void>
         private let started: AsyncStream<Void>.Continuation
+        let installStarted: AsyncStream<Void>
+        private let installing: AsyncStream<Void>.Continuation
 
         init(_ world: World = World()) {
             self.world = Mutex(world)
             (dictateStarted, started) = AsyncStream.makeStream(of: Void.self)
+            (installStarted, installing) = AsyncStream.makeStream(of: Void.self)
         }
 
         var calls: [Call] { world.withLock { $0.calls } }
@@ -162,7 +169,31 @@ struct ChatVoiceTranscriberTests {
                 progress(0.5)
                 progress(1.0)
                 world.withLock { _ = $0.installed.insert(localeIdentifier) }
+            case .parksIgnoringCancellation:
+                progress(0.3)
+                await withCheckedContinuation { continuation in
+                    world.withLock { $0.parkedInstalls.append(continuation) }
+                    installing.yield()
+                }
+                progress(1.0)
+                world.withLock { _ = $0.installed.insert(localeIdentifier) }
             }
+        }
+
+        /// Lets every parked install finish.
+        func letInstallsGo() {
+            let parked = world.withLock {
+                let parked = $0.parkedInstalls
+                $0.parkedInstalls = []
+                return parked
+            }
+            for continuation in parked { continuation.resume() }
+        }
+
+        /// Waits until an install has parked.
+        func waitForInstall() async {
+            var iterator = installStarted.makeAsyncIterator()
+            _ = await iterator.next()
         }
 
         func dictate(file: URL, localeIdentifier: String) async throws -> String {
@@ -378,6 +409,50 @@ struct ChatVoiceTranscriberTests {
                 .release("en-US"), .reserve("ru-RU"), .install("ru-RU"), .release("ru-RU"), .reserve("en-US"),
             ])
         #expect(fake.reserved == Set(Self.dubbingLocales))
+    }
+
+    /// R98: an install that ignores its cancellation (nobody has shown that `downloadAndInstall()` honours one) is
+    /// abandoned when the caller is cancelled: the call returns, the span cleans up, the gate is free for another
+    /// conversation, and the install's late progress is dropped. A failure here fails within ten seconds, never hangs.
+    @Test func aCancelledCallAbandonsAnInstallThatIgnoresItsCancellationAndFreesTheGate() async throws {
+        var world = World()
+        world.installed = ["th-TH"]
+        world.reserved = Self.dubbingLocales
+        world.install = .parksIgnoringCancellation
+        let fake = FakeSpeech(world)
+        let transcriber = makeTranscriber(fake)
+        let progress = ProgressLog()
+        // Whatever happens, nothing is left parked when the test ends.
+        defer { fake.letInstallsGo() }
+
+        let call = Task {
+            await transcribe(
+                transcriber, "a", language: "ru", installingPack: true, progress: { progress.add($0) })
+        }
+        await fake.waitForInstall()
+        call.cancel()
+        let outcome = try await withDeadline(.seconds(10)) { await call.value }
+
+        // Read at the moment the call returned, with the install still parked.
+        let reservedWhenReturned = fake.reserved
+        let effectsWhenReturned = fake.effects
+        #expect(outcome == .failed)
+        #expect(fake.world.withLock { $0.parkedInstalls.count } == 1, "the install has not ended")
+        #expect(reservedWhenReturned == Set(Self.dubbingLocales))
+        #expect(
+            effectsWhenReturned == [
+                .release("en-US"), .reserve("ru-RU"), .install("ru-RU"), .release("ru-RU"), .reserve("en-US"),
+            ])
+
+        // Another conversation's recording is admitted by the gate and written down.
+        let next = try await withDeadline(.seconds(10)) { await transcribe(transcriber, "b", language: "th") }
+        #expect(next == .text("hello"))
+        #expect(fake.reserved == Set(Self.dubbingLocales))
+
+        // The abandoned install ends now; its last report reaches nobody.
+        fake.letInstallsGo()
+        await waitUntil { fake.world.withLock { $0.installed.contains("ru-RU") } }
+        #expect(progress.all == [0.3])
     }
 
     @Test func aPackStillMissingAfterItsInstallFailsWithoutDictating() async {

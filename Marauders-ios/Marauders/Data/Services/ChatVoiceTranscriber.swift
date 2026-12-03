@@ -49,7 +49,9 @@ nonisolated protocol VoiceDictating: Sendable {
 /// span's cleanup has finished.
 ///
 /// The engine gets `deadline` to answer. An engine that does not answer in time is cancelled and left behind, even one
-/// that never notices the cancellation, so a hung engine cannot keep a lent locale away from dubbing.
+/// that never notices the cancellation, so a hung engine cannot keep a lent locale away from dubbing. A pack install has
+/// no deadline (a long download is fine), but a cancelled caller abandons it the same way (R98): the span cleans up and
+/// the gate is let go even when the install never notices the cancellation, and its late answer and progress are dropped.
 nonisolated final class ChatVoiceTranscriber: VoiceTranscribing {
     private let assets: any VoiceSpeechAssets
     private let dictation: any VoiceDictating
@@ -132,8 +134,23 @@ nonisolated final class ChatVoiceTranscriber: VoiceTranscribing {
     ) async -> String? {
         if installing {
             guard !Task.isCancelled else { return nil }
+            let assets = assets
+            // Once the caller is cancelled, the install is abandoned (left running, its late answer dropped) and its
+            // progress reaches nobody: nobody has shown that a download honours its cancellation, and one that does not
+            // would otherwise hold the gate, and a lent locale, until a relaunch. No deadline: a long download is fine.
+            let abandoned = OSAllocatedUnfairLock(initialState: false)
             do {
-                try await assets.install(target, progress: progress)
+                try await withTaskCancellationHandler {
+                    try await withAbandonOnCancel {
+                        try await assets.install(target) { fraction in
+                            if !abandoned.withLock({ $0 }) { progress(fraction) }
+                        }
+                    }
+                } onCancel: {
+                    abandoned.withLock { $0 = true }
+                }
+            } catch is CancellationError {
+                return nil
             } catch {
                 await AppLog.error(Self.logCategory, "speech pack not installed: \(Self.describe(error))")
                 return nil
@@ -334,7 +351,12 @@ nonisolated struct AppleVoiceSpeechAssets: VoiceSpeechAssets {
             }
         }
         do {
-            try await request.downloadAndInstall()
+            // A cancelled install stops its ticker at once, even if the download itself does not give up.
+            try await withTaskCancellationHandler {
+                try await request.downloadAndInstall()
+            } onCancel: {
+                ticker.cancel()
+            }
         } catch {
             ticker.cancel()
             await ticker.value

@@ -20,8 +20,26 @@ nonisolated func withDeadline<Value: Sendable>(
     _ deadline: Duration,
     operation: @escaping @Sendable () async throws -> Value
 ) async throws -> Value {
+    try await firstOutcome(deadline: deadline, operation: operation)
+}
+
+/// Runs `operation` and gives back its result, with no deadline: a long operation is waited for as long as it runs. But
+/// cancelling the caller ends the wait with `CancellationError` at once, and the operation is cancelled and left
+/// behind, even one that never notices its cancellation. Its late answer is dropped.
+nonisolated func withAbandonOnCancel<Value: Sendable>(
+    operation: @escaping @Sendable () async throws -> Value
+) async throws -> Value {
+    try await firstOutcome(deadline: nil, operation: operation)
+}
+
+/// The core of both: the operation (and the timer, when there is a deadline) are tasks of their own, and the first to
+/// report wins. The stream ends early only when the caller is cancelled.
+nonisolated private func firstOutcome<Value: Sendable>(
+    deadline: Duration?,
+    operation: @escaping @Sendable () async throws -> Value
+) async throws -> Value {
     try Task.checkCancellation()
-    // The first outcome stays and later ones are dropped. The stream ends early only when the caller is cancelled.
+    // The first outcome stays and later ones are dropped.
     let (outcomes, report) = AsyncStream.makeStream(
         of: Result<Value, any Error>.self, bufferingPolicy: .bufferingOldest(1))
     let work = Task {
@@ -32,17 +50,19 @@ nonisolated func withDeadline<Value: Sendable>(
             report.yield(.failure(error))
         }
     }
-    let timer = Task {
-        do {
-            try await Task.sleep(for: deadline)
-        } catch {
-            return  // cancelled: the operation has finished first
+    let timer = deadline.map { deadline in
+        Task {
+            do {
+                try await Task.sleep(for: deadline)
+            } catch {
+                return  // cancelled: the operation has finished first
+            }
+            report.yield(.failure(DeadlineExceededError()))
         }
-        report.yield(.failure(DeadlineExceededError()))
     }
     defer {
         work.cancel()
-        timer.cancel()
+        timer?.cancel()
     }
     for await outcome in outcomes { return try outcome.get() }
     throw CancellationError()
