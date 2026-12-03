@@ -90,9 +90,12 @@ struct ChatConversationView: View {
         }
         .onDisappear {
             viewModel.setVisible(false)
-            // Leaving the conversation ends whatever sounds in it: a voice message, a spoken translation, a recording.
-            voice.coordinator.stopAll()
+            // Leaving the conversation ends whatever sounds in it: a voice message, a spoken translation, a recording. A
+            // recording that runs is stopped into the review card, which waits in this conversation's composer.
+            voiceComposer.leave()
         }
+        // The alert that explains a microphone the iPhone does not let the app use.
+        .chatVoiceMicrophoneAlert(composer: voiceComposer)
         // Initial too: a view model that is already unavailable closes the screen as it appears. `closeUnavailable`
         // runs once, however often the state is seen.
         .onChange(of: viewModel.state, initial: true) { _, state in
@@ -304,6 +307,12 @@ struct ChatConversationView: View {
 
     // MARK: - Composer
 
+    /// This conversation's voice composer. The registry hands out the same one for as long as the session lasts, so a
+    /// review card survives leaving the conversation.
+    private var voiceComposer: ChatVoiceComposer {
+        voice.composers.composer(for: viewModel.handle)
+    }
+
     private var composer: some View {
         VStack(spacing: 6) {
             if viewModel.state == .loaded, !viewModel.canSend {
@@ -314,49 +323,86 @@ struct ChatConversationView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("chat.cannotSend")
             }
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(alignment: .bottom, spacing: 10) {
-                    TextField("Write a message", text: $viewModel.draft, axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused($isComposing)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .frame(minHeight: 44)
-                        .background {
-                            // Behind the field, so a tap on the pill's padding focuses it.
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(.quaternary)
-                                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .onTapGesture { isComposing = true }
-                        }
-                        .disabled(!viewModel.canSend)
-                        .accessibilityIdentifier("chat.composer")
-
-                    Button {
-                        viewModel.send()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: sendIconSize))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(!viewModel.canPost)
-                    .accessibilityLabel("Send")
-                    .accessibilityIdentifier("chat.send")
-                }
-
-                if viewModel.remainingCharacters <= Self.counterThreshold {
-                    Text("\(viewModel.remainingCharacters)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(viewModel.remainingCharacters < 0 ? Color.red : Color.secondary)
-                        .padding(.trailing, 4)
-                        .accessibilityLabel(counterLabel)
-                }
-            }
+            composerRegion
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    /// What stands under the messages: the recording bar while a recording runs (whatever `canSend` says, so what is
+    /// running can always be stopped), the review card, or the text composer. `ChatVoiceComposer.region` decides.
+    @ViewBuilder
+    private var composerRegion: some View {
+        switch ChatVoiceComposer.region(phase: voiceComposer.phase, canSend: viewModel.canSend) {
+        case .recording:
+            ChatVoiceRecordingBar(composer: voiceComposer)
+        case .card:
+            if let recording = voiceComposer.recording {
+                ChatVoiceReviewCard(composer: voiceComposer, recording: recording, playback: voice.playback)
+                    // A new recording is a new card, with a replay of its own.
+                    .id(recording.fileURL)
+            }
+        case .text:
+            textComposer
+        }
+    }
+
+    /// The field, the microphone or the send arrow beside it, and the counter. The microphone stands where the send arrow
+    /// goes while the field is empty and a message can be sent.
+    private var textComposer: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField("Write a message", text: $viewModel.draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($isComposing)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(minHeight: 44)
+                    .background {
+                        // Behind the field, so a tap on the pill's padding focuses it.
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(.quaternary)
+                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .onTapGesture { isComposing = true }
+                    }
+                    .disabled(!viewModel.canSend)
+                    .accessibilityIdentifier("chat.composer")
+
+                if ChatVoiceComposer.showsMicrophone(
+                    fieldIsEmpty: ChatVoiceComposer.fieldIsEmpty(viewModel.draft), canSend: viewModel.canSend)
+                {
+                    // The keyboard goes first, so the recording bar that takes the composer's place is not covered.
+                    ChatVoiceMicrophoneButton(composer: voiceComposer, iconSize: sendIconSize) {
+                        isComposing = false
+                    }
+                } else {
+                    sendButton
+                }
+            }
+
+            if viewModel.remainingCharacters <= Self.counterThreshold {
+                Text("\(viewModel.remainingCharacters)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(viewModel.remainingCharacters < 0 ? Color.red : Color.secondary)
+                    .padding(.trailing, 4)
+                    .accessibilityLabel(counterLabel)
+            }
+        }
+    }
+
+    private var sendButton: some View {
+        Button {
+            viewModel.send()
+        } label: {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: sendIconSize))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!viewModel.canPost)
+        .accessibilityLabel("Send")
+        .accessibilityIdentifier("chat.send")
     }
 
     /// Spoken in place of the bare number the counter shows.

@@ -422,10 +422,11 @@ final class MaraudersAccessibilityUITests: XCTestCase {
 
     // MARK: - Chat
 
-    /// Send and the reading-language header, which the app draws, have a name and a frame of at least 44 × 44, and at the
-    /// largest text size the composer and Send stay on screen. The envelope is a toolbar item: the navigation bar sizes
-    /// it, as it does the system's Sign Out beside it, so it is held to that bar's height and not to 44 points. Its touch
-    /// area is covered by the hit-region audit of `testProfilePassesTheStableAudits` and by the phone check.
+    /// The microphone (which stands where Send does while the field is empty), Send and the reading-language header, which
+    /// the app draws, have a name and a frame of at least 44 × 44, and at the largest text size the composer and Send stay
+    /// on screen. The envelope is a toolbar item: the navigation bar sizes it, as it does the system's Sign Out beside it,
+    /// so it is held to that bar's height and not to 44 points. Its touch area is covered by the hit-region audit of
+    /// `testProfilePassesTheStableAudits` and by the phone check.
     @MainActor
     func testTheChatControlsAreAtLeast44PointsAndLabelled() throws {
         let app = launch()
@@ -439,6 +440,10 @@ final class MaraudersAccessibilityUITests: XCTestCase {
             "envelope is \(envelope.frame.size), Sign Out \(signOut.frame.size): \(app.debugDescription)")
 
         toChatConversation(app)
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        assertLabelledAndAtLeast44(microphone, name: "microphone", in: app)
+        typeInTheComposer(app)
         let send = app.buttons["chat.send"]
         let reading = app.buttons["chat.readingLanguage"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
@@ -461,8 +466,12 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         toChatConversation(big)
         let window = big.windows.firstMatch.frame
         let composer = big.descendants(matching: .any)["chat.composer"].firstMatch
-        let bigSend = big.buttons["chat.send"]
+        let bigMicrophone = big.buttons["chat.voice.record"]
         XCTAssertTrue(composer.waitForExistence(timeout: 10), big.debugDescription)
+        XCTAssertTrue(bigMicrophone.waitForExistence(timeout: 10), big.debugDescription)
+        assertLabelledAndAtLeast44(bigMicrophone, name: "microphone at the largest size", in: big)
+        typeInTheComposer(big)
+        let bigSend = big.buttons["chat.send"]
         XCTAssertTrue(bigSend.waitForExistence(timeout: 10), big.debugDescription)
         for (name, control) in [("composer", composer), ("Send", bigSend)] {
             XCTAssertTrue(window.contains(control.frame), "\(name) runs off screen at \(control.frame)")
@@ -651,6 +660,15 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         let envelope = app.buttons["chat.inboxButton"]
         XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
         return envelope
+    }
+
+    /// Types a character, so that Send takes the place the microphone holds while the field is empty.
+    @MainActor
+    private func typeInTheComposer(_ app: XCUIApplication) {
+        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), app.debugDescription)
+        composer.tap()
+        composer.typeText("a")
     }
 
     /// The envelope, then `@friend`'s conversation from the inbox (the UI-test chat seeds it).
