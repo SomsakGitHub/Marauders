@@ -2119,6 +2119,320 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(waitUntilCount(captions, is: 2), app.debugDescription)
     }
 
+    // MARK: - Voice messages
+
+    /// What the UI-test doubles write down and translate (`UITestVoiceTranscriber`, `UITestChatRepository`): the canned text
+    /// of a recording in Thai and in Russian, and the fixed English translation of the seeded Thai voice message.
+    private static let cannedThai = "สวัสดี วันนี้เป็นอย่างไรบ้าง"
+    private static let cannedRussian = "Привет, как дела сегодня?"
+    private static let seededTranslation = "Thanks for following! See you around."
+
+    /// A recording is stopped into the review card, which writes it down once a language is chosen, and Send puts a
+    /// delivered voice bubble in the conversation with its words under it and nothing left as not sent. The recorder
+    /// double answers with three silent seconds and the microphone permission is always granted.
+    @MainActor
+    func testRecordingAVoiceMessageShowsTheCardAndSendsIt() throws {
+        let app = launchApp()
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        XCTAssertEqual(bubbles.count, 0, "the conversation starts without a voice message: \(app.debugDescription)")
+
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(all["chat.voice.timer"].label, "Recording, 0:03 of 1:00")
+        XCTAssertEqual(stop.value as? String, "0:03")
+        stop.tap()
+
+        let card = all["chat.voice.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(app.buttons["chat.voice.replay"].value as? String, "3 seconds")
+        // The reading language is English, which is neither Thai nor Russian: the card starts with no language chosen.
+        let words = cardWords(app)
+        XCTAssertEqual(words.label, "Choose the language you spoke.")
+        chooseSpokenLanguage("Thai", in: app)
+        XCTAssertTrue(
+            waitUntilLabel(words, is: Self.cannedThai), "the card reads \"\(words.label)\": \(app.debugDescription)")
+
+        app.buttons["chat.voice.send"].tap()
+        let sent = bubbles.matching(NSPredicate(format: "label == %@", "Voice message")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(card), app.debugDescription)
+        XCTAssertTrue(waitUntilCount(bubbles, is: 1), app.debugDescription)
+        XCTAssertEqual(sent.value as? String, "3 seconds")
+        XCTAssertFalse(all["chat.unsent"].exists, "the voice message is shown as not sent: \(app.debugDescription)")
+        let text = chatMessage(app, Self.cannedThai)
+        XCTAssertTrue(text.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(text.value as? String, "You")
+        XCTAssertTrue(app.buttons["chat.voice.record"].waitForExistence(timeout: 10), "the microphone is not back")
+        attachFeedScreenshot(app, name: "chat-voice-sent")
+    }
+
+    /// Cancel ends the recording and leaves nothing of it: the composer is back, there is no card, no bubble and nothing
+    /// not sent, and a new recording starts, so the recorder was not left running.
+    @MainActor
+    func testCancellingARecordingLeavesNothing() throws {
+        let app = launchApp()
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let microphone = app.buttons["chat.voice.record"]
+        let bar = all["chat.voice.recording"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        microphone.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["chat.voice.cancel"].tap()
+
+        XCTAssertTrue(waitUntilGone(bar), app.debugDescription)
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), "the composer is not back: \(app.debugDescription)")
+        XCTAssertTrue(all["chat.composer"].firstMatch.exists, app.debugDescription)
+        XCTAssertFalse(all["chat.voice.card"].exists, app.debugDescription)
+        XCTAssertEqual(all.matching(identifier: "chat.voice.bubble").count, 0, app.debugDescription)
+        XCTAssertFalse(all["chat.unsent"].exists, app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").exists, app.debugDescription)
+
+        microphone.tap()
+        XCTAssertTrue(app.buttons["chat.voice.stop"].waitForExistence(timeout: 10), "the recorder stayed running")
+        app.buttons["chat.voice.cancel"].tap()
+        XCTAssertTrue(waitUntilGone(bar), app.debugDescription)
+    }
+
+    /// A voice message whose send failed stays in the conversation with "Not sent. Tap to retry.", and a tap on that line
+    /// sends it. Its bubble is not delivered yet, so its Play button says the recording's own length (three seconds: the
+    /// recorder double's, not the seeded message's twelve) and, while a replay runs, that it plays.
+    @MainActor
+    func testAVoiceMessageThatFailedToSendCanBeRetried() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_SEND_FAILS_ONCE"])
+        openFriendsConversation(app)
+        sendARecording(app, in: "Thai", writtenAs: Self.cannedThai)
+
+        let all = app.descendants(matching: .any)
+        let unsent = all["chat.unsent"]
+        XCTAssertTrue(unsent.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(unsent.label, "Voice message 0:03")
+        XCTAssertEqual(unsent.value as? String, "Not sent. Tap to retry.")
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        XCTAssertEqual(bubbles.count, 1, app.debugDescription)
+        let bubble = bubbles.firstMatch
+        XCTAssertEqual(bubble.label, "Voice message 0:03")
+        attachFeedScreenshot(app, name: "chat-voice-not-sent")
+
+        let play = bubble.buttons["chat.voice.play"]
+        XCTAssertEqual(play.value as? String, "3 seconds")
+        play.tap()
+        XCTAssertTrue(
+            waitUntilValue(play, is: "3 seconds, Playing"),
+            "the replay of a message not sent reads \"\(play.value as? String ?? "")\": \(app.debugDescription)")
+        // Three silent seconds end by themselves.
+        XCTAssertTrue(waitUntilValue(play, is: "3 seconds"), app.debugDescription)
+
+        unsent.tap()
+        XCTAssertTrue(waitUntilGone(unsent), app.debugDescription)
+        let delivered = bubbles.matching(NSPredicate(format: "label == %@", "Voice message")).firstMatch
+        XCTAssertTrue(delivered.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilCount(bubbles, is: 1), "the voice message shows more than once: \(app.debugDescription)")
+        XCTAssertEqual(delivered.value as? String, "3 seconds")
+    }
+
+    /// V03's path: Remove, from the context menu of a voice message that was not sent, takes the bubble and the words
+    /// under it away while its replay is under way. The replay is held on Pause, which does not end by itself the way three
+    /// playing seconds do, so it is engaged whenever Remove comes and the stop of the replay has something to stop. That the
+    /// SOUND stops is not in the accessibility tree and nothing else on screen depends on it: a Remove that leaves the
+    /// replay going keeps this test green (the mutation table of the Task 17 report), so the test runs the path and shows
+    /// the conversation whole afterwards, and the stop itself is for a phone or for a unit test.
+    @MainActor
+    func testAVoiceMessageNotSentCanBeRemovedWhileItsReplayIsPaused() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_SEND_FAILS_ONCE"])
+        openFriendsConversation(app)
+        sendARecording(app, in: "Thai", writtenAs: Self.cannedThai)
+
+        let all = app.descendants(matching: .any)
+        let unsent = all["chat.unsent"]
+        XCTAssertTrue(unsent.waitForExistence(timeout: 10), app.debugDescription)
+        let bubble = all.matching(identifier: "chat.voice.bubble").firstMatch
+        let play = bubble.buttons["chat.voice.play"]
+        XCTAssertTrue(
+            holdReplayPaused(play, length: "3 seconds"), "the replay cannot be held on Pause: \(app.debugDescription)")
+        XCTAssertEqual(bubble.value as? String, "Paused")
+
+        bubble.press(forDuration: 1.2)
+        let remove = app.buttons["Remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "the bubble offers no Remove: \(app.debugDescription)")
+        remove.tap()
+
+        XCTAssertTrue(waitUntilGone(bubble), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(unsent), app.debugDescription)
+        XCTAssertFalse(chatMessage(app, Self.cannedThai).exists, "its words are still there: \(app.debugDescription)")
+        XCTAssertTrue(app.buttons["chat.voice.record"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(chatMessage(app, "Glad to talk with you.").exists, app.debugDescription)
+    }
+
+    /// The Thai voice message of the seed has its bubble, its words in the reader's language (the fixed English
+    /// translation) and Listen; Listen makes the speaker, which never finishes by itself, hold that translation until
+    /// Stop. The audio-only message has a bubble and says it has no text, with no Listen of its own.
+    @MainActor
+    func testAReceivedVoiceMessageShowsItsTranslationAndListen() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_VOICE_SEED"])
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        XCTAssertTrue(waitUntilCount(bubbles, is: 2), app.debugDescription)
+        let thai = bubbles.matching(NSPredicate(format: "value == %@", "12 seconds")).firstMatch
+        let audioOnly = bubbles.matching(NSPredicate(format: "value == %@", "5 seconds")).firstMatch
+        XCTAssertTrue(thai.exists, app.debugDescription)
+        XCTAssertTrue(audioOnly.exists, app.debugDescription)
+        XCTAssertEqual(thai.label, "Voice message")
+        XCTAssertEqual(thai.buttons["chat.voice.play"].value as? String, "12 seconds")
+
+        let translation = chatMessage(app, Self.seededTranslation)
+        XCTAssertTrue(translation.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(translation.value as? String, "@friend")
+        let noText = all["chat.noText"]
+        XCTAssertTrue(noText.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(noText.label, "No text for this message.")
+        let listen = all.matching(identifier: "chat.listen")
+        XCTAssertEqual(listen.count, 1, "only the message with text can be listened to: \(app.debugDescription)")
+        let spoken = all["chat.spoken"]
+        XCTAssertEqual(spoken.label, "", "something is spoken before Listen is tapped")
+        XCTAssertEqual(listen.firstMatch.label, "Listen in English")
+        attachFeedScreenshot(app, name: "chat-voice-received")
+
+        listen.firstMatch.tap()
+        XCTAssertTrue(
+            waitUntilLabel(spoken, is: Self.seededTranslation), "the speaker was asked to say \"\(spoken.label)\"")
+        XCTAssertTrue(waitUntilLabel(listen.firstMatch, is: "Stop"), app.debugDescription)
+        // The speaker does not finish on its own: it is still saying the translation when Stop is tapped.
+        XCTAssertEqual(spoken.label, Self.seededTranslation)
+        listen.firstMatch.tap()
+        XCTAssertTrue(waitUntilLabel(spoken, is: ""), "the speaker still says \"\(spoken.label)\"")
+        XCTAssertTrue(waitUntilLabel(listen.firstMatch, is: "Listen in English"), app.debugDescription)
+    }
+
+    /// An iPhone with no voice for the reader's language offers no Listen: the translation is on screen, the Listen it
+    /// would sit under is not (the pair of the previous test, with the one launch argument that takes the voices away).
+    @MainActor
+    func testNoVoiceInstalledHidesListen() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_VOICE_SEED", "UITEST_NO_SPEECH_VOICE"])
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        XCTAssertTrue(waitUntilCount(all.matching(identifier: "chat.voice.bubble"), is: 2), app.debugDescription)
+        let translation = chatMessage(app, Self.seededTranslation)
+        XCTAssertTrue(translation.waitForExistence(timeout: 15), "no translation: \(app.debugDescription)")
+        XCTAssertFalse(all["chat.listen"].waitForExistence(timeout: 2), "Listen is offered: \(app.debugDescription)")
+    }
+
+    /// Russian needs a speech pack this iPhone does not have: the card says so and offers Download, Send still sends the
+    /// recording without words, and Download writes the next one down in Russian. The language chosen on the first card
+    /// is the second card's own.
+    @MainActor
+    func testTheCardOffersTheSpeechPackWhenRussianNeedsIt() throws {
+        let app = launchApp(extraArguments: ["UITEST_VOICE_PACK_MISSING"])
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        let delivered = NSPredicate(format: "label == %@", "Voice message")
+
+        let first = recordIntoTheCard(app)
+        chooseSpokenLanguage("Russian", in: app)
+        let download = app.buttons["chat.voice.download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(download.label, "Download")
+        XCTAssertTrue(download.isEnabled, app.debugDescription)
+        XCTAssertEqual(
+            cardWords(app).label, "To write down Russian, this iPhone needs a speech pack from Apple.")
+        let send = app.buttons["chat.voice.send"]
+        XCTAssertTrue(send.isEnabled, app.debugDescription)
+        send.tap()
+        XCTAssertTrue(bubbles.matching(delivered).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(first), app.debugDescription)
+        XCTAssertTrue(waitUntilCount(bubbles, is: 1), app.debugDescription)
+        XCTAssertFalse(all["chat.unsent"].exists, app.debugDescription)
+        XCTAssertFalse(chatMessage(app, Self.cannedRussian).exists, "words went with a recording that had none")
+
+        recordIntoTheCard(app)
+        XCTAssertEqual(app.buttons["chat.voice.language"].value as? String, "Russian", "the language is not kept")
+        XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
+        download.tap()
+        XCTAssertTrue(
+            waitUntilLabel(cardWords(app), is: Self.cannedRussian),
+            "the card reads \"\(cardWords(app).label)\": \(app.debugDescription)")
+        XCTAssertTrue(waitUntilGone(download), "Download stays after the pack is installed: \(app.debugDescription)")
+        app.buttons["chat.voice.send"].tap()
+        XCTAssertTrue(waitUntilCount(bubbles, is: 2), app.debugDescription)
+        let text = chatMessage(app, Self.cannedRussian)
+        XCTAssertTrue(text.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(text.value as? String, "You")
+    }
+
+    /// When writing the recording down fails the card says so and offers Try again, and Send still sends the recording
+    /// with no words: a voice bubble and no text bubble of the viewer's.
+    @MainActor
+    func testTheCardSaysItFailedAndSendStillWorks() throws {
+        let app = launchApp(extraArguments: ["UITEST_VOICE_TRANSCRIBE_FAILS"])
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        let ownMessages = all.matching(identifier: "chat.message").matching(NSPredicate(format: "value == %@", "You"))
+        let ownBefore = ownMessages.count
+
+        let card = recordIntoTheCard(app)
+        chooseSpokenLanguage("Thai", in: app)
+        XCTAssertTrue(
+            waitUntilLabel(cardWords(app), is: "Couldn't write this down."),
+            "the card reads \"\(cardWords(app).label)\": \(app.debugDescription)")
+        let tryAgain = app.buttons["chat.voice.tryAgain"]
+        XCTAssertTrue(tryAgain.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(tryAgain.label, "Try again")
+        XCTAssertTrue(tryAgain.isEnabled, app.debugDescription)
+        attachFeedScreenshot(app, name: "chat-voice-failed")
+
+        let send = app.buttons["chat.voice.send"]
+        XCTAssertTrue(send.isEnabled, app.debugDescription)
+        send.tap()
+        let delivered = bubbles.matching(NSPredicate(format: "label == %@", "Voice message")).firstMatch
+        XCTAssertTrue(delivered.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(card), app.debugDescription)
+        XCTAssertTrue(waitUntilCount(bubbles, is: 1), app.debugDescription)
+        XCTAssertFalse(all["chat.unsent"].exists, app.debugDescription)
+        XCTAssertEqual(ownMessages.count, ownBefore, "a text came with a recording that had none")
+    }
+
+    /// R66: neither the playback nor the listen model refuses to start while a recording runs, so the disabled state of
+    /// Play and Listen is the only guard. They are off while the bar is up and on again once the recording is cancelled.
+    @MainActor
+    func testPlayAndListenAreOffWhileRecording() throws {
+        let app = launchApp(extraArguments: ["UITEST_CHAT_VOICE_SEED"])
+        openFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+        let plays = all.matching(identifier: "chat.voice.play")
+        let listen = all["chat.listen"]
+        XCTAssertTrue(waitUntilCount(plays, is: 2), app.debugDescription)
+        XCTAssertTrue(listen.waitForExistence(timeout: 15), app.debugDescription)
+        let thaiPlay = plays.matching(NSPredicate(format: "value == %@", "12 seconds")).firstMatch
+        let audioOnlyPlay = plays.matching(NSPredicate(format: "value == %@", "5 seconds")).firstMatch
+        let controls = [
+            ("Play of the Thai message", thaiPlay), ("Play of the audio-only message", audioOnlyPlay),
+            ("Listen", listen),
+        ]
+        for (name, control) in controls {
+            XCTAssertTrue(control.isEnabled, "\(name) is off before a recording starts: \(app.debugDescription)")
+        }
+
+        app.buttons["chat.voice.record"].tap()
+        XCTAssertTrue(app.buttons["chat.voice.stop"].waitForExistence(timeout: 10), app.debugDescription)
+        for (name, control) in controls {
+            XCTAssertTrue(waitUntilDisabled(control), "\(name) is on while a recording runs: \(app.debugDescription)")
+        }
+
+        app.buttons["chat.voice.cancel"].tap()
+        XCTAssertTrue(waitUntilGone(app.buttons["chat.voice.stop"]), app.debugDescription)
+        for (name, control) in controls {
+            XCTAssertTrue(waitUntilEnabled(control), "\(name) stays off after the recording: \(app.debugDescription)")
+        }
+    }
+
     /// The Profile tab, then the envelope at the leading side of its navigation bar: the inbox.
     @MainActor
     private func openChatInbox(_ app: XCUIApplication) {
@@ -2221,6 +2535,78 @@ final class MaraudersUITests: XCTestCase {
     @MainActor
     private func pause(_ seconds: TimeInterval) {
         _ = XCTWaiter().wait(for: [XCTestExpectation(description: "pause")], timeout: seconds)
+    }
+
+    // MARK: Voice helpers
+
+    /// `@friend`'s conversation, from the Profile tab's inbox.
+    @MainActor
+    private func openFriendsConversation(_ app: XCUIApplication) {
+        openChatInbox(app)
+        openConversation(app, handle: "@friend")
+    }
+
+    /// Records (the recorder double answers with three silent seconds) and stops: the review card takes the composer's
+    /// place. Returns the card, looked up by identifier because it is a scroll view at the largest text sizes.
+    @MainActor
+    @discardableResult
+    private func recordIntoTheCard(_ app: XCUIApplication) -> XCUIElement {
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        stop.tap()
+        let card = app.descendants(matching: .any)["chat.voice.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        return card
+    }
+
+    /// Picks the language the sender spoke from the card's chip, by its English name.
+    @MainActor
+    private func chooseSpokenLanguage(_ name: String, in app: XCUIApplication) {
+        let chip = app.buttons["chat.voice.language"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
+        let item = app.buttons[name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        item.tap()
+    }
+
+    /// What the card's text area says: the words written down from the recording, or the note of its state. A transcript
+    /// is drawn twice at an ordinary text size (the second copy sizes its box), so the first match is the one to read.
+    @MainActor
+    private func cardWords(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["chat.voice.text"].firstMatch
+    }
+
+    /// Records, writes the recording down in `language` (the words are what the transcriber double answers for it) and
+    /// sends it, with the words. The card's chip is chosen first because the reading language, English, is not one a
+    /// recording is written down in.
+    @MainActor
+    private func sendARecording(_ app: XCUIApplication, in language: String, writtenAs words: String) {
+        recordIntoTheCard(app)
+        chooseSpokenLanguage(language, in: app)
+        XCTAssertTrue(waitUntilLabel(cardWords(app), is: words), "the card reads \"\(cardWords(app).label)\"")
+        let send = app.buttons["chat.voice.send"]
+        XCTAssertTrue(send.isEnabled, app.debugDescription)
+        send.tap()
+    }
+
+    /// Starts the replay on `play` and pauses it: a paused replay stays under way until it is resumed or stopped, where
+    /// three silent seconds end by themselves. A tap that comes after the end starts the replay again and not pauses it,
+    /// so the sequence is tried again from the state it reached, at most three times. False when it was never held.
+    @MainActor
+    private func holdReplayPaused(_ play: XCUIElement, length: String) -> Bool {
+        for _ in 0..<3 {
+            play.tap()
+            guard waitUntilValue(play, is: "\(length), Playing", timeout: 5) else { continue }
+            play.tap()
+            if waitUntilValue(play, is: "\(length), Paused", timeout: 5) { return true }
+            // The pause came late and started it again: let it end before the next try.
+            _ = waitUntilValue(play, is: length, timeout: 10)
+        }
+        return false
     }
 
     // MARK: - Blocked accounts
@@ -2541,6 +2927,12 @@ final class MaraudersUITests: XCTestCase {
     private func waitUntilEnabled(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
         return XCTWaiter().wait(for: [enabled], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    private func waitUntilDisabled(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: element)
+        return XCTWaiter().wait(for: [disabled], timeout: timeout) == .completed
     }
 
     @MainActor

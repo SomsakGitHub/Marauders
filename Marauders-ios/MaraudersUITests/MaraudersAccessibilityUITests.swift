@@ -607,6 +607,95 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         }
     }
 
+    /// Every control of a voice message has a name and a touch target of at least 44 × 44 points, in the state that shows
+    /// it: the microphone of the idle composer, Stop and Cancel while a recording runs, Replay, the language chip, Record
+    /// again and Send in the review card, Play on a received voice message and Listen under its translation. At the
+    /// largest text size the microphone, Stop and Cancel stay on screen and can be tapped, and so do the card's controls:
+    /// the chip, the speech pack's note and Download at rest, Record again and Send after the card is scrolled.
+    @MainActor
+    func testTheVoiceControlsAreAtLeast44PointsAndLabelled() throws {
+        let app = launch(["UITEST_CHAT_VOICE_SEED"])
+        toChatConversation(app)
+        let all = app.descendants(matching: .any)
+
+        // A received voice message: Play on each bubble, Listen under the one with words.
+        let plays = all.matching(identifier: "chat.voice.play")
+        let listen = all["chat.listen"]
+        XCTAssertTrue(plays.element(boundBy: 1).waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(listen.waitForExistence(timeout: 15), app.debugDescription)
+        for index in 0..<plays.count {
+            assertLabelledAndAtLeast44(plays.element(boundBy: index), name: "Play \(index + 1)", in: app)
+        }
+        assertLabelledAndAtLeast44(listen, name: "Listen", in: app)
+
+        // The idle composer, then a recording that runs.
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        assertLabelledAndAtLeast44(microphone, name: "the microphone", in: app)
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        let cancel = app.buttons["chat.voice.cancel"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), app.debugDescription)
+        assertLabelledAndAtLeast44(stop, name: "Stop recording", in: app)
+        assertLabelledAndAtLeast44(cancel, name: "Cancel recording", in: app)
+        stop.tap()
+
+        // The review card.
+        XCTAssertTrue(all["chat.voice.card"].waitForExistence(timeout: 10), app.debugDescription)
+        let cardControls = [
+            ("Replay", "chat.voice.replay"), ("the language chip", "chat.voice.language"),
+            ("Record again", "chat.voice.recordAgain"), ("Send", "chat.voice.send"),
+        ]
+        for (name, id) in cardControls {
+            let control = app.buttons[id]
+            XCTAssertTrue(control.waitForExistence(timeout: 10), "\(name) is not in the card: \(app.debugDescription)")
+            assertLabelledAndAtLeast44(control, name: name, in: app)
+        }
+        app.terminate()
+
+        // The largest text size, with a speech pack to download in the card.
+        let big = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"], textSize: Self.largestText)
+        toChatConversation(big)
+        let window = big.windows.firstMatch.frame
+        let bigMicrophone = big.buttons["chat.voice.record"]
+        XCTAssertTrue(bigMicrophone.waitForExistence(timeout: 10), big.debugDescription)
+        assertLabelledAndAtLeast44(bigMicrophone, name: "the microphone at the largest size", in: big)
+        XCTAssertTrue(window.contains(bigMicrophone.frame), "the microphone runs off screen at \(bigMicrophone.frame)")
+        XCTAssertTrue(waitUntilHittable(bigMicrophone), "the microphone cannot be reached: \(big.debugDescription)")
+        bigMicrophone.tap()
+        let bigStop = big.buttons["chat.voice.stop"]
+        let bigCancel = big.buttons["chat.voice.cancel"]
+        XCTAssertTrue(bigStop.waitForExistence(timeout: 10), big.debugDescription)
+        XCTAssertTrue(bigCancel.waitForExistence(timeout: 10), big.debugDescription)
+        for (name, control) in [("Stop recording", bigStop), ("Cancel recording", bigCancel)] {
+            assertLabelledAndAtLeast44(control, name: "\(name) at the largest size", in: big)
+            XCTAssertTrue(window.contains(control.frame), "\(name) runs off screen at \(control.frame)")
+            XCTAssertTrue(waitUntilHittable(control), "\(name) cannot be reached: \(big.debugDescription)")
+        }
+        bigStop.tap()
+        let card = big.descendants(matching: .any)["chat.voice.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), big.debugDescription)
+        chooseSpokenLanguage("Russian", in: big)
+        let note = big.descendants(matching: .any)["chat.voice.text"].firstMatch
+        XCTAssertTrue(big.buttons["chat.voice.download"].waitForExistence(timeout: 10), big.debugDescription)
+        XCTAssertFalse(note.label.isEmpty, "the speech pack's note has no text")
+        XCTAssertTrue(window.contains(note.frame), "the note runs off screen at \(note.frame)")
+        // The card scrolls at this size: what is above the fold first, then what a swipe brings in.
+        let bigCardControls = [
+            ("Replay", "chat.voice.replay"), ("the language chip", "chat.voice.language"),
+            ("Download", "chat.voice.download"), ("Record again", "chat.voice.recordAgain"),
+            ("Send", "chat.voice.send"),
+        ]
+        for (name, id) in bigCardControls {
+            let control = big.buttons[id]
+            XCTAssertTrue(
+                scrollUntilReachable(control, in: card, big),
+                "\(name) cannot be reached in three swipes: \(control.frame) in \(card.frame): \(big.debugDescription)")
+            assertLabelledAndAtLeast44(control, name: "\(name) at the largest size", in: big)
+        }
+    }
+
     // MARK: - Helpers
 
     @MainActor
@@ -798,6 +887,11 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         return app.descendants(matching: .any)["blockedAccounts.row"].waitForExistence(timeout: 15)
     }
 
+    /// A frame of 44 points at a fractional position reads a hair under it (a voice bubble's Play button is
+    /// 43.99999999999994 tall), so the 44-point check allows a tenth of a point: the rounding of the layout, far from
+    /// the points a smaller control would lose.
+    private static let frameRounding: CGFloat = 0.1
+
     @MainActor
     private func assertLabelledAndAtLeast44(
         _ control: XCUIElement, name: String, in app: XCUIApplication, file: StaticString = #filePath,
@@ -806,9 +900,9 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         let size = control.frame.size
         XCTAssertFalse(control.label.isEmpty, "\(name) has no label", file: file, line: line)
         XCTAssertGreaterThanOrEqual(
-            size.width, 44, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
+            size.width, 44 - Self.frameRounding, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(
-            size.height, 44, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
+            size.height, 44 - Self.frameRounding, "\(name) is \(size): \(app.debugDescription)", file: file, line: line)
     }
 
     /// The Profile tab's envelope, on screen.
