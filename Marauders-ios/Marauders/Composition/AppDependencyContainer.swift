@@ -79,7 +79,7 @@ final class AppDependencyContainer {
         accountDeletionRepository: AccountDeletionRepository? = nil,
         reportRepository: ReportRepository? = nil,
         userBlockRepository: UserBlockRepository? = nil,
-        chatRepository: ChatRepository? = nil,
+        chatRepository: (ChatRepository & ChatVoiceRepository)? = nil,
         sessionStores: (
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
@@ -347,7 +347,8 @@ final class AppDependencyContainer {
             blocked: blockedHandles
         )
 
-        let resolveChatRepository: ChatRepository
+        // One object serves both halves of chat, text and voice, so every case has a voice repository too.
+        let resolveChatRepository: ChatRepository & ChatVoiceRepository
         if let chatRepository {
             resolveChatRepository = chatRepository
         } else if AppRuntimeConfiguration.isUITesting {
@@ -368,7 +369,11 @@ final class AppDependencyContainer {
             : ChatTranslationModel(engine: AppleChatTranslationEngine())
         let chat = ChatServices(
             unread: ChatUnreadViewModel(load: LoadChatUnreadCountUseCase(repository: resolveChatRepository)),
-            outbox: ChatOutbox(send: SendChatMessageUseCase(repository: resolveChatRepository)),
+            outbox: ChatOutbox(
+                send: SendChatMessageUseCase(repository: resolveChatRepository),
+                sendVoice: SendChatVoiceMessageUseCase(repository: resolveChatRepository),
+                // A recording that was sent moves into the folder the playback reads from.
+                voiceFiles: ChatVoiceCache()),
             translation: chatTranslation,
             // The one listening store the rest of the app reads: a viewer who never chose a chat language reads chat
             // in the language they listen in.

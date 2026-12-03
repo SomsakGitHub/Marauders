@@ -3560,6 +3560,16 @@
         }
       }
     },
+    "Voice message %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความเสียง %@"
+          }
+        }
+      }
+    },
     "We couldn't finish deleting your account. Please try again." : {
       "localizations" : {
         "th" : {

@@ -38,6 +38,8 @@ struct ChatInboxViewModelTests {
         let clock = HandClock()
         let outbox = ChatOutbox(
             send: SendChatMessageUseCase(repository: repository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: repository),
+            voiceFiles: .unused(),
             holdAwake: { _ in {} },
             now: { clock.now }
         )

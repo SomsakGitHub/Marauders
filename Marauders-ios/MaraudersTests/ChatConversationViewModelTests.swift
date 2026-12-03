@@ -22,7 +22,11 @@ struct ChatConversationViewModelTests {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }
     ) -> (ChatConversationViewModel, StubChatRepository, ChatOutbox) {
         let repository = StubChatRepository(fetchResults: fetchResults, sendResults: sendResults)
-        let outbox = ChatOutbox(send: SendChatMessageUseCase(repository: repository), holdAwake: { _ in {} })
+        let outbox = ChatOutbox(
+            send: SendChatMessageUseCase(repository: repository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: repository),
+            voiceFiles: .unused(),
+            holdAwake: { _ in {} })
         let viewModel = ChatConversationViewModel(
             handle: Self.handle,
             loadMessages: LoadChatMessagesUseCase(repository: repository),

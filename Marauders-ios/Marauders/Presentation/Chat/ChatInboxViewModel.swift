@@ -6,7 +6,7 @@
 import Foundation
 import Observation
 
-/// One line of the inbox: the other person, the last message of the conversation with them, and the newest text the
+/// One line of the inbox: the other person, the last message of the conversation with them, and the newest message the
 /// viewer wrote to them that was not sent.
 struct ChatInboxRow: Identifiable, Equatable {
     let handle: String
@@ -14,7 +14,8 @@ struct ChatInboxRow: Identifiable, Equatable {
     let avatarURL: URL?
     /// Nil for a conversation that exists only as unsent messages.
     let lastMessage: ChatMessage?
-    /// The newest unsent text of the conversation, when there is one.
+    /// What the newest unsent message of the conversation says about itself, when there is one: its text, or "Voice
+    /// message 0:12" for a voice message, which never reads as an empty line however little text it has.
     let unsentPreview: String?
     let isUnread: Bool
 
@@ -55,7 +56,7 @@ final class ChatInboxViewModel {
                 Entry(
                     row: ChatInboxRow(
                         handle: conversation.handle, avatarURL: conversation.avatarURL,
-                        lastMessage: conversation.lastMessage, unsentPreview: unsent?.body,
+                        lastMessage: conversation.lastMessage, unsentPreview: unsent?.previewText,
                         isUnread: conversation.isUnread),
                     activity: max(conversation.lastMessage.createdAt, unsent?.createdAt ?? .distantPast)))
         }
@@ -68,7 +69,7 @@ final class ChatInboxViewModel {
             entries.append(
                 Entry(
                     row: ChatInboxRow(
-                        handle: item.handle, avatarURL: nil, lastMessage: nil, unsentPreview: item.body,
+                        handle: item.handle, avatarURL: nil, lastMessage: nil, unsentPreview: item.previewText,
                         isUnread: false),
                     activity: item.createdAt))
         }
