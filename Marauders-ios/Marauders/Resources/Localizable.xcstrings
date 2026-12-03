@@ -906,6 +906,16 @@
         }
       }
     },
+    "Couldn't load this voice message. Tap to try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหลดข้อความเสียงนี้ไม่สำเร็จ แตะเพื่อลองอีกครั้ง"
+          }
+        }
+      }
+    },
     "Couldn’t load video" : {
       "localizations" : {
         "th" : {
@@ -1919,6 +1929,16 @@
         }
       }
     },
+    "No text for this message." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความนี้ไม่มีตัวอักษร"
+          }
+        }
+      }
+    },
     "None of your device languages is supported yet" : {
       "localizations" : {
         "th" : {
@@ -2139,6 +2159,26 @@
         }
       }
     },
+    "Pause" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดชั่วคราว"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดชั่วคราวอยู่"
+          }
+        }
+      }
+    },
     "People you block can't see your clips, comments or location, and you can't see theirs. They aren't told." : {
       "localizations" : {
         "th" : {
@@ -2179,6 +2219,16 @@
         }
       }
     },
+    "Play" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เล่น"
+          }
+        }
+      }
+    },
     "Play Again" : {
       "localizations" : {
         "th" : {
@@ -2205,6 +2255,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เล่นวิดีโอไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Playing" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังเล่น"
           }
         }
       }
@@ -3576,6 +3636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ความรุนแรงหรือการกระทำที่อันตราย"
+          }
+        }
+      }
+    },
+    "Voice message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความเสียง"
           }
         }
       }

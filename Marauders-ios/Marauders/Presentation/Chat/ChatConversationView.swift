@@ -13,6 +13,7 @@ struct ChatConversationView: View {
     @Bindable private var viewModel: ChatConversationViewModel
     private let translation: ChatTranslationModel
     private let reading: ChatReadingLanguageStore
+    private let voice: ChatVoiceServices
     private let authViewModel: AuthViewModel
 
     @Environment(\.dismiss) private var dismiss
@@ -36,11 +37,12 @@ struct ChatConversationView: View {
 
     init(
         viewModel: ChatConversationViewModel, translation: ChatTranslationModel, reading: ChatReadingLanguageStore,
-        authViewModel: AuthViewModel
+        voice: ChatVoiceServices, authViewModel: AuthViewModel
     ) {
         self._viewModel = Bindable(viewModel)
         self.translation = translation
         self.reading = reading
+        self.voice = voice
         self.authViewModel = authViewModel
     }
 
@@ -49,6 +51,9 @@ struct ChatConversationView: View {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topLeading) {
+            spokenProbe
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             readingLanguageHeader
         }
@@ -85,6 +90,8 @@ struct ChatConversationView: View {
         }
         .onDisappear {
             viewModel.setVisible(false)
+            // Leaving the conversation ends whatever sounds in it: a voice message, a spoken translation, a recording.
+            voice.coordinator.stopAll()
         }
         // Initial too: a view model that is already unavailable closes the screen as it appears. `closeUnavailable`
         // runs once, however often the state is seen.
@@ -134,13 +141,16 @@ struct ChatConversationView: View {
                             fromViewer: message.fromViewer,
                             otherHandle: viewModel.handle,
                             onDownload: { download(for: message) },
-                            onRetry: { retryTranslation(of: message) }
+                            onRetry: { retryTranslation(of: message) },
+                            voice: ChatMessageVoice(
+                                message: message, services: voice, readingLanguage: reading.language)
                         )
                         .id(message.id)
                     }
                     ForEach(viewModel.pending) { item in
                         ChatPendingRow(
                             item: item,
+                            voice: voice,
                             onRetry: { viewModel.retry(item) },
                             onRemove: { viewModel.remove(item) }
                         )
@@ -210,6 +220,20 @@ struct ChatConversationView: View {
             .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// UI tests only: what the speaker was last asked to say, as the label of an element nobody sees, so a test can read
+    /// it. Nothing is drawn in the app a person uses.
+    @ViewBuilder
+    private var spokenProbe: some View {
+        if AppRuntimeConfiguration.isUITesting {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Text(verbatim: voice.listen.spokenText ?? ""))
+                .accessibilityIdentifier("chat.spoken")
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Header and toolbar

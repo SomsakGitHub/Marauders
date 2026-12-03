@@ -978,6 +978,238 @@ struct ChatConversationViewModelTests {
 
         #expect(viewModel.messages.isEmpty)
     }
+
+    // MARK: - A delivery ends the replay of its unsent bubble (R51)
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryEndsTheReplayOfItsOwnUnsentBubble() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+        try rig.replay(item)
+        #expect(rig.playback.state(for: item.clientID) == .playing(progress: 0))
+        #expect(rig.coordinator.current == .voiceMessage)
+
+        await rig.letTheSendAnswer()
+
+        let delivered = try #require(rig.delivered)
+        #expect(rig.viewModel.messages.count == 2)
+        #expect(delivered.clientID == item.clientID)
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.playback.state(for: delivered.id) == .idle)
+        #expect(rig.player.calls == [.play(try #require(item.voice).fileURL), .stop])
+        #expect(rig.coordinator.current == nil)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryEndsAPausedReplayToo() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+        try rig.replay(item)
+        try rig.replay(item)
+        #expect(rig.playback.state(for: item.clientID) == .paused(progress: 0))
+
+        await rig.letTheSendAnswer()
+
+        #expect(rig.viewModel.messages.count == 2)
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.player.calls == [.play(try #require(item.voice).fileURL), .pause, .stop])
+        #expect(rig.coordinator.current == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryNeverCutsAnotherMessageThatPlaysUnderItsOwnId() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let theirs = rig.theirVoiceMessage
+        await rig.playTheirMessage(theirs)
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+
+        await rig.letTheSendAnswer()
+
+        #expect(rig.viewModel.messages.count == 2)
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.player.calls == [.play(rig.cache.url(forMessage: theirs.id))])
+        #expect(rig.coordinator.current == .voiceMessage)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryWithNoClientIDLeavesWhatPlays() async throws {
+        let rig = ReplayRig(
+            voiceSendResults: [.success(ChatMessage(body: "", fromViewer: true, voice: ChatVoice(durationMs: 3_000)))])
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+        try rig.replay(item)
+
+        await rig.letTheSendAnswer()
+
+        // The message carries no client id, so it cannot be told from the replay's own: the replay is not its.
+        let delivered = try #require(rig.delivered)
+        #expect(delivered.clientID == nil)
+        #expect(rig.playback.state(for: item.clientID) == .playing(progress: 0))
+        #expect(rig.player.calls == [.play(try #require(item.voice).fileURL)])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryWithNothingPlayingChangesNothing() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+
+        await rig.letTheSendAnswer()
+
+        let delivered = try #require(rig.delivered)
+        #expect(rig.viewModel.messages.count == 2)
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.playback.state(for: delivered.id) == .idle)
+        #expect(rig.player.calls.isEmpty)
+        #expect(rig.coordinator.current == nil)
+    }
+
+    /// A replay that failed is not a turn, so `stop()` would end whichever message plays now: the one the person started
+    /// after it. A delivery must leave that one alone.
+    @Test(.timeLimit(.minutes(1)))
+    func aDeliveryAfterAFailedReplayLeavesTheMessageThatPlaysNow() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let theirs = rig.theirVoiceMessage
+        let item = await rig.writeVoiceMessageThatIsStillGoingOut()
+        rig.player.refusesToPlay = true
+        try rig.replay(item)
+        #expect(rig.playback.state(for: item.clientID) == .failed)
+        rig.player.refusesToPlay = false
+        await rig.playTheirMessage(theirs)
+
+        await rig.letTheSendAnswer()
+
+        #expect(rig.viewModel.messages.count == 2)
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+        #expect(rig.playback.state(for: item.clientID) == .failed)
+        #expect(
+            rig.player.calls == [
+                .play(try #require(item.voice).fileURL), .play(rig.cache.url(forMessage: theirs.id)),
+            ])
+        #expect(rig.coordinator.current == .voiceMessage)
+    }
+
+    /// Without a playback (every conversation these tests built before voice messages) a delivery works as it always did.
+    @Test(.timeLimit(.minutes(1)))
+    func aConversationWithNoPlaybackStillTakesTheDelivery() async throws {
+        let mine = message("mine", at: 1, fromViewer: true, clientID: UUID())
+        let (viewModel, _, _) = await loadedSUT([], sendResults: [.success(mine)])
+        viewModel.setVisible(true)
+        viewModel.draft = "mine"
+        viewModel.send()
+
+        await waitUntil { viewModel.messages == [mine] }
+
+        #expect(viewModel.messages == [mine])
+    }
+}
+
+/// A conversation over the REAL playback and a fake player, with the voice message that is still going out: what a
+/// replay and a delivery do to each other is read as the final state of the playback and the calls the player got.
+/// Each rig makes its own folder and removes it when the test lets it go.
+@MainActor
+private final class ReplayRig {
+    static let handle = "@alice"
+
+    let repository: StubChatRepository
+    let outbox: ChatOutbox
+    let player = FakeVoicePlayer()
+    let coordinator = ChatAudioCoordinator()
+    let cache: ChatVoiceCache
+    let playback: ChatVoicePlayback
+    let viewModel: ChatConversationViewModel
+    /// A voice message of the other person, as a loaded page holds it; older than anything the stub delivers.
+    let theirVoiceMessage = ChatMessage(
+        body: "", createdAt: Date(timeIntervalSince1970: 1_700_000_000), fromViewer: false,
+        voice: ChatVoice(durationMs: 8_000))
+
+    private let root = FileManager.default.temporaryDirectory.appending(
+        path: "ReplayRig-\(UUID().uuidString)", directoryHint: .isDirectory)
+    private let gate = SignOutGate()
+
+    init(voiceSendResults: [Result<ChatMessage, Error>] = []) {
+        let repository = StubChatRepository(
+            fetchResults: [
+                .success(ChatMessagePage(items: [theirVoiceMessage], hasMore: false, canSend: true))
+            ],
+            voiceSendResults: voiceSendResults)
+        let cache = ChatVoiceCache(directory: root.appending(path: "chat-voice", directoryHint: .isDirectory))
+        let outbox = ChatOutbox(
+            send: SendChatMessageUseCase(repository: repository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: repository),
+            voiceFiles: cache,
+            holdAwake: { _ in {} })
+        let playback = ChatVoicePlayback(
+            player: player, cache: cache, fetch: FetchChatVoiceAudioUseCase(repository: repository),
+            coordinator: coordinator)
+        self.repository = repository
+        self.cache = cache
+        self.outbox = outbox
+        self.playback = playback
+        viewModel = ChatConversationViewModel(
+            handle: Self.handle,
+            loadMessages: LoadChatMessagesUseCase(repository: repository),
+            markRead: MarkChatReadUseCase(repository: repository),
+            outbox: outbox,
+            playback: playback,
+            sleep: { _ in })
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Loads the page (it holds their voice message) and shows the screen, so it hears what the outbox delivers.
+    func openConversation() async {
+        await viewModel.loadIfNeeded()
+        viewModel.setVisible(true)
+    }
+
+    /// Writes a voice message and waits until its request is out and held: the item is in the outbox, not delivered.
+    func writeVoiceMessageThatIsStillGoingOut() async -> ChatOutbox.Item {
+        let gate = gate
+        repository.beforeVoiceSendReturns = { _ in await gate.wait() }
+        outbox.sendVoice(draft(), to: Self.handle)
+        await UploaderKit.waitUntil { self.repository.voiceSends.count == 1 }
+        return outbox.items(for: Self.handle)[0]
+    }
+
+    /// The server's answer comes in, the outbox delivers the message and the screen shows it.
+    func letTheSendAnswer() async {
+        await gate.open()
+        await UploaderKit.waitUntil { self.delivered != nil }
+    }
+
+    /// The viewer's own message, once the screen has taken it.
+    var delivered: ChatMessage? {
+        viewModel.messages.first { $0.fromViewer }
+    }
+
+    /// A tap on the Play button of the unsent bubble: the replay of its local file under its client id.
+    func replay(_ item: ChatOutbox.Item) throws {
+        let voice = try #require(item.voice)
+        playback.toggleLocal(file: voice.fileURL, key: item.clientID, durationMs: voice.durationMs)
+    }
+
+    /// A tap on the Play button of their message: it downloads and plays under its own id.
+    func playTheirMessage(_ message: ChatMessage) async {
+        await playback.toggle(messageID: message.id, handle: Self.handle, durationMs: message.voice?.durationMs ?? 0)
+    }
+
+    private func draft() -> ChatVoiceDraft {
+        let file = root.appending(path: "recording-\(UUID().uuidString).m4a")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? Data("a recording".utf8).write(to: file)
+        return ChatVoiceDraft(
+            recording: ChatVoiceRecording(fileURL: file, durationMs: 3_000), transcript: "", language: nil)
+    }
 }
 
 /// Counts the calls of `onUnreadChanged`.

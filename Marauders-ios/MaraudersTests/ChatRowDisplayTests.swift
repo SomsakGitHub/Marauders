@@ -85,6 +85,76 @@ struct ChatRowDisplayTests {
         #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .translating))
     }
 
+    // MARK: - A voice message
+
+    private let audioOnly = ChatMessage(body: "", voice: ChatVoice(durationMs: 12_000))
+    private let noText = ChatRowDisplay(
+        text: String(localized: "No text for this message."), caption: nil, isPlaceholder: true)
+
+    private var everyResult: [ChatTranslationModel.Result] {
+        [
+            .asWritten, .translating, .translated(text: "Hello", fromCode: "th"),
+            .translated(text: "Hello", fromCode: nil), .translated(text: "", fromCode: "th"),
+            .notTranslated(.modelsNotInstalled(fromCode: "th")), .notTranslated(.unsupportedPair),
+            .notTranslated(.failed),
+        ]
+    }
+
+    @Test func aVoiceMessageWithNoTextShowsThePlaceholderAndNoCaptionInEveryResult() {
+        for result in everyResult {
+            for showsOriginals in [false, true] {
+                #expect(display(result, message: audioOnly, showsOriginals: showsOriginals) == noText)
+            }
+        }
+        #expect(noText.text == "No text for this message.")
+        #expect(noText.caption == nil)
+    }
+
+    @Test func aVoiceMessageWhoseTextDrawsNothingShowsThePlaceholderToo() {
+        for body in [" ", "\n\t ", "\u{200B}", "\u{2800}", "\u{FFFC}"] {
+            let silent = ChatMessage(body: body, voice: ChatVoice(durationMs: 3_000))
+
+            #expect(display(.asWritten, message: silent) == noText)
+            #expect(display(.translating, message: silent) == noText)
+        }
+    }
+
+    @Test func aVoiceMessageWithTextBehavesAsText() {
+        let spoken = ChatMessage(body: thaiMessage.body, language: "th", voice: ChatVoice(durationMs: 12_000))
+
+        #expect(display(.asWritten, message: spoken) == ChatRowDisplay(text: spoken.body, caption: nil))
+        #expect(
+            display(.translating, message: spoken) == ChatRowDisplay(text: spoken.body, caption: .translating))
+        #expect(
+            display(.translated(text: "Hello", fromCode: "th"), message: spoken)
+                == ChatRowDisplay(text: "Hello", caption: .translatedFrom(code: "th")))
+        #expect(
+            display(.translated(text: "Hello", fromCode: "th"), message: spoken, showsOriginals: true)
+                == ChatRowDisplay(text: spoken.body, caption: nil))
+        #expect(
+            display(.notTranslated(.failed), message: spoken) == ChatRowDisplay(text: spoken.body, caption: .failed))
+        for result in everyResult {
+            #expect(display(result, message: spoken).isPlaceholder == false)
+        }
+    }
+
+    @Test func onlyAVoiceMessageGetsThePlaceholder() {
+        let blankText = ChatMessage(body: " ")
+
+        #expect(display(.asWritten, message: blankText) == ChatRowDisplay(text: " ", caption: nil))
+        #expect(display(.asWritten, message: blankText).isPlaceholder == false)
+        #expect(ChatRowDisplay(text: "x", caption: nil).isPlaceholder == false)
+    }
+
+    @Test func aMessageHasVisibleTextWhenItsBodyDrawsSomething() {
+        #expect(ChatMessage(body: "").hasVisibleText == false)
+        #expect(ChatMessage(body: " \n").hasVisibleText == false)
+        #expect(ChatMessage(body: "\u{200B}").hasVisibleText == false)
+        #expect(ChatMessage(body: "😀").hasVisibleText)
+        #expect(ChatMessage(body: " ok ").hasVisibleText)
+        #expect(ChatMessage(body: "", voice: ChatVoice(durationMs: 1_000)).hasVisibleText == false)
+    }
+
     // MARK: - Caption text
 
     @Test func aTranslationFromAnUnknownLanguageNeverNamesAnEmptyLanguage() {

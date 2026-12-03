@@ -471,4 +471,62 @@ struct ChatInboxViewModelTests {
 
         #expect(sut.viewModel.rows.map(\.handle) == ["@zed", "@amy", "@bea", "@cal", "@yan"])
     }
+
+    // MARK: - The last message as one line (Review Focus 2)
+
+    private func voiceRow(body: String, durationMs: Int = 12_000, isUnread: Bool = false) -> ChatInboxRow {
+        let last = ChatMessage(
+            body: body, createdAt: time(1), fromViewer: false, voice: ChatVoice(durationMs: durationMs))
+        return row(ChatConversation(handle: "@alice", avatarURL: nil, lastMessage: last, isUnread: isUnread))
+    }
+
+    @Test func aVoiceLastMessageReadsAsTheVoiceMessageLineWhateverItsTextOrTranslation() {
+        let audioOnly = voiceRow(body: "")
+        let withText = voiceRow(body: "ขอบคุณที่ติดตามนะครับ")
+
+        #expect(audioOnly.previewText(translated: nil) == "Voice message 0:12")
+        #expect(withText.previewText(translated: nil) == "Voice message 0:12")
+        // A translation of the text exists: the line is still the voice message's, never its words.
+        #expect(withText.previewText(translated: "Thank you for following") == "Voice message 0:12")
+        #expect(audioOnly.previewText(translated: "Thank you for following") == "Voice message 0:12")
+        // The line is one thing, and it follows the length.
+        #expect(voiceRow(body: "", durationMs: 5_000).previewText(translated: nil) == "Voice message 0:05")
+    }
+
+    @Test func aVoiceLastMessageIsNeverAnEmptyLine() {
+        #expect(voiceRow(body: "").previewText(translated: nil).isEmpty == false)
+        #expect(voiceRow(body: "   \n").previewText(translated: nil).isEmpty == false)
+        #expect(voiceRow(body: "\u{200B}").previewText(translated: "").isEmpty == false)
+    }
+
+    @Test func aTextLastMessageReadsAsItsTranslationElseItsText() {
+        let text = row(conversation("@alice", last: "สวัสดีครับ", at: 1))
+
+        #expect(text.previewText(translated: "Hello") == "Hello")
+        #expect(text.previewText(translated: nil) == "สวัสดีครับ")
+    }
+
+    @Test func aConversationOfUnsentMessagesOnlyHasNoLastMessageLine() {
+        let unsentOnly = unsentOnlyRow("@carol", "Voice message 0:12")
+
+        #expect(unsentOnly.lastMessage == nil)
+        #expect(unsentOnly.previewText(translated: nil).isEmpty)
+        #expect(unsentOnly.previewText(translated: "ignored").isEmpty)
+    }
+
+    /// The row's two lines, the last message and the unsent one, and the unsent bubble of the conversation are read from
+    /// the one helper and the one key (R53), so they cannot drift apart.
+    @Test func theLastMessageLineTheUnsentLineAndTheUnsentBubbleOfAVoiceMessageAreTheSameWords() {
+        let unsent = ChatOutbox.Item(
+            clientID: UUID(), handle: "@alice", body: "",
+            voice: ChatOutbox.Item.Voice(
+                fileURL: URL(filePath: "/tmp/not-a-real-recording.m4a"), durationMs: 12_000, language: nil),
+            createdAt: time(1), state: .sending)
+        let voice = ChatVoice(durationMs: 12_000)
+
+        #expect(unsent.previewText == voice.previewText)
+        #expect(unsent.previewText == voiceRow(body: "").previewText(translated: nil))
+        let bubble = ChatVoiceBubbleContent(voice: voice, state: .idle, subject: .unsent)
+        #expect(bubble.accessibilityLabel == unsent.previewText)
+    }
 }

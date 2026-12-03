@@ -517,7 +517,8 @@ final class AppDependencyContainer {
             handle: handle,
             loadMessages: LoadChatMessagesUseCase(repository: chatRepository),
             markRead: MarkChatReadUseCase(repository: chatRepository),
-            outbox: chat.outbox
+            outbox: chat.outbox,
+            playback: chat.voice.playback
         )
         viewModel.onUnreadChanged = { [unread = chat.unread] in
             Task { await unread.refresh() }
@@ -547,7 +548,8 @@ final class AppDependencyContainer {
                 makeConversationViewModel: { [self] in makeChatConversationViewModel(handle: $0) },
                 makeInboxViewModel: { [self] in makeChatInboxViewModel() },
                 translation: chat.translation,
-                reading: chat.reading
+                reading: chat.reading,
+                voice: chat.voice
             )
         )
     }

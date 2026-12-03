@@ -651,6 +651,129 @@ final class ChatVoicePlaybackTests {
         #expect(changed.isRaised)
     }
 
+    /// A page that is merged while a message plays (a poll, a reload, an older page) replaces message VALUES in the
+    /// conversation. The playback's state belongs to the id alone, so none of them moves it, restarts the file or cuts it.
+    @Test func aPageMergedWhileAMessagePlaysLeavesThePlaybackAsItWas() async throws {
+        let voice = ChatVoice(durationMs: 12_000)
+        let playing = ChatMessage(id: a, body: "", createdAt: Date(timeIntervalSince1970: 1_000), voice: voice)
+        let sameMessageAgain = ChatMessage(
+            id: a, body: "", language: "th", createdAt: Date(timeIntervalSince1970: 1_000), voice: voice)
+        let newer = ChatMessage(body: "newer", createdAt: Date(timeIntervalSince1970: 2_000))
+        let older = ChatMessage(body: "older", createdAt: Date(timeIntervalSince1970: 500))
+        let repository = StubChatRepository(
+            fetchResults: [
+                .success(ChatMessagePage(items: [playing], hasMore: true, canSend: true)),
+                .success(ChatMessagePage(items: [newer], hasMore: false, canSend: true)),
+                .success(ChatMessagePage(items: [sameMessageAgain], hasMore: true, canSend: true)),
+                .success(ChatMessagePage(items: [older], hasMore: false, canSend: true)),
+            ])
+        let outbox = ChatOutbox(
+            send: SendChatMessageUseCase(repository: repository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: repository),
+            voiceFiles: cache,
+            holdAwake: { _ in {} })
+        let conversation = ChatConversationViewModel(
+            handle: handle,
+            loadMessages: LoadChatMessagesUseCase(repository: repository),
+            markRead: MarkChatReadUseCase(repository: repository),
+            outbox: outbox,
+            playback: playback,
+            sleep: { _ in })
+        await conversation.loadIfNeeded()
+        await tap(a)
+        player.currentTimeMs = 6_000
+        await ticker.untilSleeping()
+        ticker.tick()
+        await ticker.untilSleeping()
+        #expect(state(a) == .playing(progress: 0.5))
+
+        await conversation.poll()
+        #expect(conversation.messages == [newer, playing])
+        await conversation.reload()
+        #expect(conversation.messages == [sameMessageAgain])
+        await conversation.loadOlder()
+        #expect(conversation.messages == [sameMessageAgain, older])
+
+        #expect(repository.fetches.count == 4)
+        #expect(state(a) == .playing(progress: 0.5))
+        #expect(state(b) == .idle)
+        #expect(player.calls == [.play(file(a))])
+        #expect(downloads.requests == [a])
+        #expect(coordinator.current == .voiceMessage)
+    }
+
+    // MARK: - Ending what belongs to one key
+
+    @Test func endingByKeyStopsTheMessageThatPlaysUnderItAndNoOther() async {
+        await tap(a)
+
+        playback.stop(ifEngagedBy: b)
+        #expect(state(a) == .playing(progress: 0))
+        #expect(player.calls == [.play(file(a))])
+
+        playback.stop(ifEngagedBy: a)
+        #expect(state(a) == .idle)
+        #expect(player.calls == [.play(file(a)), .stop])
+        #expect(coordinator.current == nil)
+    }
+
+    @Test func endingByKeyStopsAPausedMessageToo() async {
+        await tap(a)
+        await tap(a)
+        #expect(state(a) == .paused(progress: 0))
+
+        playback.stop(ifEngagedBy: a)
+
+        #expect(state(a) == .idle)
+        #expect(player.calls == [.play(file(a)), .pause, .stop])
+        #expect(coordinator.current == nil)
+    }
+
+    @Test func endingByKeyAbandonsAMessageWhoseAudioIsOnItsWay() async {
+        downloads.hold(a)
+        let first = tapWithoutWaiting(a)
+        await waitForRequests(1)
+        #expect(state(a) == .loading)
+
+        playback.stop(ifEngagedBy: a)
+        downloads.release(a)
+        await first.value
+
+        #expect(state(a) == .idle)
+        #expect(player.calls.isEmpty)
+        #expect(!cache.contains(a))
+        #expect(coordinator.current == nil)
+    }
+
+    @Test func endingByKeyOfAnIdleMessageChangesNothing() async {
+        playback.stop(ifEngagedBy: a)
+        #expect(player.calls.isEmpty)
+        #expect(coordinator.current == nil)
+
+        await tap(b)
+        playback.stop(ifEngagedBy: a)
+
+        #expect(state(b) == .playing(progress: 0))
+        #expect(player.calls == [.play(file(b))])
+    }
+
+    /// A message that failed is not the turn. `stop()` would end the message that plays now, which is not the one asked for.
+    @Test func endingByKeyOfAFailedMessageLeavesTheMessageThatPlaysNow() async throws {
+        let recording = try makeOutboxFile()
+        player.refusesToPlay = true
+        playback.toggleLocal(file: recording, key: outboxKey, durationMs: 3_000)
+        #expect(state(outboxKey) == .failed)
+        player.refusesToPlay = false
+        await tap(a)
+
+        playback.stop(ifEngagedBy: outboxKey)
+
+        #expect(state(outboxKey) == .failed)
+        #expect(state(a) == .playing(progress: 0))
+        #expect(player.calls == [.play(recording), .play(file(a))])
+        #expect(coordinator.current == .voiceMessage)
+    }
+
     // MARK: - The progress
 
     @Test func progressFollowsThePlayersTimeOverTheMessageLength() async {
@@ -877,40 +1000,6 @@ final class ChatVoicePlaybackTests {
 }
 
 // MARK: - Fakes
-
-/// A player that remembers what it was asked and plays nothing.
-@MainActor
-private final class FakeVoicePlayer: VoicePlaying {
-    enum Call: Equatable {
-        case play(URL)
-        case pause
-        case resume
-        case stop
-    }
-
-    private(set) var calls: [Call] = []
-    var currentTimeMs = 0
-    var onFinished: (@MainActor () -> Void)?
-    /// A file it cannot play: `play` throws, and nothing is playing afterwards.
-    var refusesToPlay = false
-    /// A file it cannot resume: it ends, and says so before `resume` returns.
-    var endsOnResume = false
-
-    func play(fileURL: URL) throws {
-        calls.append(.play(fileURL))
-        if refusesToPlay { throw VoicePlayingError.cannotPlay }
-    }
-
-    func pause() { calls.append(.pause) }
-    func resume() {
-        calls.append(.resume)
-        if endsOnResume { onFinished?() }
-    }
-    func stop() { calls.append(.stop) }
-
-    /// The file ends on its own.
-    func finish() { onFinished?() }
-}
 
 /// The downloads of the audio: it counts them, answers each message with bytes of its own, can fail a message, and can
 /// hold a message's download until the test lets it go, ignoring cancellation while it holds unless it was built to

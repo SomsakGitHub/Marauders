@@ -28,12 +28,13 @@ enum ProfileRoute: Hashable {
 }
 
 /// What the chat screens a profile stack pushes need: their view models, built by the composition root, and the
-/// translations and reading language every chat screen shares.
+/// translations, reading language and voice services every chat screen shares.
 struct ChatNavigation {
     let makeConversationViewModel: (String) -> ChatConversationViewModel
     let makeInboxViewModel: () -> ChatInboxViewModel
     let translation: ChatTranslationModel
     let reading: ChatReadingLanguageStore
+    let voice: ChatVoiceServices
 }
 
 /// What the screens that push profiles and lists need. `ContentView` builds it once and hands it down, so the Profile
@@ -97,6 +98,7 @@ private struct ChatConversationDestination: View {
             viewModel: viewModel,
             translation: navigation.chat.translation,
             reading: navigation.chat.reading,
+            voice: navigation.chat.voice,
             authViewModel: navigation.authViewModel
         )
     }

@@ -43,8 +43,7 @@ final class ChatOutbox {
         /// item, whatever its text, so an item with no text is never an empty line.
         var previewText: String {
             guard let voice else { return body }
-            let length = ChatVoice(durationMs: voice.durationMs).durationText
-            return String(localized: "Voice message \(length)")
+            return ChatVoice(durationMs: voice.durationMs).previewText
         }
     }
 

@@ -87,12 +87,13 @@ final class ChatTranslationModel {
     }
 
     /// Translates the messages that need it and have no kept result, oldest first. The viewer's own messages, messages
-    /// in the reading language and text with no words stay as written. A message with a known source (declared,
-    /// recognized with confidence, or the conversation's hint for a short one) is translated when its pair is
-    /// installed, in one engine call per source; a message with no known source becomes a hosted request, or stays as
-    /// written when `allowsHosting` is false. A call that may host claims `.translating` for what it sends to the engine
-    /// or a host before its first await; a call that may not host claims nothing and shows nothing until it has a
-    /// translation or a recorded reason.
+    /// in the reading language and text with no words stay as written; a message with no text to read (an audio-only
+    /// voice message) never reaches the engine or a host and says nothing about the conversation's language, whatever
+    /// language it declares. A message with a known source (declared, recognized with confidence, or the
+    /// conversation's hint for a short one) is translated when its pair is installed, in one engine call per source; a
+    /// message with no known source becomes a hosted request, or stays as written when `allowsHosting` is false. A
+    /// call that may host claims `.translating` for what it sends to the engine or a host before its first await; a
+    /// call that may not host claims nothing and shows nothing until it has a translation or a recorded reason.
     func prepare(_ messages: [ChatMessage], from handle: String, reading: ListeningLanguage?, allowsHosting: Bool)
         async
     {
@@ -102,7 +103,7 @@ final class ChatTranslationModel {
         var bySource: [(code: String, messages: [ChatMessage])] = []
         var unknown: [ChatMessage] = []
 
-        for message in chronological(messages) where !message.fromViewer {
+        for message in chronological(messages) where !message.fromViewer && message.hasVisibleText {
             guard
                 let source = CommentTranslation.source(
                     forText: message.body, declaredLanguage: message.language, target: reading)
