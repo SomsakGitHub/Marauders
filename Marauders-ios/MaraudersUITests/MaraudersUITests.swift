@@ -2238,10 +2238,12 @@ final class MaraudersUITests: XCTestCase {
 
     /// V03's path: Remove, from the context menu of a voice message that was not sent, takes the bubble and the words
     /// under it away while its replay is under way. The replay is held on Pause, which does not end by itself the way three
-    /// playing seconds do, so it is engaged whenever Remove comes and the stop of the replay has something to stop. That the
-    /// SOUND stops is not in the accessibility tree and nothing else on screen depends on it: a Remove that leaves the
-    /// replay going keeps this test green (the mutation table of the Task 17 report), so the test runs the path and shows
-    /// the conversation whole afterwards, and the stop itself is for a phone or for a unit test.
+    /// playing seconds do, so it is engaged whenever Remove comes. That the replay STOPS is proved by the unit tests of
+    /// `ChatConversationViewModelTests` that run `remove(_:)` over the real playback
+    /// (`removingAVoiceMessageThatWasNotSentEndsTheReplayOfItsOwnBubble` and `…EndsAPausedReplayToo`): the sound is not in
+    /// the accessibility tree and nothing else on screen depends on it, so no UI test could tell it. This test covers the
+    /// path: the menu offers Remove, it removes the bubble while a replay is under way, and the conversation is whole
+    /// afterwards.
     @MainActor
     func testAVoiceMessageNotSentCanBeRemovedWhileItsReplayIsPaused() throws {
         let app = launchApp(extraArguments: ["UITEST_CHAT_SEND_FAILS_ONCE"])

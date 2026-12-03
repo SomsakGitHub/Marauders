@@ -240,12 +240,12 @@ struct ChatPendingRow: View {
                 .accessibilityLabel(Text(verbatim: item.previewText))
                 .accessibilityValue(canRetry ? Text("Not sent. Tap to retry.") : Text("Not sent"))
                 .accessibilityHint(Text(verbatim: reason))
-                .accessibilityAction(named: "Remove", removeVoiceItem)
+                .accessibilityAction(named: "Remove", onRemove)
                 .accessibilityIdentifier("chat.unsent")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .contextMenu {
-                Button("Remove", systemImage: "trash", role: .destructive, action: removeVoiceItem)
+                Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
             }
         }
     }
@@ -270,13 +270,6 @@ struct ChatPendingRow: View {
             }
         }
         .opacity(0.6)
-    }
-
-    /// Removes the item, and its recording with it, so a replay of that recording ends first: nothing may play on with no
-    /// bubble to show it.
-    private func removeVoiceItem() {
-        voice.playback.stop(ifEngagedBy: item.clientID)
-        onRemove()
     }
 }
 

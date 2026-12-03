@@ -81,9 +81,9 @@ final class ChatConversationViewModel {
     private let pollInterval: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
-    /// `playback` is the voice playback the conversation's bubbles use. A message the outbox delivers ends the replay of
-    /// its own unsent bubble through it, so a bubble never plays on after it has been replaced; a conversation built
-    /// without one has no voice bubbles to end.
+    /// `playback` is the voice playback the conversation's bubbles use. A message the outbox delivers, and an item the
+    /// viewer removes, end the replay of their own unsent bubble through it, so a bubble never plays on after it has been
+    /// replaced or removed; a conversation built without one has no voice bubbles to end.
     init(
         handle: String,
         loadMessages: LoadChatMessagesUseCase,
@@ -233,7 +233,11 @@ final class ChatConversationViewModel {
         outbox.retry(item.clientID)
     }
 
+    /// Removes the item, and a voice item's recording with it. A replay of that recording ends first, before the discard
+    /// deletes the file: nothing may play on with no bubble to show it, as `endLocalReplay(ofDelivered:)` says of a
+    /// delivery. Only the item's own replay: a message that plays under its own id is never cut.
     func remove(_ item: ChatOutbox.Item) {
+        playback?.stop(ifEngagedBy: item.clientID)
         outbox.discard(item.clientID)
     }
 

@@ -1109,11 +1109,96 @@ struct ChatConversationViewModelTests {
 
         #expect(viewModel.messages == [mine])
     }
+
+    // MARK: - Removing a message that was not sent ends its replay (R90)
+
+    /// The screen offers Remove on a message that was not sent, and removing a voice item deletes its recording, so a replay
+    /// of that recording ends first: nothing may play on with no bubble to show it, as with a delivery.
+    @Test(.timeLimit(.minutes(1)))
+    func removingAVoiceMessageThatWasNotSentEndsTheReplayOfItsOwnBubble() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatFailedToSend()
+        try rig.replay(item)
+        #expect(rig.playback.state(for: item.clientID) == .playing(progress: 0))
+        #expect(rig.coordinator.current == .voiceMessage)
+
+        rig.viewModel.remove(item)
+
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.player.calls == [.play(try #require(item.voice).fileURL), .stop])
+        #expect(rig.coordinator.current == nil)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingAVoiceMessageThatWasNotSentEndsAPausedReplayToo() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatFailedToSend()
+        try rig.replay(item)
+        try rig.replay(item)
+        #expect(rig.playback.state(for: item.clientID) == .paused(progress: 0))
+
+        rig.viewModel.remove(item)
+
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.player.calls == [.play(try #require(item.voice).fileURL), .pause, .stop])
+        #expect(rig.coordinator.current == nil)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingAVoiceMessageThatWasNotSentNeverCutsAnotherMessageThatPlaysUnderItsOwnId() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let theirs = rig.theirVoiceMessage
+        await rig.playTheirMessage(theirs)
+        let item = await rig.writeVoiceMessageThatFailedToSend()
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+
+        rig.viewModel.remove(item)
+
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+        #expect(rig.player.calls == [.play(rig.cache.url(forMessage: theirs.id))])
+        #expect(rig.coordinator.current == .voiceMessage)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingAVoiceMessageThatWasNotSentWithNothingPlayingLeavesThePlayerAlone() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let item = await rig.writeVoiceMessageThatFailedToSend()
+
+        rig.viewModel.remove(item)
+
+        #expect(rig.playback.state(for: item.clientID) == .idle)
+        #expect(rig.player.calls.isEmpty)
+        #expect(rig.coordinator.current == nil)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingATextMessageThatWasNotSentLeavesTheMessageThatPlays() async throws {
+        let rig = ReplayRig()
+        await rig.openConversation()
+        let theirs = rig.theirVoiceMessage
+        await rig.playTheirMessage(theirs)
+        let item = await rig.writeTextMessageThatFailedToSend()
+
+        rig.viewModel.remove(item)
+
+        #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
+        #expect(rig.player.calls == [.play(rig.cache.url(forMessage: theirs.id))])
+        #expect(rig.coordinator.current == .voiceMessage)
+        #expect(rig.outbox.items(for: ReplayRig.handle).isEmpty)
+    }
 }
 
 /// A conversation over the REAL playback and a fake player, with the voice message that is still going out: what a
-/// replay and a delivery do to each other is read as the final state of the playback and the calls the player got.
-/// Each rig makes its own folder and removes it when the test lets it go.
+/// replay and a delivery, or a removal, do to each other is read as the final state of the playback and the calls the
+/// player got. Each rig makes its own folder and removes it when the test lets it go.
 @MainActor
 private final class ReplayRig {
     static let handle = "@alice"
@@ -1178,6 +1263,29 @@ private final class ReplayRig {
         repository.beforeVoiceSendReturns = { _ in await gate.wait() }
         outbox.sendVoice(draft(), to: Self.handle)
         await UploaderKit.waitUntil { self.repository.voiceSends.count == 1 }
+        return outbox.items(for: Self.handle)[0]
+    }
+
+    /// Writes a voice message whose send fails and waits until the outbox holds it as not sent: what the screen offers
+    /// Remove on. Nothing holds the request back, so the failure comes at once.
+    func writeVoiceMessageThatFailedToSend() async -> ChatOutbox.Item {
+        repository.voiceSendResults = [.failure(ChatError.serverError(500))]
+        outbox.sendVoice(draft(), to: Self.handle)
+        return await theItemThatWasNotSent()
+    }
+
+    /// The same for a text message.
+    func writeTextMessageThatFailedToSend() async -> ChatOutbox.Item {
+        repository.sendResults = [.failure(ChatError.serverError(500))]
+        outbox.send("Hello", to: Self.handle)
+        return await theItemThatWasNotSent()
+    }
+
+    private func theItemThatWasNotSent() async -> ChatOutbox.Item {
+        await UploaderKit.waitUntil {
+            if case .failed = self.outbox.items(for: Self.handle).first?.state { return true }
+            return false
+        }
         return outbox.items(for: Self.handle)[0]
     }
 
