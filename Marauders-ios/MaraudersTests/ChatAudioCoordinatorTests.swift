@@ -280,6 +280,87 @@ struct ChatAudioCoordinatorTests {
         #expect(stops.stopped.count == 6)
     }
 
+    // MARK: - The screen stays awake while an output runs
+
+    /// What the coordinator asked of the screen, in order.
+    @MainActor
+    final class KeeperSpy: ScreenAwakeKeeping {
+        private(set) var values: [Bool] = []
+
+        func setHeld(_ held: Bool) { values.append(held) }
+    }
+
+    private func keptCoordinator() -> (ChatAudioCoordinator, KeeperSpy) {
+        let keeper = KeeperSpy()
+        let coordinator = ChatAudioCoordinator(screenAwake: keeper)
+        for output in Output.allCases {
+            coordinator.register(output, stop: stops.closure(for: output))
+        }
+        return (coordinator, keeper)
+    }
+
+    @Test func theScreenIsHeldAtTheFirstStartAndReleasedWhenTheCurrentOutputStops() {
+        let (coordinator, keeper) = keptCoordinator()
+        #expect(keeper.values.isEmpty)
+
+        coordinator.willStart(.recording)
+        #expect(keeper.values == [true])
+
+        coordinator.didStop(.recording)
+        #expect(keeper.values == [true, false])
+    }
+
+    /// One output taking over from another is neither a release nor a new hold: no flicker of the idle timer.
+    @Test func anOutputThatReplacesAnotherKeepsTheHoldWithNoRelease() {
+        let (coordinator, keeper) = keptCoordinator()
+        coordinator.willStart(.voiceMessage)
+
+        coordinator.willStart(.speech)
+        #expect(keeper.values == [true])
+
+        coordinator.didStop(.speech)
+        #expect(keeper.values == [true, false])
+    }
+
+    /// The stopped output reports its stop a moment after another took over: the screen stays held.
+    @Test func aLateStopOfAnOutputThatWasReplacedChangesNothing() {
+        let (coordinator, keeper) = keptCoordinator()
+        coordinator.willStart(.voiceMessage)
+        coordinator.willStart(.speech)
+
+        coordinator.didStop(.voiceMessage)
+
+        #expect(keeper.values == [true])
+        #expect(coordinator.current == .speech)
+    }
+
+    @Test func aStopWithNothingRunningAsksNothingOfTheScreen() {
+        let (coordinator, keeper) = keptCoordinator()
+
+        coordinator.didStop(.voiceMessage)
+        coordinator.stopAll()
+
+        #expect(keeper.values.isEmpty)
+    }
+
+    @Test func stopAllReleasesTheScreenOnce() {
+        let (coordinator, keeper) = keptCoordinator()
+        coordinator.willStart(.speech)
+
+        coordinator.stopAll()
+        coordinator.stopAll()
+
+        #expect(keeper.values == [true, false])
+    }
+
+    /// A coordinator built with no keeper holds nothing and still works.
+    @Test func aCoordinatorWithNoKeeperRunsAsBefore() {
+        registerAll()
+        coordinator.willStart(.recording)
+        coordinator.didStop(.recording)
+        #expect(coordinator.current == nil)
+    }
+
     // MARK: - Observation
 
     /// The conversation's views disable Play and Listen while `isRecording`, so a change must reach them.

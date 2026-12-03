@@ -36,6 +36,14 @@ final class ChatAudioCoordinator {
     /// One closure per output: a second registration replaces the first.
     @ObservationIgnored private var stoppers: [Output: @MainActor () -> Void] = [:]
 
+    /// Held while an output runs, so that Auto-Lock does not end a recording or cut a message or a Listen.
+    @ObservationIgnored private let screenAwake: any ScreenAwakeKeeping
+
+    /// - Parameter screenAwake: What keeps the screen from locking while an output runs. The default holds nothing.
+    init(screenAwake: any ScreenAwakeKeeping = NoScreenAwakeKeeper()) {
+        self.screenAwake = screenAwake
+    }
+
     /// Registers how `output` is stopped. The closure must be harmless when its output is not running.
     func register(_ output: Output, stop: @escaping @MainActor () -> Void) {
         stoppers[output] = stop
@@ -68,9 +76,12 @@ final class ChatAudioCoordinator {
     }
 
     /// Both published values change together, and only when they change, so a view that reads `isRecording` is not
-    /// redrawn when a voice message starts.
+    /// redrawn when a voice message starts. The screen is held when an output starts with none running and released
+    /// when the last one stops: one output replacing another is neither, so the idle timer never flickers.
     private func setCurrent(_ output: Output?) {
+        let wasRunning = current != nil
         if current != output { current = output }
+        if wasRunning != (output != nil) { screenAwake.setHeld(output != nil) }
         let recording = output == .recording
         if isRecording != recording { isRecording = recording }
     }

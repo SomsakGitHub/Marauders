@@ -35,6 +35,7 @@ final class ChatVoiceCompositionTests {
     private let player = PlayerSpy()
     private let speaker = UITestSpeaker()
     private let made = MadeRecorders()
+    private let screenAwake = ChatAudioCoordinatorTests.KeeperSpy()
     private let cache: ChatVoiceCache
     private let devices: ChatVoiceDevices
     private let container: AppDependencyContainer
@@ -46,7 +47,7 @@ final class ChatVoiceCompositionTests {
         let devices = ChatVoiceDevices(
             makeRecorder: { made.make(in: recordings) },
             transcriber: transcriber, player: player, speaker: speaker,
-            voices: UITestNarrationVoices(hasVoices: true))
+            voices: UITestNarrationVoices(hasVoices: true), screenAwake: screenAwake)
         self.cache = cache
         self.devices = devices
         container = AppDependencyContainer(
@@ -245,6 +246,18 @@ final class ChatVoiceCompositionTests {
         #expect(names(in: cacheDirectory).isEmpty)
     }
 
+    /// The screen was held while the message played; a sign-out stops it, and the screen may lock again.
+    @Test func aSessionChangeReleasesTheScreen() async throws {
+        let playing = UUID()
+        try cache.store(Data("a".utf8), forMessage: playing)
+        await voice.playback.toggle(messageID: playing, handle: "@alice", durationMs: 3_000)
+        try #require(screenAwake.values == [true])
+
+        container.chat.resetForSessionChange()
+
+        #expect(screenAwake.values == [true, false])
+    }
+
     @Test func aSessionChangeStopsWhatIsSpoken() throws {
         voice.listen.toggle(messageID: UUID(), text: "Hello", offer: anOffer)
         try #require(speaker.speaking != nil)
@@ -323,6 +336,7 @@ final class ChatVoiceCompositionTests {
         #expect(devices.player is ChatVoicePlayer)
         #expect(devices.speaker is ChatSpeechSpeaker)
         #expect(devices.voices is SystemNarrationVoices)
+        #expect(devices.screenAwake is IdleTimerScreenAwakeKeeper)
     }
 
     @Test func inUITestsTheDevicesAreTheDoublesAndTheRealPlayerOfTheFilesTheyMake() {
@@ -333,6 +347,7 @@ final class ChatVoiceCompositionTests {
         #expect(devices.player is ChatVoicePlayer)
         #expect(devices.speaker is UITestSpeaker)
         #expect(devices.voices is UITestNarrationVoices)
+        #expect(devices.screenAwake is NoScreenAwakeKeeper)
     }
 
     @Test func everyConversationOfAUITestGetsARecorderOfItsOwn() {

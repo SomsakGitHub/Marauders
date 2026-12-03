@@ -22,6 +22,9 @@ struct ChatVoiceDevices {
     let speaker: any SpeechSpeaking
     /// Which languages this iPhone has a voice for.
     let voices: any NarrationVoiceChoosing
+    /// What keeps the screen awake while a chat output runs: the idle timer of the iPhone, or nothing under UI tests and
+    /// in tests that give none.
+    var screenAwake: any ScreenAwakeKeeping = NoScreenAwakeKeeper()
 }
 
 /// Builds voice chat for the composition root. A namespace of factories, like `UpdateGateComposition`: the pieces it
@@ -40,7 +43,7 @@ enum ChatVoiceComposition {
     /// argument changes that. Under UI tests the recorder, the transcriber, the speaker and the voices are the doubles of
     /// `UITestChatVoiceServices.swift`, which the launch arguments `UITEST_VOICE_TRANSCRIBE_FAILS`,
     /// `UITEST_VOICE_PACK_MISSING` and `UITEST_NO_SPEECH_VOICE` change; the player stays the real one, which plays the
-    /// silent m4a files the doubles make.
+    /// silent m4a files the doubles make; and nothing holds the screen awake.
     ///
     /// - Parameters:
     ///   - isUITesting: Whether the run is a UI test. A test passes it, because a unit test cannot launch with arguments.
@@ -52,7 +55,8 @@ enum ChatVoiceComposition {
         guard isUITesting else {
             return ChatVoiceDevices(
                 makeRecorder: { ChatVoiceRecorder() }, transcriber: ChatVoiceTranscriber(), player: ChatVoicePlayer(),
-                speaker: ChatSpeechSpeaker(), voices: SystemNarrationVoices())
+                speaker: ChatSpeechSpeaker(), voices: SystemNarrationVoices(),
+                screenAwake: IdleTimerScreenAwakeKeeper())
         }
         return ChatVoiceDevices(
             makeRecorder: { UITestVoiceRecorder() },
@@ -76,7 +80,7 @@ enum ChatVoiceComposition {
         reading: ChatReadingLanguageStore,
         spokenLanguage: ChatSpokenLanguageStore
     ) -> ChatVoiceServices {
-        let coordinator = ChatAudioCoordinator()
+        let coordinator = ChatAudioCoordinator(screenAwake: devices.screenAwake)
         let composers = ChatVoiceComposerRegistry { handle in
             ChatVoiceComposer(
                 recorder: devices.makeRecorder(), transcriber: devices.transcriber, languages: spokenLanguage,
