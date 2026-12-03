@@ -4,9 +4,13 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { exportPKCS8, generateKeyPair } from "jose";
 
 import type { Env } from "../src/index";
-import { MAX_CLIPS_PER_DELETION, handleAccountDelete } from "../src/routes/deleteAccount";
+import {
+  MAX_CLIPS_PER_DELETION,
+  MAX_VOICE_OBJECTS_PER_DELETION,
+  handleAccountDelete,
+} from "../src/routes/deleteAccount";
 import { FeedValidationError, parseAccountDeletionBody } from "../src/validation";
-import { FakeBucket } from "./fakes/bucket";
+import { FakeBucket, MAX_KEYS_PER_DELETE } from "./fakes/bucket";
 import { queries, resetFakeNeon, respondWith } from "./fakes/neon";
 
 // Throwaway values made up for the tests; none of them is a real secret. The key pair is generated fresh on every run.
@@ -25,6 +29,8 @@ const REFUSED_ID_TOKEN = `invalid-${ID_TOKEN}`;
 /** A well-formed lowercase uuid from a number. */
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const media = (key: string) => `https://api.test/v1/media/${key}`;
+/** The R2 key of the audio of voice message number `n`: the Worker's own shape, chat-audio/<uuid>.m4a. */
+const voiceKey = (n: number) => `chat-audio/${uuid(7000 + n)}.m4a`;
 
 const key = (async () => {
   const { privateKey } = await generateKeyPair("ES256", { extractable: true });
@@ -67,6 +73,13 @@ class Scene {
   waitUntilPromises: Promise<unknown>[] = [];
   user: { appleSub: string; avatarUrl: string | null } | null = { appleSub: APPLE_SUB, avatarUrl: null };
   clips: Clip[] = [];
+  /**
+   * The audio keys of the voice messages in the person's conversations, the ones they sent and the ones they received, oldest
+   * first. The listing answers a cut of this at its limit, and `total` is the whole of it: a retry lists the same first keys.
+   */
+  voiceKeys: string[] = [];
+  /** While set, reading the voice messages fails. */
+  voiceListingFails = false;
   /** How many of the next delete statements fail. */
   databaseFailures = 0;
   tokenAnswer: () => Response = () => tokens();
@@ -103,6 +116,14 @@ class Scene {
       if (/FROM feed_videos/.test(query.text)) {
         return this.clips.slice(0, Number(query.values[1])).map((clip) => ({ id: clip.id, stream_url: clip.streamUrl }));
       }
+      if (/FROM chat_messages/.test(query.text)) {
+        if (this.voiceListingFails) {
+          throw new Error("connection reset");
+        }
+        // As Postgres answers it: every row carries how many rows match before the limit cuts them, and a bigint is text.
+        const total = String(this.voiceKeys.length);
+        return this.voiceKeys.slice(0, Number(query.values[1])).map((audioKey) => ({ audio_key: audioKey, total }));
+      }
       if (/FROM app_users/.test(query.text)) {
         return this.user
           ? [{ id: USER, apple_sub: this.user.appleSub, avatar_url: this.user.avatarUrl }]
@@ -129,6 +150,14 @@ class Scene {
     for (const objectKey of keys) {
       this.bucket.objects.set(objectKey, "bytes");
     }
+  }
+
+  /** `count` more voice messages, each newer than the ones before, with their audio in the bucket; returns their keys. */
+  putVoiceMessages(count: number): string[] {
+    const keys = Array.from({ length: count }, (_, index) => voiceKey(this.voiceKeys.length + index));
+    this.voiceKeys.push(...keys);
+    this.putObjects(...keys);
+    return keys;
   }
 
   private fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -447,6 +476,17 @@ describe("handleAccountDelete", () => {
       assert.equal(clipQuery?.values[1], MAX_CLIPS_PER_DELETION + 1);
     });
 
+    it("reads no voice messages for a person who has more clips than the cap", async () => {
+      const scene = await Scene.withAccount();
+      scene.clips = manyClips(MAX_CLIPS_PER_DELETION + 1);
+      scene.putVoiceMessages(3);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 409);
+      assert.equal(queries.filter((query) => /FROM chat_messages/.test(query.text)).length, 0);
+    });
+
     it("deletes an account with exactly the cap of clips", async () => {
       const scene = await Scene.withAccount();
       scene.clips = manyClips(MAX_CLIPS_PER_DELETION);
@@ -464,17 +504,21 @@ describe("handleAccountDelete", () => {
     const FREE_PLAN_SUBREQUESTS = 50;
     const CALLS_OUTSIDE_THE_HANDLER = 2;
     const ROOM_FOR_RETRIES = 5;
-    const FIXED_CALLS = 9;
+    // The 9 calls a deletion made before chat voice messages, plus the listing of the voice messages and the one delete of
+    // their audio.
+    const FIXED_CALLS = 11;
 
     const subrequestsOf = (scene: Scene): number =>
       queries.length + scene.appleCalls.length + scene.bucket.calls.length + CALLS_OUTSIDE_THE_HANDLER;
 
-    it("at the cap, makes 9 calls and 2 per clip, which leaves room for retries on Workers Free", async () => {
+    it("at the cap, makes 11 calls and 2 per clip, which leaves room for retries on Workers Free", async () => {
       const scene = await Scene.withAccount();
       scene.clips = manyClips(MAX_CLIPS_PER_DELETION);
       for (const clip of scene.clips) {
         scene.putObjects(`translations/${clip.id}/th/abc.m4a`);
       }
+      // However many voice messages there are, their audio is one listing and one delete, so one is as costly as 1,000.
+      scene.putVoiceMessages(1);
 
       const response = await scene.call();
 
@@ -500,11 +544,198 @@ describe("handleAccountDelete", () => {
       for (const index of [0, 1]) {
         scene.putObjects(`${hlsPrefix(index)}/index.m3u8`, `${hlsPrefix(index)}/segment0.ts`, `${hlsPrefix(index)}.mov`);
       }
+      scene.putVoiceMessages(1);
 
       const response = await scene.call();
 
       assert.equal(response.status, 204);
       assert.equal(subrequestsOf(scene), FIXED_CALLS + 2 * scene.clips.length + 2 * hlsClips.length);
+    });
+
+    it("a person with no voice messages makes 10 calls and 2 per clip: the delete of audio is skipped", async () => {
+      const scene = await Scene.withAccount();
+      scene.clips = manyClips(MAX_CLIPS_PER_DELETION);
+      for (const clip of scene.clips) {
+        scene.putObjects(`translations/${clip.id}/th/abc.m4a`);
+      }
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      // The listing is a call whatever it finds; an empty one is not followed by a delete of nothing.
+      assert.equal(subrequestsOf(scene) - 2 * scene.clips.length, 10);
+      assert.equal(subrequestsOf(scene), FIXED_CALLS - 1 + 2 * MAX_CLIPS_PER_DELETION);
+    });
+  });
+
+  describe("the chat audio of the person (never a reason to refuse)", () => {
+    const leftoverLine = (count: number) => `account deletion: ${count} voice messages are left in storage for a later sweep`;
+    const voiceListings = () => queries.filter((query) => /FROM chat_messages/.test(query.text));
+    const audioDeletes = (scene: Scene) => scene.bucket.calls.filter((call) => call.op === "delete");
+
+    it("deletes the audio of both directions before the account statement", async () => {
+      const scene = await Scene.create();
+      const keys = scene.putVoiceMessages(3);
+      // The audio of a conversation the person is not part of: no listing names it, so it must stay (no delete by prefix).
+      const neighbour = voiceKey(900);
+      scene.putObjects(neighbour);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      // After Apple confirmed, and before the statement that takes the rows away.
+      assert.deepEqual(scene.events, ["apple:token", "apple:revoke", "r2:delete", "db:delete"]);
+      assert.deepEqual(audioDeletes(scene).map((call) => call.arg), [keys], "one delete with every key, oldest first");
+      assert.deepEqual([...scene.bucket.objects.keys()], [neighbour]);
+      assert.deepEqual(logged, [], "three voice messages leave nothing to say");
+
+      // The statement takes every conversation the person is part of, as either of its two people, and never asks who sent
+      // the message: what they sent and what they received both go, because the account's rows take both directions with them.
+      assert.equal(voiceListings().length, 1);
+      const listing = voiceListings()[0];
+      assert.match(listing.text, /FROM chat_messages m\s+JOIN chat_conversations c ON c\.id = m\.conversation_id/);
+      assert.match(listing.text, /\buser_low\b/);
+      assert.match(listing.text, /\buser_high\b/);
+      assert.match(listing.text, /audio_key IS NOT NULL/);
+      assert.match(listing.text, /ORDER BY m\.created_at, m\.id/);
+      assert.doesNotMatch(listing.text, /sender_user_id/);
+      assert.deepEqual(listing.values, [USER, 1000]);
+      assert.equal(MAX_VOICE_OBJECTS_PER_DELETION, MAX_KEYS_PER_DELETE, "all of it goes in the one delete R2 allows");
+    });
+
+    it("removes the chat audio after the avatar and the files of the clips", async () => {
+      const scene = await Scene.withAccount();
+      const keys = scene.putVoiceMessages(2);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      // The avatar, the dubbed audio of the clip, the clip's own file, then the chat audio.
+      const deletes = audioDeletes(scene);
+      assert.equal(deletes.length, 4);
+      assert.deepEqual(deletes[3].arg, keys);
+      assert.equal(scene.bucket.objects.size, 0);
+    });
+
+    it("a person with 1,205 voice messages is still deleted: 1,000 go in one call and the rest is counted", async () => {
+      const scene = await Scene.create();
+      const keys = scene.putVoiceMessages(1205);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      assert.deepEqual(audioDeletes(scene).map((call) => call.arg), [keys.slice(0, 1000)]);
+      assert.equal(scene.deleteStatements(), 1, "the account is deleted all the same");
+      assert.deepEqual(logged, [leftoverLine(205)]);
+      assert.ok(logged.every((line) => !line.includes("chat-audio") && !line.includes(USER)), "neither a key nor the person");
+      assert.deepEqual([...scene.bucket.objects.keys()].sort(), keys.slice(1000).sort(), "the newest 205 stay for a later sweep");
+    });
+
+    it("logs nothing for exactly 1,000 voice messages", async () => {
+      const scene = await Scene.create();
+      scene.putVoiceMessages(1000);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      assert.equal(scene.bucket.objects.size, 0);
+      assert.deepEqual(logged, []);
+    });
+
+    it("counts the one that is left for 1,001 voice messages", async () => {
+      const scene = await Scene.create();
+      scene.putVoiceMessages(1001);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      assert.equal(scene.bucket.objects.size, 1);
+      assert.deepEqual(logged, [leftoverLine(1)]);
+    });
+
+    it("a deletion retried after a half-finished one completes and repeats the same delete safely", async () => {
+      const scene = await Scene.create();
+      const keys = scene.putVoiceMessages(1205);
+      scene.databaseFailures = 3; // the final statement fails on all its tries: the audio is gone, the account is not
+
+      const first = await scene.call();
+
+      assert.equal(first.status, 500);
+      assert.equal(scene.deleteStatements(), 3);
+      assert.equal(scene.bucket.objects.size, 205, "the first 1,000 went before the statement failed");
+
+      const second = await scene.call({ authorizationCode: "a-new-code" });
+
+      assert.equal(second.status, 204);
+      assert.equal(scene.deleteStatements(), 4, "the account goes at the second try");
+      // Nothing records which objects are already gone, so the listing is read again and names the same oldest 1,000 keys:
+      // they are deleted again (a delete of a missing key is not an error) and the 205 behind them are not reached.
+      assert.equal(voiceListings().length, 2);
+      assert.deepEqual(
+        audioDeletes(scene).map((call) => call.arg),
+        [keys.slice(0, 1000), keys.slice(0, 1000)],
+      );
+      assert.deepEqual(
+        logged.filter((line) => line.includes("voice messages")),
+        [leftoverLine(205), leftoverLine(205)],
+        "the leftover is counted again",
+      );
+      assert.equal(scene.bucket.objects.size, 205);
+    });
+
+    it("audio delete failing three times answers 502 and keeps the account", async () => {
+      const scene = await Scene.create();
+      // More than one delete takes, so there is a leftover to count: it is counted only once the delete has worked.
+      const keys = scene.putVoiceMessages(1205);
+      scene.bucket.failNext("delete", 3);
+
+      const first = await scene.call();
+      const text = await first.text();
+
+      assert.equal(first.status, 502);
+      assert.equal(scene.deleteStatements(), 0, "the account is kept");
+      assert.equal(audioDeletes(scene).length, 3, "three tries of the one delete");
+      assert.equal(scene.bucket.objects.size, 1205, "every file is still there for the next try");
+      assert.deepEqual(logged, ["account deletion: could not remove the files"], "no leftover is counted yet");
+      // The bucket's own error names the keys; neither the answer nor the log may carry one.
+      assert.ok(keys.every((audioKey) => !text.includes(audioKey)), "the answer names no key");
+      assert.ok(keys.every((audioKey) => !logged.some((line) => line.includes(audioKey))), "the log names no key");
+
+      const second = await scene.call({ authorizationCode: "a-new-code" });
+
+      assert.equal(second.status, 204, "the next try finishes");
+      assert.equal(scene.bucket.objects.size, 205);
+      assert.equal(scene.deleteStatements(), 1);
+      assert.deepEqual(logged.filter((line) => line.includes("voice messages")), [leftoverLine(205)]);
+    });
+
+    it("the voice listing failing answers 500 before Apple is called", async () => {
+      const scene = await Scene.create();
+      scene.putVoiceMessages(3);
+      scene.voiceListingFails = true;
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), { error: "failed to delete account" });
+      assert.deepEqual(scene.appleCalls, [], "Apple was not asked");
+      assert.deepEqual(scene.events, []);
+      assert.deepEqual(scene.bucket.calls, [], "no object was touched");
+      assert.equal(scene.deleteStatements(), 0);
+      assert.deepEqual(logged, ["account deletion: could not read the voice messages"]);
+    });
+
+    it("no chat message is ever the reason for a 409", async () => {
+      const scene = await Scene.create();
+      scene.putVoiceMessages(5000);
+
+      const response = await scene.call();
+
+      assert.notEqual(response.status, 409);
+      assert.equal(response.status, 204);
+      // The listing is cut at what one delete takes; unlike the clips it does not ask for one more to learn a cap was passed.
+      assert.equal(voiceListings()[0].values[1], MAX_VOICE_OBJECTS_PER_DELETION);
+      assert.deepEqual(logged, [leftoverLine(4000)]);
     });
   });
 
