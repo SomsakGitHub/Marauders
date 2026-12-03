@@ -20,7 +20,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** What `wrangler tail` shows of a failed statement: the SQLSTATE and the database's message, never the request. */
-function logDatabaseFailure(action: string, error: unknown): void {
+export function logDatabaseFailure(action: string, error: unknown): void {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
   console.error(`chats ${action} failed`, typeof code === "string" ? code : "no code", typeof message === "string" ? message : "no message");
 }

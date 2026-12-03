@@ -1,9 +1,9 @@
 import type { Env } from "../index";
-import { sendChatMessage, type SendOutcome } from "../db/chats";
+import { findChatAudio, sendChatMessage, type ChatAudioOutcome, type SendOutcome } from "../db/chats";
 import { readBoundedBytes, RequestTooLarge } from "../requestBody";
 import { withAttempts } from "../retry";
 import { parseHandle } from "../validation";
-import { chatMessageJSON, chatSendFailure } from "./chats";
+import { chatMessageJSON, chatSendFailure, logDatabaseFailure } from "./chats";
 import { normalizeCommentBody, normalizeCommentLanguage } from "./comments";
 
 /** The whole request: the file, a transcript (at most 12 KB of UTF-8) and the multipart framing around them. */
@@ -153,4 +153,63 @@ export async function handleChatVoiceSend(request: Request, env: Env, rawHandle:
     // Mutual, but no message came back: a send with the same clientId was stored at the same moment. A retry answers it.
     case "conflict": return json({ error: "try again" }, 409);
   }
+}
+
+/**
+ * GET /v1/chats/{handle}/messages/{messageId}/audio: the audio of one voice message, for `viewerId`, one of the two people of
+ * the conversation with the account `rawHandle` names (already URL-decoded). `rawMessageId` is the path segment as it came: a
+ * UUID has nothing to decode, so anything that is not one is 400, and an id in capitals is looked up in lower case.
+ *
+ * Who may read is decided by the one lookup statement (`findChatAudio`), never here, and it answers two refusals only: no
+ * account the viewer may see (no such account, or a block either way) is 404 `profile not found`, and no voice message of that
+ * id in their conversation (another conversation's message, a text message, one that does not exist) is 404 `message not
+ * found`. Neither is ever 403: that would tell a person who may not read a message that it exists. The key the statement
+ * answers is read here and goes no further: it is in no answer, no header and no log line (an R2 error can quote it, so a
+ * failing `get` logs one fixed line). The file is streamed as it is, with four headers; `Range` is ignored (the whole file,
+ * 200), so `request` is not read, and the router sends `GET` here and nothing else (a `HEAD` is 405).
+ */
+export async function handleChatAudio(
+  request: Request, env: Env, rawHandle: string, rawMessageId: string, viewerId: string,
+): Promise<Response> {
+  let handle: string;
+  try { handle = parseHandle(rawHandle); } catch { return json({ error: "invalid handle" }, 400); }
+  // The statement casts the id with `::uuid`, which Postgres refuses for anything that is not one: a 500 instead of this 400.
+  if (!UUID_RE.test(rawMessageId)) return json({ error: "invalid message id" }, 400);
+  const messageId = rawMessageId.toLowerCase();
+  if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
+  if (!env.VIDEOS) return json({ error: "storage is not configured" }, 503);
+
+  let outcome: ChatAudioOutcome;
+  try {
+    outcome = await findChatAudio(env.DATABASE_URL, { viewerId, handle, messageId });
+  } catch (error) {
+    logDatabaseFailure("audio", error);
+    return json({ error: "failed to load audio" }, 500);
+  }
+  switch (outcome.status) {
+    case "no_person": return json({ error: "profile not found" }, 404);
+    case "no_message": return json({ error: "message not found" }, 404);
+    case "ok": break;
+  }
+
+  let object: R2ObjectBody | null;
+  try {
+    object = await env.VIDEOS.get(outcome.audioKey);
+  } catch {
+    // Only a fixed line: an R2 error can quote the key.
+    console.error("chats audio get failed");
+    return json({ error: "failed to load audio" }, 500);
+  }
+  // A message whose object is gone (a half-finished deletion, an object removed by hand) has no audio to give, so it answers
+  // as a message that does not exist.
+  if (!object) return json({ error: "message not found" }, 404);
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      "content-type": "audio/mp4",
+      "content-length": String(object.size),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
 }

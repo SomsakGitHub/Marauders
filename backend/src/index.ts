@@ -7,7 +7,7 @@ import { handleRefresh, handleSignOut } from "./routes/authRefresh";
 import { handleAvatarDelete, handleAvatarUpload } from "./routes/avatar";
 import { handleBlockChange, handleBlockList } from "./routes/blocks";
 import { handleChatInbox, handleChatMessages, handleChatRead, handleChatSend, handleChatUnread } from "./routes/chats";
-import { handleChatVoiceSend } from "./routes/chatVoice";
+import { handleChatAudio, handleChatVoiceSend } from "./routes/chatVoice";
 import { handleCommentCreate, handleCommentDelete, handleCommentsList } from "./routes/comments";
 import { handleAccountDelete } from "./routes/deleteAccount";
 import { healthBody } from "./health";
@@ -462,6 +462,20 @@ export default {
       let rawHandle: string;
       try { rawHandle = decodeURIComponent(chatVoiceMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
       return withCors(await handleChatVoiceSend(request, env, rawHandle, auth.userId), request);
+    }
+
+    // The audio of a voice message has its own authenticated route and is not a `/v1/media` key: the two people of the
+    // conversation read it, under the chat reads' limit. Only GET is matched, so a HEAD falls through to the 405 below.
+    const chatAudioMatch = url.pathname.match(/^\/v1\/chats\/([^/]+)\/messages\/([^/]+)\/audio$/);
+    if (chatAudioMatch && request.method === "GET") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "chat-read", limit: 120, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      let rawHandle: string;
+      try { rawHandle = decodeURIComponent(chatAudioMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
+      return withCors(await handleChatAudio(request, env, rawHandle, chatAudioMatch[2], auth.userId), request);
     }
 
     // Before the catch-all below, which would take "@bob/followers" as a handle and answer 400.
