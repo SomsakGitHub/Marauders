@@ -27,10 +27,13 @@ function logDatabaseFailure(action: string, error: unknown): void {
 
 /**
  * A message as the app reads it. `clientId` is only on the viewer's own messages: the app matches it to the message it
- * is sending, and the other person's id for it is none of the viewer's business.
+ * is sending, and the other person's id for it is none of the viewer's business. `voice` is only on a voice message, and
+ * holds its length: the audio is read from its own route, and a row has no key to put here (see `ChatMessageRow`). The
+ * body of a voice message is its transcript, `""` when it is audio only.
  */
 export function chatMessageJSON(row: ChatMessageRow, viewerId: string): {
   id: string; body: string; language: string | null; createdAt: string; fromViewer: boolean; clientId?: string;
+  voice?: { durationMs: number };
 } {
   const fromViewer = row.sender_user_id.toLowerCase() === viewerId.toLowerCase();
   return {
@@ -40,6 +43,8 @@ export function chatMessageJSON(row: ChatMessageRow, viewerId: string): {
     createdAt: new Date(row.created_at).toISOString(),
     fromViewer,
     ...(fromViewer ? { clientId: row.client_id } : {}),
+    // `!= null`: a text message has no length, and neither has a row from a source that predates the column.
+    ...(row.audio_duration_ms != null ? { voice: { durationMs: row.audio_duration_ms } } : {}),
   };
 }
 
@@ -89,15 +94,17 @@ export async function handleChatSend(request: Request, env: Env, rawHandle: stri
 /**
  * GET /v1/chats: the viewer's conversations, newest first (at most 50, no cursor), each with the other person and its
  * last message, and `unreadCount` over every conversation the viewer may see, not only the 50 listed. The last message
- * carries no `clientId`: the inbox matches nothing the app is sending.
+ * carries no `clientId`: the inbox matches nothing the app is sending. It carries `voice` when it is a voice message,
+ * with the transcript in `body` (`""` for audio only).
  */
 export async function handleChatInbox(env: Env, viewerId: string): Promise<Response> {
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
   try {
     const { rows, unreadCount } = await listChatInbox(env.DATABASE_URL, viewerId);
     const items = rows.map((row) => {
-      const { id, body, language, createdAt, fromViewer } = chatMessageJSON(row.message, viewerId);
-      return { handle: row.handle, avatarURL: row.avatar_url, unread: row.unread, lastMessage: { id, body, language, createdAt, fromViewer } };
+      // `voice` is undefined on a text message, and JSON.stringify leaves an undefined property out.
+      const { id, body, language, createdAt, fromViewer, voice } = chatMessageJSON(row.message, viewerId);
+      return { handle: row.handle, avatarURL: row.avatar_url, unread: row.unread, lastMessage: { id, body, language, createdAt, fromViewer, voice } };
     });
     return json({ items, unreadCount });
   } catch (error) {
