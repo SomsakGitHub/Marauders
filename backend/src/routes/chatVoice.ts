@@ -65,6 +65,18 @@ async function parseVoiceForm(form: FormData): Promise<VoiceUpload | Response> {
 }
 
 /**
+ * Whether `error` came from Postgres, which names its errors with a SQLSTATE: five characters of capital letters and digits,
+ * at least one a digit (a Node code such as `EPIPE` or `EBUSY` has none). Postgres refused the statement, so nothing was
+ * stored. Any other throw (a timeout, a network or driver error) leaves the outcome unknown: the statement may have
+ * committed with only its answer lost, and deleting the audio of a message that exists leaves a voice message with no audio,
+ * which the person sees. An object no message names costs at most 1,000,000 bytes under a random private key, so it is kept.
+ */
+function carriesSqlState(error: unknown): boolean {
+  const { code } = (error ?? {}) as { code?: unknown };
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && /\d/.test(code);
+}
+
+/**
  * Deletes the object this request put, because the request stored no message that points to it. A failure changes nothing
  * for the sender: it is tried three times, then left (no row names the object, so nothing can reach it) and one fixed line
  * is logged. The line holds no key, no error (an R2 error can quote the key) and no transcript.
@@ -85,8 +97,9 @@ async function discardAudio(env: Env, audioKey: string): Promise<void> {
  * The audio is put in R2 first, under a key made here (`chat-audio/<uuid>.m4a`, never reachable through `/v1/media`), because
  * the one send statement stores the key with the message and decides, itself, whether a message is stored at all. The object
  * is deleted whenever it was not: every outcome but `sent` (a repeat of a `clientId` is answered with the message that
- * stored its own audio) and a statement that threw. The key is never in an answer, a header or a log line. The outcomes
- * answer as the text route's do (201, 200, 404, 422, 403, 409); a throw goes through `chatSendFailure`.
+ * stored its own audio) and a statement Postgres refused (a throw with a SQLSTATE). A throw with none leaves the outcome
+ * unknown, so the object is kept (see `carriesSqlState`). The key is never in an answer, a header or a log line. The outcomes
+ * answer as the text route's do (201, 200, 404, 422, 403, 409); every throw goes through `chatSendFailure`.
  */
 export async function handleChatVoiceSend(request: Request, env: Env, rawHandle: string, viewerId: string): Promise<Response> {
   let handle: string;
@@ -121,7 +134,12 @@ export async function handleChatVoiceSend(request: Request, env: Env, rawHandle:
       voice: { audioKey, durationMs: upload.durationMs },
     });
   } catch (error) {
-    await discardAudio(env, audioKey);
+    if (carriesSqlState(error)) {
+      await discardAudio(env, audioKey);
+    } else {
+      // A fixed line, so it holds no key, no words, no handle and no error; `chatSendFailure` logs the statement's own line.
+      console.error("chats voice send outcome unknown, audio kept");
+    }
     return chatSendFailure(error);
   }
   if (outcome.status === "sent") return json({ message: chatMessageJSON(outcome.message, viewerId) }, 201);

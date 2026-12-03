@@ -21,6 +21,8 @@ const PATH = "/v1/chats/@alice/voice";
 const CREATED_AT = "2026-12-01T10:00:00.123Z";
 /** The transcript `voiceForm` sends by default, and what the scripted statement answers as the stored one. */
 const TRANSCRIPT = voiceForm().get("body") as string;
+/** The one line the route logs when it keeps an object because it cannot tell whether the message was stored. */
+const KEPT_LINE = "chats voice send outcome unknown, audio kept";
 /** The spec's limits, written out here so a change to the Worker's constants has to change a test too. */
 const REQUEST_CAP = 1.25 * 1024 * 1024;
 const FILE_MAX = 1_000_000;
@@ -503,14 +505,14 @@ describe("POST /v1/chats/:handle/voice: a message that was not stored", () => {
     }
   });
 
-  it("a thrown statement deletes the object and maps as text does", async () => {
+  it("a statement Postgres refused (a throw with a SQLSTATE) deletes the object and maps as text does", async () => {
     const cases: [Error, number, string, boolean][] = [
       [databaseError("23503", "chat_messages_sender_user_id_fkey"), 401, "account not found", false],
       [databaseError("23503", "chat_conversations_user_low_fkey"), 404, "profile not found", false],
       [databaseError("23503", "chat_conversations_user_high_fkey"), 404, "profile not found", false],
       [databaseError("23503", "some_other_fkey"), 500, "failed to send message", true],
       [databaseError("57014"), 500, "failed to send message", true],
-      [new Error("secret-detail"), 500, "failed to send message", true],
+      [databaseError("XX000"), 500, "failed to send message", true],
     ];
     for (const [failure, status, error, isLogged] of cases) {
       resetFakeNeon();
@@ -528,8 +530,113 @@ describe("POST /v1/chats/:handle/voice: a message that was not stored", () => {
       assert.deepEqual(journal, ["sql:rate", "r2:put", "sql:send", "r2:delete"], failure.message);
       // The text route's own line, for a failure that is not the account going missing.
       assert.equal(logged.some((line) => line.startsWith("chats send failed")), isLogged, failure.message);
+      // Postgres answered, so nothing is unknown: the line for an unknown outcome is not logged.
+      assert.ok(!logged.includes(KEPT_LINE), `${failure.message}: ${logged.join(" | ")}`);
     }
   });
+});
+
+// A throw that carries no SQLSTATE did not come from Postgres refusing the statement: a timeout or a dropped connection can
+// come after the statement committed, so the message may exist and the object may be its audio. Deleting it would leave a
+// voice message whose audio is gone; keeping it costs at most an object nothing points to.
+describe("POST /v1/chats/:handle/voice: a send whose outcome is unknown", () => {
+  withCleanScene();
+
+  /** A request whose statement throws `failure`: the answer, and the bucket and key to see what was left. */
+  async function sendThatThrows(failure: Error) {
+    const bucket = newBucket();
+    script({ sendError: failure });
+    const res = await callVoice(PATH, await viewerToken(), voiceForm(), bucket);
+    return { res, text: await res.text(), bucket, key: putKeys(bucket)[0] };
+  }
+  type Sent = Awaited<ReturnType<typeof sendThatThrows>>;
+
+  /** The generic 500, the object where it was put, no delete asked for, and only the two lines the route writes for it. */
+  function assertKept({ res, text, bucket, key }: Sent, failure: Error, label: string): void {
+    assert.equal(res.status, 500, label);
+    assert.deepEqual(JSON.parse(text), { error: "failed to send message" }, label);
+    assert.ok(!text.includes(failure.message), `${label}: the answer repeats the error`);
+    assert.ok(bucket.objects.has(key), `${label}: the object was deleted`);
+    assert.deepEqual(deletedKeys(bucket), [], `${label}: a delete was asked for`);
+    assert.deepEqual(journal, ["sql:rate", "r2:put", "sql:send"], label);
+    // This route's one fixed line, and the text route's own line for a failed statement (`chatSendFailure`): nothing else.
+    assert.equal(logged.filter((line) => line === KEPT_LINE).length, 1, `${label}: ${logged.join(" | ")}`);
+    assert.equal(logged.filter((line) => line.startsWith("chats send failed")).length, 1, `${label}: ${logged.join(" | ")}`);
+    assert.equal(logged.length, 2, `${label}: ${logged.join(" | ")}`);
+    for (const line of logged) {
+      assert.ok(!line.includes(key) && !line.includes("chat-audio/"), `${label}: a log line holds the key: ${line}`);
+      assert.ok(!line.includes(TRANSCRIPT), `${label}: a log line holds the transcript: ${line}`);
+      assert.ok(!line.toLowerCase().includes("alice"), `${label}: a log line holds the handle: ${line}`);
+    }
+  }
+
+  /** The generic 500, and the object deleted after the statement, as for every outcome that stored nothing. */
+  function assertDeleted({ res, text, bucket, key }: Sent, label: string): void {
+    assert.equal(res.status, 500, label);
+    assert.deepEqual(JSON.parse(text), { error: "failed to send message" }, label);
+    assert.equal(bucket.objects.has(key), false, `${label}: the object was kept`);
+    assert.deepEqual(deletedKeys(bucket), [key], label);
+    assert.deepEqual(journal, ["sql:rate", "r2:put", "sql:send", "r2:delete"], label);
+    assert.ok(!logged.includes(KEPT_LINE), `${label}: ${logged.join(" | ")}`);
+  }
+
+  it("a throw without a SQLSTATE keeps the object", async () => {
+    const failures: [string, Error][] = [
+      ["a plain Error", new Error("boom")],
+      ["a TypeError from fetch", new TypeError("fetch failed")],
+      ["a Node error with the code EPIPE", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })],
+    ];
+    for (const [label, failure] of failures) {
+      resetFakeNeon();
+      journal.length = 0;
+      logged.length = 0;
+      assertKept(await sendThatThrows(failure), failure, label);
+    }
+  });
+
+  it("a retry of an upload whose outcome was unknown replays the stored message and deletes only its own object", async () => {
+    const bucket = newBucket();
+    const token = await viewerToken();
+    // The first try: the statement may have committed, and the answer never came.
+    script({ sendError: new TypeError("fetch failed") });
+    assert.equal((await callVoice(PATH, token, voiceForm(), bucket)).status, 500);
+    const [first] = putKeys(bucket);
+    assert.ok(bucket.objects.has(first), "the first object was deleted");
+    // The retry carries the same clientId, and the statement answers the message the first try stored.
+    resetFakeNeon();
+    script({ source: "existing" });
+    const res = await callVoice(PATH, token, voiceForm(), bucket);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { message: ownVoiceMessage });
+    const [, second] = putKeys(bucket);
+    assert.notEqual(second, first);
+    assert.deepEqual(deletedKeys(bucket), [second]);
+    assert.deepEqual([...bucket.objects.keys()], [first], "what is left is the object the stored message names");
+  });
+
+  // What counts as a SQLSTATE: five characters of capital letters and digits, at least one a digit, in a string `code`.
+  const codeOf = (code: unknown): Error => Object.assign(new Error(`failure ${String(code)}`), { code });
+
+  for (const code of ["XX000", "P0001", "0A000", "57014"]) {
+    it(`deletes the object for the SQLSTATE ${code}`, async () => {
+      assertDeleted(await sendThatThrows(codeOf(code)), code);
+    });
+  }
+
+  const notSqlStates: [string, unknown][] = [
+    ["EBUSY, a Node code with no digit", "EBUSY"],
+    ["xx000, in lower case", "xx000"],
+    ["5701, four characters", "5701"],
+    ["570140, six characters", "570140"],
+    ["empty", ""],
+    ["57014 as a number", 57014],
+  ];
+  for (const [label, code] of notSqlStates) {
+    it(`keeps the object for a code that is ${label}`, async () => {
+      const failure = codeOf(code);
+      assertKept(await sendThatThrows(failure), failure, label);
+    });
+  }
 });
 
 describe("POST /v1/chats/:handle/voice: storage", () => {
