@@ -143,32 +143,59 @@ private struct RecordingDot: View {
 /// its `id`), so the replay is never the pending bubble's, whose key is the outbox's. A replay never outlives its card:
 /// Send ends it first, Record again and leaving end it through the audio coordinator, and a card that goes any other way
 /// (the other person stops following while it replays) ends it as it disappears.
+///
+/// The card is never taller than the height it is proposed. The conversation's bottom inset proposes the composer region
+/// the room between the navigation bar and the tab bar, less the 44 points that the reading-language header needs at the
+/// least, and the region leaves the card that less its own padding. While the card fits, it is drawn at its own height:
+/// at an ordinary text size with the transcript in a box of its own, at an accessibility size with the transcript in full.
+/// When it does not fit, it is one column that scrolls as a whole inside that height: the replay and the chip, the text,
+/// and Record again and Send move together, with nothing pinned and no scroller inside the scroller.
 struct ChatVoiceReviewCard: View {
     let composer: ChatVoiceComposer
     let recording: ChatVoiceRecording
     let playback: ChatVoicePlayback
 
     @State private var replayKey = UUID()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// How tall the transcript may grow before it scrolls, in points and not scaled with the text size: a transcript can
     /// run to a whole minute of speech, and a limit that grew with the text would be taller than the screen at the largest
-    /// sizes. A note, and the button that belongs to it, have no limit.
+    /// sizes. A note, and the button that belongs to it, have no limit. Where the whole card scrolls (the accessibility
+    /// sizes, or a room too small for the card) the transcript has no limit either.
     private static let textAreaLimit: CGFloat = 240
+
+    /// The card's shape: its background, and the clip of the column that scrolls inside it.
+    private static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     var body: some View {
         let content = ChatVoiceCardContent(
             durationMs: recording.durationMs, languageCode: composer.languageCode, textState: composer.textState,
             replay: playback.state(for: replayKey))
-        VStack(alignment: .leading, spacing: 10) {
-            header(content)
-            textArea(content)
-            actions
+        // The first child that is no taller than the proposed height is drawn; the scrolling column takes that whole
+        // height when none is. `chat.voice.card` is on the box that is drawn, so its frame is what a person sees of the card.
+        ViewThatFits(in: .vertical) {
+            column(content, capsTranscript: !dynamicTypeSize.isAccessibilitySize)
+            ScrollView {
+                column(content, capsTranscript: false)
+            }
+            .scrollIndicatorsFlash(onAppear: true)
+            .clipShape(Self.shape)
         }
-        .padding(12)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.quaternary, in: Self.shape)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.voice.card")
         .onDisappear { playback.stop(ifEngagedBy: replayKey) }
+    }
+
+    /// Everything the card shows, in one column with the card's padding. `capsTranscript` puts the transcript in a box of
+    /// its own that scrolls from `textAreaLimit` on; a column that scrolls as a whole draws it in full.
+    private func column(_ content: ChatVoiceCardContent, capsTranscript: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header(content)
+            textArea(content, capsTranscript: capsTranscript)
+            actions
+        }
+        .padding(12)
     }
 
     // MARK: Replay, length and language
@@ -260,13 +287,14 @@ struct ChatVoiceReviewCard: View {
     // MARK: The text
 
     /// What the recording was written down as, or why it was not, with the button that belongs to the state. A transcript is
-    /// in a box as tall as it is, up to `textAreaLimit`, which scrolls from there. A frame that has only a maximum grows to
-    /// it whatever its content needs, so a copy of the area that nobody sees sizes the box (the frame takes what it needs,
-    /// no more than the limit) and the copy that scrolls is drawn over it. A note is a short sentence of the app's own, and
-    /// the button under it (Download or Try again) is how the sender goes on: both are drawn at their own height with
-    /// nothing to scroll, so that no text size cuts the sentence or puts the button out of sight.
+    /// in a box as tall as it is, up to `textAreaLimit`, which scrolls from there, when `capsTranscript` is set. A frame
+    /// that has only a maximum grows to it whatever its content needs, so a copy of the area that nobody sees sizes the box
+    /// (the frame takes what it needs, no more than the limit) and the copy that scrolls is drawn over it. A note is a
+    /// short sentence of the app's own, and the button under it (Download or Try again) is how the sender goes on: both are
+    /// drawn at their own height with nothing to scroll, so that no text size cuts the sentence or puts the button out of
+    /// sight. Without `capsTranscript` the transcript is drawn in full as well.
     @ViewBuilder
-    private func textArea(_ content: ChatVoiceCardContent) -> some View {
+    private func textArea(_ content: ChatVoiceCardContent, capsTranscript: Bool) -> some View {
         let area = VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if content.showsSpinner {
@@ -284,7 +312,7 @@ struct ChatVoiceReviewCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if content.isTranscript {
+        if content.isTranscript && capsTranscript {
             area
                 .hidden()
                 .frame(maxHeight: Self.textAreaLimit)

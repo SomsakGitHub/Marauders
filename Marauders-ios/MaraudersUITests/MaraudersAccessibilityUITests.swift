@@ -488,28 +488,21 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// largest text size. Download is the only way to get text in this state, so the sentence and the button are on
     /// screen at rest, without a scroll: the sentence whole, Download under it and clear of the Record again and Send row.
     /// A limit of 240 points on the text area, button included, used to cut the sentence and put Download below its edge.
+    ///
+    /// The card is taller here than the room the conversation gives it (826 points against 611 on an iPhone 17), so it
+    /// is one column that scrolls inside that room: its frame lies between the navigation bar and the tab bar, and a
+    /// swipe up on it brings Record again and Send into the card and above the tab bar. A card that was drawn at its own
+    /// height ran under both bars, and Send was under the tab bar or off the screen.
     @MainActor
     func testThePackMissingNoteAndDownloadAreInViewAtTheLargestTextSize() throws {
         let app = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"], textSize: Self.largestText)
-        toChatConversation(app)
-        let microphone = app.buttons["chat.voice.record"]
-        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
-        microphone.tap()
-        let stop = app.buttons["chat.voice.stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
-        stop.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["chat.voice.card"].waitForExistence(timeout: 10), app.debugDescription)
-        let language = app.buttons["chat.voice.language"]
-        XCTAssertTrue(language.waitForExistence(timeout: 10), app.debugDescription)
-        language.tap()
-        let russian = app.buttons["Russian"].firstMatch
-        XCTAssertTrue(russian.waitForExistence(timeout: 10), app.debugDescription)
-        russian.tap()
+        let card = toTheReviewCard(app)
+        chooseSpokenLanguage("Russian", in: app)
 
         let note = app.descendants(matching: .any)["chat.voice.text"].firstMatch
         let download = app.buttons["chat.voice.download"]
         let recordAgain = app.buttons["chat.voice.recordAgain"]
+        let send = app.buttons["chat.voice.send"]
         XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(recordAgain.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(note.label, "To write down Russian, this iPhone needs a speech pack from Apple.")
@@ -530,6 +523,88 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             download.frame.maxY, recordAgain.frame.minY,
             "Download is not clear of Record again: \(download.frame) and \(recordAgain.frame)")
+
+        // The tab bar floats over the bottom of the screen and `isHittable` does not see it, so the frames are compared:
+        // the card is between the bars, the sentence and Download are inside it, and Download's middle is above the tab bar.
+        assertBetweenTheBars(card, "the card", in: app)
+        let box = card.frame.insetBy(dx: -1, dy: -1)
+        XCTAssertTrue(box.contains(note.frame), "the sentence is not inside the card: \(note.frame) in \(card.frame)")
+        XCTAssertTrue(
+            box.contains(download.frame), "Download is not inside the card: \(download.frame) in \(card.frame)")
+        XCTAssertLessThanOrEqual(
+            download.frame.midY, app.tabBars.firstMatch.frame.minY,
+            "Download's middle is under the tab bar: \(download.frame), the bar starts at \(app.tabBars.firstMatch.frame.minY)"
+        )
+        for (name, control) in [("Record again", recordAgain), ("Send", send)] {
+            XCTAssertTrue(
+                scrollUntilReachable(control, in: card, app),
+                "\(name) cannot be reached in three swipes: \(control.frame) in \(card.frame): \(app.debugDescription)")
+        }
+    }
+
+    /// The review card in each state of its text at the largest text size, where it is taller than the room in some
+    /// states: before a language is chosen, with a transcript, and failed. In every state the card lies between the
+    /// navigation bar and the tab bar, and what the sender needs (Try again, Record again and Send) can be reached.
+    @MainActor
+    func testTheReviewCardStaysBetweenTheBarsInEveryStateAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"], textSize: Self.largestText)
+        let card = toTheReviewCard(app)
+        assertBetweenTheBars(card, "the card before a language is chosen", in: app)
+        chooseSpokenLanguage("Thai", in: app)
+        let words = app.descendants(matching: .any)["chat.voice.text"].firstMatch
+        XCTAssertTrue(waitUntilLabel(words, is: "สวัสดี วันนี้เป็นอย่างไรบ้าง"), app.debugDescription)
+        assertBetweenTheBars(card, "the card with a transcript", in: app)
+        for (name, id) in [("Record again", "chat.voice.recordAgain"), ("Send", "chat.voice.send")] {
+            XCTAssertTrue(
+                scrollUntilReachable(app.buttons[id], in: card, app),
+                "\(name) cannot be reached with a transcript: \(card.frame): \(app.debugDescription)")
+        }
+        app.terminate()
+
+        let failing = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_TRANSCRIBE_FAILS"], textSize: Self.largestText)
+        let failedCard = toTheReviewCard(failing)
+        chooseSpokenLanguage("Thai", in: failing)
+        XCTAssertTrue(failing.buttons["chat.voice.tryAgain"].waitForExistence(timeout: 10), failing.debugDescription)
+        assertBetweenTheBars(failedCard, "the failed card", in: failing)
+        let shot = XCTAttachment(screenshot: failing.screenshot())
+        shot.name = "chat-voice-failed-largest-text"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let controls = [
+            ("Try again", "chat.voice.tryAgain"), ("Record again", "chat.voice.recordAgain"),
+            ("Send", "chat.voice.send"),
+        ]
+        for (name, id) in controls {
+            XCTAssertTrue(
+                scrollUntilReachable(failing.buttons[id], in: failedCard, failing),
+                "\(name) cannot be reached when the text failed: \(failedCard.frame): \(failing.debugDescription)")
+        }
+    }
+
+    /// At the default text size nothing about the card changes: it is drawn at its own height, with nothing to scroll,
+    /// between the bars, and Send is above the tab bar at rest.
+    @MainActor
+    func testTheReviewCardIsDrawnWholeAtTheDefaultTextSize() throws {
+        let app = launch(["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"])
+        let card = toTheReviewCard(app)
+        chooseSpokenLanguage("Russian", in: app)
+        let download = app.buttons["chat.voice.download"]
+        let send = app.buttons["chat.voice.send"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+        assertBetweenTheBars(card, "the card", in: app)
+        // A card that scrolls is drawn as a scroll view that carries the card's identifier.
+        XCTAssertNotEqual(card.elementType, .scrollView, "the card scrolls although it fits: \(app.debugDescription)")
+        let box = card.frame.insetBy(dx: -1, dy: -1)
+        for (name, control) in [("Download", download), ("Send", send)] {
+            XCTAssertTrue(
+                box.contains(control.frame), "\(name) is not inside the card: \(control.frame) in \(card.frame)")
+            XCTAssertLessThanOrEqual(
+                control.frame.maxY, app.tabBars.firstMatch.frame.minY,
+                "\(name) is under the tab bar: \(control.frame), the bar starts at \(app.tabBars.firstMatch.frame.minY)"
+            )
+            XCTAssertTrue(waitUntilHittable(control), "\(name) cannot be tapped at rest: \(app.debugDescription)")
+        }
     }
 
     // MARK: - Helpers
@@ -576,6 +651,43 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
         return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
+    }
+
+    /// The element lies between the bottom of the navigation bar and the top of the tab bar: the part of the screen that
+    /// the conversation owns. The tab bar floats over the content, and `isHittable` does not see it, so the frames are
+    /// what is compared.
+    @MainActor
+    private func assertBetweenTheBars(
+        _ element: XCUIElement, _ name: String, in app: XCUIApplication, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let navigationBar = app.navigationBars.firstMatch
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(navigationBar.exists && tabBar.exists, app.debugDescription, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(
+            element.frame.minY, navigationBar.frame.maxY,
+            "\(name) runs under the navigation bar: \(element.frame), the bar ends at \(navigationBar.frame.maxY)",
+            file: file, line: line)
+        XCTAssertLessThanOrEqual(
+            element.frame.maxY, tabBar.frame.minY,
+            "\(name) runs under the tab bar: \(element.frame), the bar starts at \(tabBar.frame.minY)", file: file,
+            line: line)
+    }
+
+    /// Swipes up on `card`, at most three times, until `control` is hittable, inside the card (what is drawn of a column
+    /// that scrolls is its box) and above the top of the tab bar. Returns whether it got there.
+    @MainActor
+    private func scrollUntilReachable(_ control: XCUIElement, in card: XCUIElement, _ app: XCUIApplication) -> Bool {
+        for swipes in 0...3 {
+            if control.exists {
+                let inTheCard = card.frame.insetBy(dx: -1, dy: -1).contains(control.frame)
+                if inTheCard, control.frame.maxY <= app.tabBars.firstMatch.frame.minY, control.isHittable {
+                    return true
+                }
+            }
+            if swipes < 3 { card.swipeUp() }
+        }
+        return false
     }
 
     // MARK: Audit
@@ -729,6 +841,33 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["chat.conversation"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// `@friend`'s conversation, a recording (the recorder double answers with three silent seconds) that is stopped, and
+    /// the review card that takes the composer's place.
+    @MainActor
+    private func toTheReviewCard(_ app: XCUIApplication) -> XCUIElement {
+        toChatConversation(app)
+        let microphone = app.buttons["chat.voice.record"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: 10), app.debugDescription)
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        stop.tap()
+        let card = app.descendants(matching: .any)["chat.voice.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        return card
+    }
+
+    /// Picks the language the sender spoke from the card's chip.
+    @MainActor
+    private func chooseSpokenLanguage(_ name: String, in app: XCUIApplication) {
+        let chip = app.buttons["chat.voice.language"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
+        let item = app.buttons[name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        item.tap()
     }
 
     /// The Delete Account row is the last of Settings, whose list builds its rows as they come into view: swipes up
