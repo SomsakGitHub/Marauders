@@ -29,11 +29,19 @@ const CLIP_HLS = "c1100000-0000-4000-8000-0000000000a2";
 const CLIP_BOB = "c1100000-0000-4000-8000-0000000000b1";
 const COMMENT_ALICE = "c0000000-0000-4000-8000-0000000000c1";
 const AVATAR = "a0a0a0a0-0000-4000-8000-0000000000f1";
+const CHAT_ALICE_BOB = "c4a70000-0000-4000-8000-0000000000d1";
+const CHAT_BOB_CAROL = "c4a70000-0000-4000-8000-0000000000d2";
+const AUDIO_SENT = `chat-audio/${CHAT_ALICE_BOB}/m1.m4a`;
+const AUDIO_RECEIVED = `chat-audio/${CHAT_ALICE_BOB}/m3.m4a`;
+const AUDIO_OTHERS = `chat-audio/${CHAT_BOB_CAROL}/m4.m4a`;
 
 const fold = (text) => text.replace(/\s+/g, " ").trim();
 const at = (minute) => new Date(Date.UTC(2026, 10, 28, 9, minute));
 
-/** Alice owns an MP4 clip, an HLS clip, an avatar and a comment; Bob and Carol report her things. */
+/**
+ * Alice owns an MP4 clip, an HLS clip, an avatar and a comment; Bob and Carol report her things. Alice and Bob chat: she sent
+ * one voice message, he sent her a text and a voice message; Bob and Carol's own conversation has a voice message too.
+ */
 function seed(config) {
   return {
     users: [
@@ -56,6 +64,16 @@ function seed(config) {
       { id: "6", reporter_user_id: CAROL, target_video_id: CLIP_MP4, target_comment_id: null, target_user_id: null, reason: "violence", note: null, created_at: at(14), dismissed_at: null },
     ],
     bans: [],
+    conversations: [
+      { id: CHAT_ALICE_BOB, user_low: ALICE, user_high: BOB },
+      { id: CHAT_BOB_CAROL, user_low: BOB, user_high: CAROL },
+    ],
+    messages: [
+      { id: "m3", conversation_id: CHAT_ALICE_BOB, sender_user_id: BOB, audio_key: AUDIO_RECEIVED, created_at: at(22) },
+      { id: "m1", conversation_id: CHAT_ALICE_BOB, sender_user_id: ALICE, audio_key: AUDIO_SENT, created_at: at(20) },
+      { id: "m2", conversation_id: CHAT_ALICE_BOB, sender_user_id: BOB, audio_key: null, created_at: at(21) },
+      { id: "m4", conversation_id: CHAT_BOB_CAROL, sender_user_id: CAROL, audio_key: AUDIO_OTHERS, created_at: at(23) },
+    ],
   };
 }
 
@@ -90,6 +108,10 @@ function world(name = "staging", { deleteResult = () => "deleted", confirmFails 
       (report) =>
         report.reporter_user_id !== id && report.target_user_id !== id && !goneComments.includes(report.target_comment_id),
     );
+    // chat_conversations cascade from both of their people, and chat_messages from their conversation.
+    const goneChats = db.conversations.filter((row) => row.user_low === id || row.user_high === id).map((row) => row.id);
+    db.conversations = db.conversations.filter((row) => !goneChats.includes(row.id));
+    db.messages = db.messages.filter((row) => !goneChats.includes(row.conversation_id));
     db.users = db.users.filter((user) => user.id !== id);
   };
 
@@ -187,6 +209,16 @@ function world(name = "staging", { deleteResult = () => "deleted", confirmFails 
     if (text.startsWith("SELECT id, stream_url FROM feed_videos WHERE owner_user_id =")) {
       events.push("select-clips");
       return db.clips.filter((row) => row.owner_user_id === values[0]).map(({ id, stream_url }) => ({ id, stream_url }));
+    }
+    if (text.startsWith("SELECT m.audio_key FROM chat_messages m")) {
+      events.push("select-voice");
+      const chats = db.conversations
+        .filter((row) => row.user_low === values[0] || row.user_high === values[0])
+        .map((row) => row.id);
+      return db.messages
+        .filter((row) => chats.includes(row.conversation_id) && row.audio_key !== null)
+        .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
+        .map(({ audio_key }) => ({ audio_key }));
     }
     if (text.startsWith("SELECT handle, banned_at FROM banned_apple_subs WHERE handle =")) {
       events.push("select-ban");
@@ -426,6 +458,7 @@ test("ban shows the account, asks its phrase, then writes the deny row, deletes 
   assert.deepEqual(w.events, [
     "select-account",
     "select-clips",
+    "select-voice",
     "confirm(ban staging)",
     "insert-ban",
     "delete-objects",
@@ -436,15 +469,19 @@ test("ban shows the account, asks its phrase, then writes the deny row, deletes 
   assert.match(shown, /clips\s+2/);
   assert.match(shown, /comments\s+1/);
   assert.match(shown, /reports against\s+5/);
+  assert.ok(shown.includes("    chat audio       2"), shown);
 
   assert.deepEqual(w.db.bans.map(({ apple_sub, handle }) => ({ apple_sub, handle })), [
     { apple_sub: "apple.alice", handle: "@alice" },
   ]);
   const keys = w.deletions.map((entry) => entry.key);
-  assert.equal(keys.length, 1 + 201 + 1, "the MP4, the HLS playlist and 200 segments, and the avatar");
+  assert.equal(keys.length, 1 + 201 + 1 + 2, "the MP4, the HLS playlist and 200 segments, the avatar and two recordings");
   assert.equal(keys[0], `videos/${CLIP_MP4}.mp4`);
   assert.equal(keys[1], `videos/${CLIP_HLS}/master.m3u8`);
-  assert.equal(keys.at(-1), `avatars/${AVATAR}.jpg`);
+  assert.equal(keys.at(-3), `avatars/${AVATAR}.jpg`);
+  assert.deepEqual(keys.slice(-2), [AUDIO_SENT, AUDIO_RECEIVED], "what she sent and what she received, oldest first");
+  assert.ok(!keys.includes(AUDIO_OTHERS), "Bob and Carol's own conversation is not hers");
+  assert.ok(w.db.messages.every((row) => row.conversation_id === CHAT_BOB_CAROL), "her conversation went with her");
   assert.ok(w.deletions.every((entry) => entry.bucket === w.config.bucket));
   assert.ok(!w.db.users.some((user) => user.id === ALICE));
   assert.ok(!w.db.clips.some((clip) => clip.owner_user_id === ALICE));
@@ -470,7 +507,7 @@ test("ban reads the handle the way the Worker does: with or without @, any case"
 test("a refused phrase in ban writes and deletes nothing", async () => {
   const w = world("production", { confirmFails: true });
   await assert.rejects(banAccount(banInput(w)), UsageError);
-  assert.deepEqual(w.events, ["select-account", "select-clips", "confirm(ban production)"]);
+  assert.deepEqual(w.events, ["select-account", "select-clips", "select-voice", "confirm(ban production)"]);
   assert.deepEqual(writes(w), []);
   assert.deepEqual(w.deletions, []);
   assert.deepEqual(w.db.bans, []);
@@ -498,6 +535,7 @@ test("RF 5: the re-run of a ban stopped halfway finds the account, adds no secon
   assert.deepEqual(w.events, [
     "select-account",
     "select-clips",
+    "select-voice",
     "confirm(ban staging)",
     "insert-ban",
     "delete-objects",
@@ -532,12 +570,52 @@ test("RF 5: a handle with no account and no deny row says so, asks nothing and w
   assert.deepEqual(w.deletions, []);
 });
 
-test("ban of an account with no clips and no avatar writes the row and deletes the account", async () => {
-  const w = world();
+test("ban of an account with no clips, no avatar and no voice message writes the row and deletes the account", async () => {
+  const w = world("staging", { mutate: (db) => (db.messages = db.messages.filter((row) => row.id !== "m4")) });
   await banAccount(banInput(w, "@carol"));
   assert.deepEqual(w.deletions, []);
-  assert.deepEqual(w.events, ["select-account", "select-clips", "confirm(ban staging)", "insert-ban", "delete-account"]);
+  assert.deepEqual(w.events, [
+    "select-account",
+    "select-clips",
+    "select-voice",
+    "confirm(ban staging)",
+    "insert-ban",
+    "delete-account",
+  ]);
+  assert.ok(w.output().includes("    chat audio       0"), w.output());
   assert.ok(!w.db.users.some((user) => user.handle === "@carol"));
+});
+
+test("ban deletes the voice audio of both directions before the account statement runs", async () => {
+  const w = world("staging", { mutate: (db) => (db.messages = db.messages.filter((row) => row.id !== "m4")) });
+  const order = [];
+  const deleteObject = async (bucket, key) => {
+    order.push(key.startsWith("chat-audio/") ? `audio ${key}` : "object");
+    return w.deleteObject(bucket, key);
+  };
+  const sql = async (strings, ...values) => {
+    const result = await w.sql(strings, ...values);
+    if (w.events.at(-1) === "delete-account") order.push("account");
+    return result;
+  };
+  await banAccount({ ...banInput(w, "@bob"), sql, deleteObject });
+  assert.deepEqual(order, ["object", `audio ${AUDIO_SENT}`, `audio ${AUDIO_RECEIVED}`, "account"],
+    "Bob's clip, then what Alice sent him and what he sent her, then his account");
+  assert.ok(w.output().includes("    chat audio       2"), w.output());
+  assert.deepEqual(w.db.messages, [], "the cascade took the rows of the conversation");
+});
+
+test("a failed audio delete in ban stops before any account statement and keeps the deny row", async () => {
+  const w = world("staging", { deleteResult: (key) => (key === AUDIO_RECEIVED ? "error: network" : "deleted") });
+  await assert.rejects(
+    banAccount(banInput(w)),
+    (error) => /1 object delete/.test(error.message) && /ban @alice/.test(error.message) && /again/.test(error.message),
+  );
+  assert.ok(!w.events.includes("delete-account"));
+  assert.ok(!writes(w).some(({ text }) => text.startsWith("WITH deleted_clips")), "no account SQL ran");
+  assert.ok(w.db.users.some((user) => user.id === ALICE));
+  assert.equal(w.db.messages.filter((row) => row.conversation_id === CHAT_ALICE_BOB).length, 3, "the rows stay to list the keys again");
+  assert.equal(w.db.bans.length, 1, "sign-in is already refused");
 });
 
 test("the ban's account delete is the statement of deleteUserAndClips, word for word", async () => {
@@ -552,6 +630,26 @@ test("the ban's account delete is the statement of deleteUserAndClips, word for 
   const copy = w.statements.find(({ text }) => text.startsWith("WITH deleted_clips"));
   assert.equal(copy.text, original);
   assert.deepEqual(copy.values, [ALICE, ALICE]);
+});
+
+test("the ban's voice listing is the statement of listVoiceKeysForDeletion, less its LIMIT and its total", async () => {
+  // Compared: the whole statement of the Worker's listing (the join, the person's side of the conversation, the
+  // `audio_key IS NOT NULL` filter and the order), with each ${…} as `?`. Left out on purpose, and only these two: the
+  // `count(*) OVER () AS total` column (the Worker reports a total; the script needs only the keys) and the `LIMIT ?` (the
+  // Worker has a subrequest budget; the script has none and deletes every key).
+  const source = readFileSync(path.join(BACKEND_DIR, "src", "db", "accountDeletion.ts"), "utf8");
+  const match = /export async function listVoiceKeysForDeletion\([\s\S]*?await sql`([\s\S]*?)`\)/.exec(source);
+  assert.ok(match, "listVoiceKeysForDeletion and its sql`…` statement were found");
+  const original = fold(match[1].replace(/\$\{[^}]*\}/g, "?"));
+  assert.match(original, /^SELECT m\.audio_key, count\(\*\) OVER \(\) AS total FROM chat_messages m /);
+  assert.match(original, / LIMIT \?$/);
+  const expected = original.replace("m.audio_key, count(*) OVER () AS total", "m.audio_key").replace(/ LIMIT \?$/, "");
+
+  const w = world();
+  await banAccount(banInput(w));
+  const copy = w.statements.find(({ text }) => text.startsWith("SELECT m.audio_key"));
+  assert.equal(copy.text, expected);
+  assert.deepEqual(copy.values, [ALICE]);
 });
 
 // ---------------------------------------------------------------- bans and unban

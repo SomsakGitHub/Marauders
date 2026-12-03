@@ -243,9 +243,12 @@ const acceptances: { name: string; form: () => FormData; stores?: Partial<Stored
   { name: "durationMs 60000", form: () => voiceForm({ durationMs: "60000" }), stores: { durationMs: 60000 } },
   { name: "a body of exactly 3,000 characters", form: () => voiceForm({ body: "x".repeat(3000) }), stores: { body: "x".repeat(3000) } },
   { name: "a body of exactly 3,000 emoji", form: () => voiceForm({ body: "😀".repeat(3000) }), stores: { body: "😀".repeat(3000) } },
-  { name: "a body that is absent", form: () => without("body"), stores: { body: "" } },
-  { name: "a body of only spaces", form: () => voiceForm({ body: "   " }), stores: { body: "" } },
-  { name: "a body that is empty", form: () => voiceForm({ body: "" }), stores: { body: "" } },
+  // A message that is audio only has no text to translate, so it stores no language, whatever language came with it.
+  { name: "a body that is absent", form: () => without("body"), stores: { body: "", language: null } },
+  { name: "a body of only spaces", form: () => voiceForm({ body: "   " }), stores: { body: "", language: null } },
+  { name: "a body that is empty", form: () => voiceForm({ body: "" }), stores: { body: "", language: null } },
+  { name: "an audio-only message that arrives with language=th", form: () => voiceForm({ body: "", language: "th" }), stores: { body: "", language: null } },
+  { name: "a transcript with language=th", form: () => voiceForm({ body: "hello", language: "th" }), stores: { body: "hello", language: "th" } },
   { name: "a body with spaces around its text", form: () => voiceForm({ body: "  hello  " }), stores: { body: "hello" } },
   { name: "a language the app cannot translate", form: () => voiceForm({ language: "xx" }), stores: { language: null } },
   { name: "a language that is absent", form: () => without("language"), stores: { language: null } },
@@ -620,6 +623,23 @@ describe("POST /v1/chats/:handle/voice: a send whose outcome is unknown", () => 
   for (const code of ["XX000", "P0001", "0A000", "57014"]) {
     it(`deletes the object for the SQLSTATE ${code}`, async () => {
       assertDeleted(await sendThatThrows(codeOf(code)), code);
+    });
+  }
+
+  // A refusal Postgres made about the statement itself: nothing was stored.
+  for (const code of ["23514", "42703", "23503", "40001", "40P01"]) {
+    it(`deletes the object for the refusal SQLSTATE ${code}`, async () => {
+      assertDeleted(await sendThatThrows(codeOf(code)), code);
+    });
+  }
+
+  // A SQLSTATE that says the connection or the server went away (class 08, class 57P) or that the commit's outcome is not
+  // known (40003): the statement may have committed with only its answer lost, so the outcome is unknown, as for a throw
+  // with no SQLSTATE.
+  for (const code of ["08006", "08P01", "08007", "40003", "57P01"]) {
+    it(`keeps the object for the SQLSTATE ${code}, whose outcome is unknown`, async () => {
+      const failure = codeOf(code);
+      assertKept(await sendThatThrows(failure), failure, code);
     });
   }
 
