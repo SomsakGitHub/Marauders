@@ -23,10 +23,10 @@ protocol VoicePlayerEngine: AnyObject {
     func stop()
 }
 
-/// The audio session, as the player uses it: the category it finds, a new category, and activation. The player reads
-/// nothing else of the session, so it cannot depend on a mode or an option that it must leave to the feed. The session
-/// is shared with the feed and the recorder, so a test never touches the real one (the Simulator hangs when a record
-/// category is activated).
+/// The audio session, as the player and the speaker of translations use it: the category they find, a new category, and
+/// activation. They read nothing else of the session, so they cannot depend on a mode or an option that they must leave
+/// to the feed. The session is shared with the feed and the recorder, so a test never touches the real one (the
+/// Simulator hangs when a record category is activated).
 @MainActor
 protocol VoicePlaybackSession: AnyObject {
     var category: AVAudioSession.Category { get }
@@ -36,6 +36,20 @@ protocol VoicePlaybackSession: AnyObject {
     func setActive(_ active: Bool) throws
 }
 
+extension VoicePlaybackSession {
+    /// What the session needs before a voice message plays or a translation is spoken, and all that is ever done to it
+    /// for either: a `.playback` session is left as the feed set it (category, mode and options), any other category
+    /// becomes `.playback` with the default mode and no options, and then the session is made sure to be active. It is
+    /// never deactivated and nothing is put back, because the feed expects `.playback`. The player and the speaker both
+    /// call this, so the two never disagree about the session they share.
+    func prepareForChatPlayback() throws {
+        if category != .playback {
+            try setCategory(.playback, mode: .default, options: [])
+        }
+        try setActive(true)
+    }
+}
+
 // MARK: - The player
 
 /// Plays a voice message file with `AVAudioPlayer`, one at a time, and leaves the audio session alone.
@@ -43,7 +57,7 @@ protocol VoicePlaybackSession: AnyObject {
 /// The session is shared. The feed sets it once at launch (`VideoPlaybackConfigurator`: `.playback`, `.moviePlayback`,
 /// `.defaultToSpeaker`) and expects it to stay that way, and a recording that starts right after a playback ends as
 /// `.interrupted` on ANY `AVAudioSession.didBecomeInactiveNotification`. So before it plays, and before it resumes, the
-/// player does this and nothing more:
+/// player does this (`prepareForChatPlayback()`) and nothing more:
 ///
 /// - the category is already `.playback`: category, mode and options are left as they are, and the session is made sure
 ///   to be active;
@@ -77,7 +91,7 @@ final class ChatVoicePlayer: VoicePlaying {
     func play(fileURL: URL) throws {
         stop()
         do {
-            try prepareSession()
+            try audioSession.prepareForChatPlayback()
             let starting = try makeEngine(fileURL)
             starting.onFinished = { [weak self] successfully in
                 if !successfully { AppLog.error("voice", "a voice message ended with an error") }
@@ -102,7 +116,7 @@ final class ChatVoicePlayer: VoicePlaying {
         // A call or Siri may have taken the session while the file was paused. A session that will not activate is not
         // the end of it: the file is given its chance, and its answer decides.
         do {
-            try prepareSession()
+            try audioSession.prepareForChatPlayback()
         } catch {
             AppLog.error("voice", "audio session not made ready to resume: \(Self.describe(error))")
         }
@@ -127,15 +141,6 @@ final class ChatVoicePlayer: VoicePlaying {
     }
 
     // MARK: Helpers
-
-    /// What the session needs before a file plays, and all that is ever done to it: a `.playback` session is left as the
-    /// feed set it, any other is made `.playback`, and then the session is active. It is never deactivated.
-    private func prepareSession() throws {
-        if audioSession.category != .playback {
-            try audioSession.setCategory(.playback, mode: .default, options: [])
-        }
-        try audioSession.setActive(true)
-    }
 
     /// The file is over: forget it, detach from its engine and tell the owner, once.
     private func fileEnded() {

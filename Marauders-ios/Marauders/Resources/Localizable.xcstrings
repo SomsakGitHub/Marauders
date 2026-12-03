@@ -1626,6 +1626,16 @@
         }
       }
     },
+    "Listen in %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ฟังเป็นภาษา%@"
+          }
+        }
+      }
+    },
     "Listen in %@ (AI)" : {
       "localizations" : {
         "th" : {
@@ -2726,6 +2736,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "สถานะ"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุด"
           }
         }
       }
