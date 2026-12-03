@@ -3050,6 +3050,16 @@
         }
       }
     },
+    "This voice message can't be sent." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งข้อความเสียงนี้ไม่ได้"
+          }
+        }
+      }
+    },
     "To confirm, continue with Apple. Your account is deleted as soon as Apple confirms it's you." : {
       "localizations" : {
         "th" : {

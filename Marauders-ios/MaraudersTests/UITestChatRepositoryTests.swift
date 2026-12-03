@@ -169,4 +169,36 @@ struct UITestChatRepositoryTests {
         let page = try await repository.fetchMessages(handle: "@friend", before: nil, after: nil, limit: 30)
         #expect(page.items.count == 5)
     }
+
+    // MARK: - Voice messages
+
+    @Test func aVoiceMessageIsSentAsTheViewersOwnWithItsTextAndLengthAndListed() async throws {
+        let repository = UITestChatRepository()
+        let recording = ChatVoiceRecording(fileURL: URL(fileURLWithPath: "/chat-voice/take-1.m4a"), durationMs: 12_000)
+        let draft = ChatVoiceDraft(recording: recording, transcript: "สวัสดี", language: "th")
+
+        let sent = try await repository.sendVoiceMessage(handle: "@friend", draft: draft, clientID: Self.clientID)
+
+        #expect(sent.body == "สวัสดี")
+        #expect(sent.voice == ChatVoice(durationMs: 12_000))
+        #expect(sent.fromViewer == true)
+        #expect(sent.clientID == Self.clientID)
+
+        let page = try await repository.fetchMessages(handle: "@friend", before: nil, after: nil, limit: 30)
+        #expect(page.items.count == 4)
+        #expect(page.items.first == sent)
+        // As after a text send, the last message is the viewer's own and leads the inbox.
+        let inbox = try await repository.fetchInbox()
+        #expect(inbox.items.first?.lastMessage == sent)
+        #expect(inbox.items.first?.isUnread == false)
+    }
+
+    @Test func theAudioOfAVoiceMessageStartsLikeAnM4A() async throws {
+        let repository = UITestChatRepository()
+
+        let audio = try await repository.downloadVoiceAudio(handle: "@friend", messageID: UUID())
+
+        // An MP4 container starts with a box named `ftyp`, after the four bytes of its size.
+        #expect(String(decoding: audio.dropFirst(4).prefix(4), as: UTF8.self) == "ftyp")
+    }
 }

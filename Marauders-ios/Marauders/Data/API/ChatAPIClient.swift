@@ -5,8 +5,9 @@
 
 import Foundation
 
-/// What the Worker does for chat: the inbox, the unread count, a conversation's messages, sending a message and marking
-/// a conversation read. Every call needs a session, as chat has no guest: without one nothing is sent.
+/// What the Worker does for chat: the inbox, the unread count, a conversation's messages, sending a message (text or
+/// voice), the audio of a voice message and marking a conversation read. Every call needs a session, as chat has no
+/// guest: without one nothing is sent.
 struct ChatAPIClient: Sendable {
     private let client: HTTPClient
     private let authorization: APIAuthorization?
@@ -79,6 +80,37 @@ struct ChatAPIClient: Sendable {
         return try Self.decode(SendResponse.self, from: data).message.message()
     }
 
+    /// Sends `draft` as a voice message from the signed-in user: the recording, its length and its transcript (`""` when
+    /// the message is audio only) as one multipart form. The answers are the text route's: 201 for a new message and 200
+    /// for a repeat of `clientID`, both carrying the stored message, which has `voice`. A refusal of the form (400, 413 or
+    /// 422) is `invalidVoice`.
+    func sendVoiceMessage(handle: String, draft: ChatVoiceDraft, clientID: UUID) async throws -> ChatMessage {
+        let authHeader = try authorizationHeader()
+        let requestURL = try APIConfiguration.chatVoiceURL(handle: handle)
+        AppLog.info("api.chat", "POST \(requestURL.host ?? "?")/v1/chats/<handle>/voice")
+
+        var request = Self.request(url: requestURL, method: "POST", authHeader: authHeader)
+        // The HTTP client adds the multipart `Content-Type`, with the boundary of the body it writes.
+        request.timeoutInterval = 60
+
+        let response = try await client.upload(request, multipart: Self.voiceParts(draft: draft, clientID: clientID))
+        let data = try Self.successBody(of: response, refusedAs: .invalidVoice)
+        return try Self.decode(SendResponse.self, from: data).message.message()
+    }
+
+    /// The audio of the voice message `messageID` of the conversation with `handle`: the bytes of an m4a file.
+    func downloadVoiceAudio(handle: String, messageID: UUID) async throws -> Data {
+        let authHeader = try authorizationHeader()
+        let requestURL = try APIConfiguration.chatAudioURL(handle: handle, messageID: messageID)
+        AppLog.info("api.chat", "GET \(requestURL.host ?? "?")/v1/chats/<handle>/messages/<id>/audio")
+
+        var request = Self.request(url: requestURL, method: "GET", authHeader: authHeader)
+        // What comes back is audio, not the JSON the other calls ask for.
+        request.setValue("audio/mp4", forHTTPHeaderField: "Accept")
+
+        return try await send(request)
+    }
+
     /// The viewer has seen the conversation with `handle` up to the message `throughMessageID`.
     func markRead(handle: String, throughMessageID: UUID) async throws {
         let authHeader = try authorizationHeader()
@@ -103,6 +135,13 @@ struct ChatAPIClient: Sendable {
     /// Sends `request` and gives back the body of a 2xx answer; any other status is the error the person is shown.
     private func send(_ request: URLRequest) async throws -> Data {
         let response = try await client.data(request)
+        return try Self.successBody(of: response, refusedAs: .invalidBody)
+    }
+
+    /// The body of a 2xx answer; any other status is the error the person is shown. The one table serves every route,
+    /// and only what 400, 413 and 422 mean differs: a message the Worker will not take is `invalidBody` for text and
+    /// `invalidVoice` for a voice message.
+    private static func successBody(of response: HTTPClientResponse, refusedAs refusal: ChatError) throws -> Data {
         switch response.statusCode {
         case 401:
             throw ChatError.signInRequired
@@ -111,7 +150,7 @@ struct ChatAPIClient: Sendable {
         case 403:
             throw ChatError.notMutual
         case 400, 413, 422:
-            throw ChatError.invalidBody
+            throw refusal
         case 409:
             throw ChatError.tryAgain
         case 429:
@@ -140,6 +179,23 @@ struct ChatAPIClient: Sendable {
         request.setValue(authHeader, forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
         return request
+    }
+
+    /// The form of a voice message: the fields, then the recording, as `VideoUploadForm` orders its parts. `body` is always
+    /// there (`""` for a message that is audio only), and `language` only with text. The recording is named by its URL
+    /// and copied into the body when the body is written, never read into memory here; the Worker is told `voice.m4a`
+    /// whatever the file is called on this iPhone.
+    private static func voiceParts(draft: ChatVoiceDraft, clientID: UUID) -> [HTTPMultipartPart] {
+        var parts: [HTTPMultipartPart] = [
+            .field(name: "clientId", value: clientID.uuidString),
+            .field(name: "durationMs", value: String(draft.recording.durationMs)),
+            .field(name: "body", value: draft.transcript),
+        ]
+        if !draft.transcript.isEmpty, let language = draft.language {
+            parts.append(.field(name: "language", value: language))
+        }
+        parts.append(.fileAt(name: "file", filename: "voice.m4a", mimeType: "audio/mp4", url: draft.recording.fileURL))
+        return parts
     }
 
     private struct SendBody: Encodable {
@@ -210,6 +266,12 @@ struct ChatAPIClient: Sendable {
         let fromViewer: Bool
         /// Only on the viewer's own messages, and not on the inbox's last message.
         let clientId: UUID?
+        /// Only on a voice message: its length. A text message has no such key.
+        let voice: VoicePayload?
+
+        struct VoicePayload: Decodable {
+            let durationMs: Int
+        }
 
         func message() throws -> ChatMessage {
             guard let date = WorkerDateParser.date(from: createdAt) else {
@@ -221,7 +283,8 @@ struct ChatAPIClient: Sendable {
                 language: language,
                 createdAt: date,
                 fromViewer: fromViewer,
-                clientID: clientId
+                clientID: clientId,
+                voice: voice.map { ChatVoice(durationMs: $0.durationMs) }
             )
         }
     }

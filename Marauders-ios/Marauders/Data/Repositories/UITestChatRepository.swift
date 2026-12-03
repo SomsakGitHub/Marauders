@@ -9,14 +9,20 @@ import Foundation
 /// unread, and `@olena`, which is read. Any other handle is an empty conversation, and a send to it starts one. Every
 /// conversation can be written to. An answer is the whole conversation in one page (`before`, `after` and `limit` are
 /// ignored), and reading it through a message marks the whole conversation read. With `failsOnce` the first send fails
-/// with a 503, so a UI test can see a message that was not sent and retry it.
-final class UITestChatRepository: ChatRepository, @unchecked Sendable {
+/// with a 503, so a UI test can see a message that was not sent and retry it. A voice message that is sent is listed like
+/// a text message, and the audio of any voice message is the same few bytes.
+final class UITestChatRepository: ChatRepository, ChatVoiceRepository, @unchecked Sendable {
     private struct Conversation {
         let handle: String
         /// Newest first.
         var messages: [ChatMessage]
         var isUnread: Bool
     }
+
+    /// The start of an m4a file: the `ftyp` box that begins an MP4 container (its size of 24 bytes, its name, the major
+    /// brand, a version and two compatible brands). It looks like an m4a and holds no audio, so it cannot be played.
+    private static let voiceAudio = Data(
+        [0, 0, 0, 24] + Array("ftypM4A ".utf8) + [0, 0, 0, 0] + Array("M4A mp42".utf8) as [UInt8])
 
     private var conversations: [String: Conversation]
     private var failsNextSend: Bool
@@ -69,17 +75,33 @@ final class UITestChatRepository: ChatRepository, @unchecked Sendable {
             failsNextSend = false
             throw ChatError.serverError(503)
         }
-        let key = UserHandle.normalized(handle)
         let message = ChatMessage(body: body, fromViewer: true, clientID: clientID)
-        var conversation = conversations[key] ?? Conversation(handle: key, messages: [], isUnread: false)
-        conversation.messages.insert(message, at: 0)
-        // The last message is the viewer's own now, which nobody has to read.
-        conversation.isUnread = false
-        conversations[key] = conversation
+        append(message, toConversationWith: handle)
         return message
     }
 
     func markRead(handle: String, throughMessageID: UUID) async throws {
         conversations[UserHandle.normalized(handle)]?.isUnread = false
+    }
+
+    func sendVoiceMessage(handle: String, draft: ChatVoiceDraft, clientID: UUID) async throws -> ChatMessage {
+        let message = ChatMessage(
+            body: draft.transcript, fromViewer: true, clientID: clientID,
+            voice: ChatVoice(durationMs: draft.recording.durationMs))
+        append(message, toConversationWith: handle)
+        return message
+    }
+
+    func downloadVoiceAudio(handle: String, messageID: UUID) async throws -> Data {
+        Self.voiceAudio
+    }
+
+    private func append(_ message: ChatMessage, toConversationWith handle: String) {
+        let key = UserHandle.normalized(handle)
+        var conversation = conversations[key] ?? Conversation(handle: key, messages: [], isUnread: false)
+        conversation.messages.insert(message, at: 0)
+        // The last message is the viewer's own now, which nobody has to read.
+        conversation.isUnread = false
+        conversations[key] = conversation
     }
 }
