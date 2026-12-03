@@ -18,5 +18,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [012](012-force-update.md) | Force update: a minimum build read from Firebase Remote Config |
 | [013](013-report-and-block.md) | Report and block: hide for the reporter, act by script, deny the Apple ID |
 | [014](014-chat-with-translation.md) | Chat between people who follow each other: REST and polling, each reader's iPhone translates |
+| [015](015-chat-voice-messages.md) | Voice messages in chat: the sender's iPhone writes the words down, the listener's iPhone translates and speaks them |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)
