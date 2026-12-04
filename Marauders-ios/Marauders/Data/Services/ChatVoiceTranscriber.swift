@@ -56,7 +56,8 @@ nonisolated final class ChatVoiceTranscriber: VoiceTranscribing {
     private let assets: any VoiceSpeechAssets
     private let dictation: any VoiceDictating
     private let deadline: Duration
-    private let gate = VoiceSpanGate()
+    /// Not private only so that a test can see how many calls wait at it (`VoiceSpanGate.waitingCount`).
+    let gate = VoiceSpanGate()
 
     init(
         assets: any VoiceSpeechAssets = AppleVoiceSpeechAssets(),
@@ -242,6 +243,9 @@ nonisolated final class VoiceSpanGate: Sendable {
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
+
+    /// How many calls wait in the queue now, in the order they came. A test waits on it instead of sleeping.
+    var waitingCount: Int { state.withLock { $0.queue.count } }
 
     /// True once the caller holds the gate; it must then `leave()`. False when the caller was cancelled first: it
     /// never held the gate and must not leave it.

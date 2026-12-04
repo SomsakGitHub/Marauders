@@ -571,13 +571,12 @@ struct ChatVoiceTranscriberTests {
         world.dictations = [dictation]
         let fake = FakeSpeech(world)
         let transcriber = makeTranscriber(fake, deadline: .milliseconds(50))
-        let started = ContinuousClock.now
 
+        // No wall clock (one failed under load): the deadline is proven by the outcome, `.failed` while the parked engine
+        // never answers and the sleeping one would answer "too late" after 30 s; the restore is checked below.
         let outcome = await transcribe(transcriber)
 
-        let waited = ContinuousClock.now - started
         #expect(outcome == .failed)
-        #expect(waited < .seconds(2))
         #expect(fake.reserved == Set(Self.dubbingLocales))
         #expect(
             fake.effects == [
@@ -604,8 +603,8 @@ struct ChatVoiceTranscriberTests {
         await fake.waitForDictation()
         let second = Task { await transcribe(transcriber, "b", language: "th") }
         // The second call has asked its questions and is waiting at the gate.
-        await waitUntil { fake.calls.contains(.isInstalled("th-TH")) }
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitUntil { transcriber.gate.waitingCount == 1 }
+        #expect(transcriber.gate.waitingCount == 1)
         #expect(fake.effects == [.reserve("ru-RU"), .dictate("ru-RU", file: "a.m4a")])
 
         fake.letGo()
@@ -631,11 +630,11 @@ struct ChatVoiceTranscriberTests {
         let first = Task { await transcribe(transcriber, "a", language: "th") }
         await fake.waitForDictation()
         let second = Task { await transcribe(transcriber, "b", language: "ru") }
-        await waitUntil { fake.calls.contains(.isInstalled("ru-RU")) }
-        try? await Task.sleep(for: .milliseconds(30))
+        // Each call is in the gate's queue before the next one starts: the order is the queue's, not a sleep's.
+        await waitUntil { transcriber.gate.waitingCount == 1 }
         let third = Task { await transcribe(transcriber, "c", language: "ru") }
-        await waitUntil { fake.calls.filter { $0 == .isInstalled("ru-RU") }.count == 2 }
-        try? await Task.sleep(for: .milliseconds(30))
+        await waitUntil { transcriber.gate.waitingCount == 2 }
+        #expect(transcriber.gate.waitingCount == 2)
 
         fake.letGo()
         _ = await (first.value, second.value, third.value)
@@ -658,11 +657,10 @@ struct ChatVoiceTranscriberTests {
         let first = Task { await transcribe(transcriber, "a", language: "th") }
         await fake.waitForDictation()
         let cancelled = Task { await transcribe(transcriber, "b", language: "ru") }
-        await waitUntil { fake.calls.contains(.isInstalled("ru-RU")) }
-        try? await Task.sleep(for: .milliseconds(30))
+        await waitUntil { transcriber.gate.waitingCount == 1 }
         let third = Task { await transcribe(transcriber, "c", language: "ru") }
-        await waitUntil { fake.calls.filter { $0 == .isInstalled("ru-RU") }.count == 2 }
-        try? await Task.sleep(for: .milliseconds(30))
+        await waitUntil { transcriber.gate.waitingCount == 2 }
+        #expect(transcriber.gate.waitingCount == 2, "both wait in the queue: the cancel takes one out of it")
 
         cancelled.cancel()
         // It answers while the first span still holds the gate: it never held it.

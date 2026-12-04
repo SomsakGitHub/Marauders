@@ -345,6 +345,18 @@ final class ChatOutboxVoiceTests {
 
     // MARK: - One queue for text and voice
 
+    /// A voice message is sent from the card, not from the field: what the person has typed stays where it is.
+    @Test(.timeLimit(.minutes(1)))
+    func aVoiceSendLeavesTheTextDraftAlone() async throws {
+        let sut = makeSUT()
+        sut.outbox.setDraft("x", for: "@alice")
+
+        sut.outbox.sendVoice(draft(try makeRecording()), to: "@alice")
+        await waitUntil { !sut.repository.voiceSends.isEmpty }
+
+        #expect(sut.outbox.draft(for: "@alice") == "x")
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func aTextAndAVoiceItemOfOneConversationGoOutInTheOrderWrittenOneAtATime() async throws {
         let sut = makeSUT()

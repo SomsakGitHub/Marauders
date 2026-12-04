@@ -66,6 +66,7 @@ struct ChatAudioCoordinatorTests {
         coordinator.willStart(.voiceMessage)
 
         #expect(stops.stopped.contains(.speech))
+        #expect(stops.stopped.contains(.recording))
         #expect(!stops.stopped.contains(.voiceMessage))
         #expect(stops.stopped.filter { $0 == .speech }.count == 1)
     }

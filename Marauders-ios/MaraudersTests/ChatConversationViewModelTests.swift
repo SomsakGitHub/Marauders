@@ -1118,7 +1118,7 @@ struct ChatConversationViewModelTests {
     func removingAVoiceMessageThatWasNotSentEndsTheReplayOfItsOwnBubble() async throws {
         let rig = ReplayRig()
         await rig.openConversation()
-        let item = await rig.writeVoiceMessageThatFailedToSend()
+        let item = try await rig.writeVoiceMessageThatFailedToSend()
         try rig.replay(item)
         #expect(rig.playback.state(for: item.clientID) == .playing(progress: 0))
         #expect(rig.coordinator.current == .voiceMessage)
@@ -1135,7 +1135,7 @@ struct ChatConversationViewModelTests {
     func removingAVoiceMessageThatWasNotSentEndsAPausedReplayToo() async throws {
         let rig = ReplayRig()
         await rig.openConversation()
-        let item = await rig.writeVoiceMessageThatFailedToSend()
+        let item = try await rig.writeVoiceMessageThatFailedToSend()
         try rig.replay(item)
         try rig.replay(item)
         #expect(rig.playback.state(for: item.clientID) == .paused(progress: 0))
@@ -1154,7 +1154,7 @@ struct ChatConversationViewModelTests {
         await rig.openConversation()
         let theirs = rig.theirVoiceMessage
         await rig.playTheirMessage(theirs)
-        let item = await rig.writeVoiceMessageThatFailedToSend()
+        let item = try await rig.writeVoiceMessageThatFailedToSend()
         #expect(rig.playback.state(for: theirs.id) == .playing(progress: 0))
 
         rig.viewModel.remove(item)
@@ -1169,7 +1169,7 @@ struct ChatConversationViewModelTests {
     func removingAVoiceMessageThatWasNotSentWithNothingPlayingLeavesThePlayerAlone() async throws {
         let rig = ReplayRig()
         await rig.openConversation()
-        let item = await rig.writeVoiceMessageThatFailedToSend()
+        let item = try await rig.writeVoiceMessageThatFailedToSend()
 
         rig.viewModel.remove(item)
 
@@ -1185,7 +1185,7 @@ struct ChatConversationViewModelTests {
         await rig.openConversation()
         let theirs = rig.theirVoiceMessage
         await rig.playTheirMessage(theirs)
-        let item = await rig.writeTextMessageThatFailedToSend()
+        let item = try await rig.writeTextMessageThatFailedToSend()
 
         rig.viewModel.remove(item)
 
@@ -1268,25 +1268,32 @@ private final class ReplayRig {
 
     /// Writes a voice message whose send fails and waits until the outbox holds it as not sent: what the screen offers
     /// Remove on. Nothing holds the request back, so the failure comes at once.
-    func writeVoiceMessageThatFailedToSend() async -> ChatOutbox.Item {
+    func writeVoiceMessageThatFailedToSend() async throws -> ChatOutbox.Item {
         repository.voiceSendResults = [.failure(ChatError.serverError(500))]
         outbox.sendVoice(draft(), to: Self.handle)
-        return await theItemThatWasNotSent()
+        return try await theItemThatWasNotSent()
     }
 
     /// The same for a text message.
-    func writeTextMessageThatFailedToSend() async -> ChatOutbox.Item {
+    func writeTextMessageThatFailedToSend() async throws -> ChatOutbox.Item {
         repository.sendResults = [.failure(ChatError.serverError(500))]
         outbox.send("Hello", to: Self.handle)
-        return await theItemThatWasNotSent()
+        return try await theItemThatWasNotSent()
     }
 
-    private func theItemThatWasNotSent() async -> ChatOutbox.Item {
+    /// The outbox's item once it is not sent. A wait that gives up with no item, or with one in another state, fails the
+    /// test here instead of trapping on an empty list.
+    private func theItemThatWasNotSent() async throws -> ChatOutbox.Item {
         await UploaderKit.waitUntil {
             if case .failed = self.outbox.items(for: Self.handle).first?.state { return true }
             return false
         }
-        return outbox.items(for: Self.handle)[0]
+        let item = try #require(outbox.items(for: Self.handle).first)
+        guard case .failed = item.state else {
+            Issue.record("the item is not failed: \(item.state)")
+            return item
+        }
+        return item
     }
 
     /// The server's answer comes in, the outbox delivers the message and the screen shows it.

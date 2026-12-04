@@ -393,6 +393,20 @@ final class ChatVoiceCompositionTests {
         #expect(await transcribe(devices, "ru") == .text("Привет, как дела сегодня?"))
     }
 
+    @Test func theLongTranscriptArgumentRepeatsTheTextAndNothingElse() async {
+        let devices = ChatVoiceComposition.makeDevices(
+            isUITesting: true, arguments: ["UITEST", "UITEST_VOICE_LONG_TRANSCRIPT"])
+        let thai = "สวัสดี วันนี้เป็นอย่างไรบ้าง"
+
+        let long = Array(repeating: thai, count: UITestVoiceTranscriber.longTranscriptRepeats).joined(separator: " ")
+        #expect(await transcribe(devices, "th") == .text(long))
+        #expect(long.count <= ChatRules.maxVoiceTranscriptCharacters)
+        #expect(devices.voices.voiceLanguageTag(for: .thai) == "th-TH")
+        // Outside UI tests the argument changes nothing.
+        let real = ChatVoiceComposition.makeDevices(isUITesting: false, arguments: ["UITEST_VOICE_LONG_TRANSCRIPT"])
+        #expect(real.transcriber is ChatVoiceTranscriber)
+    }
+
     // MARK: - The language the sender spoke
 
     @Test func theAppsSpokenLanguageStoreKeepsTheChoiceInTheDefaultsItIsGiven() {

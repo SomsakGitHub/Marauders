@@ -34,6 +34,7 @@ enum ChatVoiceComposition {
     private static let transcribeFailsArgument = "UITEST_VOICE_TRANSCRIBE_FAILS"
     private static let packMissingArgument = "UITEST_VOICE_PACK_MISSING"
     private static let noSpeechVoiceArgument = "UITEST_NO_SPEECH_VOICE"
+    private static let longTranscriptArgument = "UITEST_VOICE_LONG_TRANSCRIPT"
     /// The defaults suite under UI tests keep the language the sender spoke in, apart from the app's own defaults.
     static let uiTestSpokenLanguageSuite = "marauders.uitest.chatspoken"
 
@@ -42,7 +43,7 @@ enum ChatVoiceComposition {
     /// Outside UI tests they are the iPhone's own (the microphone, Apple's Dictation, the iPhone's voices), and no launch
     /// argument changes that. Under UI tests the recorder, the transcriber, the speaker and the voices are the doubles of
     /// `UITestChatVoiceServices.swift`, which the launch arguments `UITEST_VOICE_TRANSCRIBE_FAILS`,
-    /// `UITEST_VOICE_PACK_MISSING` and `UITEST_NO_SPEECH_VOICE` change; the player stays the real one, which plays the
+    /// `UITEST_VOICE_PACK_MISSING`, `UITEST_NO_SPEECH_VOICE` and `UITEST_VOICE_LONG_TRANSCRIPT` change; the player stays the real one, which plays the
     /// silent m4a files the doubles make; and nothing holds the screen awake.
     ///
     /// - Parameters:
@@ -61,7 +62,9 @@ enum ChatVoiceComposition {
         return ChatVoiceDevices(
             makeRecorder: { UITestVoiceRecorder() },
             transcriber: UITestVoiceTranscriber(
-                fails: arguments.contains(transcribeFailsArgument), packMissing: arguments.contains(packMissingArgument)
+                fails: arguments.contains(transcribeFailsArgument),
+                packMissing: arguments.contains(packMissingArgument),
+                longTranscript: arguments.contains(longTranscriptArgument)
             ),
             player: ChatVoicePlayer(), speaker: UITestSpeaker(),
             voices: UITestNarrationVoices(hasVoices: !arguments.contains(noSpeechVoiceArgument)))

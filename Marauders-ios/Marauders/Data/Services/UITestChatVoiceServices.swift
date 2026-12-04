@@ -17,6 +17,7 @@ import Foundation
 //   UITEST_VOICE_TRANSCRIBE_FAILS   the transcriber answers `.failed` to every call
 //   UITEST_VOICE_PACK_MISSING       Russian needs its speech pack: `.packMissing` until the call may install it
 //   UITEST_NO_SPEECH_VOICE          the iPhone has no voice for any language
+//   UITEST_VOICE_LONG_TRANSCRIPT    the transcriber answers its text twenty times over: a card taller than the room
 
 /// The audio of every voice message under UI tests: three seconds of silence in the format the real recorder writes
 /// (AAC-LC, mono, 16,000 Hz) in an m4a file. It is made once, with the system's own encoder, so the real player and
@@ -126,16 +127,22 @@ final class UITestVoiceRecorder: VoiceRecording {
 /// - `packMissing` makes Russian need its speech pack (`UITEST_VOICE_PACK_MISSING`): a call that may not install it
 ///   answers `.packMissing`, and one that may reports progress 0.5 and then 1.0 and answers the Russian text. Thai is
 ///   always there. A transcriber that fails fails first.
+/// - `longTranscript` answers the language's text `longTranscriptRepeats` times over, one minute of speech or so
+///   (`UITEST_VOICE_LONG_TRANSCRIPT`): what makes the review card taller than the room at the largest text size.
 nonisolated final class UITestVoiceTranscriber: VoiceTranscribing {
     /// The language whose pack `packMissing` takes away.
     private static let languageWithMissingPack = "ru"
+    /// How many times `longTranscript` repeats the text: about 560 characters in Thai, under the transcript's limit.
+    static let longTranscriptRepeats = 20
 
     private let fails: Bool
     private let packMissing: Bool
+    private let longTranscript: Bool
 
-    init(fails: Bool = false, packMissing: Bool = false) {
+    init(fails: Bool = false, packMissing: Bool = false, longTranscript: Bool = false) {
         self.fails = fails
         self.packMissing = packMissing
+        self.longTranscript = longTranscript
     }
 
     func transcribe(
@@ -149,7 +156,8 @@ nonisolated final class UITestVoiceTranscriber: VoiceTranscribing {
             progress(0.5)
             progress(1.0)
         }
-        return .text(text)
+        guard longTranscript else { return .text(text) }
+        return .text(Array(repeating: text, count: Self.longTranscriptRepeats).joined(separator: " "))
     }
 
     private static func cannedText(forLanguage code: String) -> String? {

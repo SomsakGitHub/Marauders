@@ -2234,6 +2234,11 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(delivered.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(waitUntilCount(bubbles, is: 1), "the voice message shows more than once: \(app.debugDescription)")
         XCTAssertEqual(delivered.value as? String, "3 seconds")
+        // Delivered exactly once: once the delivered bubble is there, no "Not sent" line is left and its words are shown
+        // once.
+        XCTAssertFalse(all["chat.unsent"].exists, "a \"Not sent\" line is left: \(app.debugDescription)")
+        XCTAssertEqual(
+            chatMessages(app, Self.cannedThai).count, 1, "its words show more than once: \(app.debugDescription)")
     }
 
     /// V03's path: Remove, from the context menu of a voice message that was not sent, takes the bubble and the words
