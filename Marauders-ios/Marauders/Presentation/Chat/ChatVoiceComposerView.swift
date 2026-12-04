@@ -170,7 +170,7 @@ struct ChatVoiceReviewCard: View {
     var body: some View {
         let content = ChatVoiceCardContent(
             durationMs: recording.durationMs, languageCode: composer.languageCode, textState: composer.textState,
-            replay: playback.state(for: replayKey))
+            replay: playback.state(for: replayKey), isSendPending: composer.isSendPending)
         // The first child that is no taller than the proposed height is drawn; the scrolling column takes that whole
         // height when none is. `chat.voice.card` is on the box that is drawn, so its frame is what a person sees of the card.
         ViewThatFits(in: .vertical) {
@@ -193,7 +193,7 @@ struct ChatVoiceReviewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header(content)
             textArea(content, capsTranscript: capsTranscript)
-            actions
+            actions(content)
         }
         .padding(12)
     }
@@ -279,6 +279,7 @@ struct ChatVoiceReviewCard: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+        .disabled(!content.chipIsEnabled)
         .accessibilityLabel(Text(verbatim: content.chipLabel))
         .accessibilityValue(Text(verbatim: content.chipValue))
         .accessibilityIdentifier("chat.voice.language")
@@ -308,7 +309,7 @@ struct ChatVoiceReviewCard: View {
                 download(content)
             }
             if content.offersTryAgain {
-                tryAgain
+                tryAgain(content)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -358,7 +359,7 @@ struct ChatVoiceReviewCard: View {
         }
     }
 
-    private var tryAgain: some View {
+    private func tryAgain(_ content: ChatVoiceCardContent) -> some View {
         Button {
             composer.retryTranscription()
         } label: {
@@ -366,27 +367,28 @@ struct ChatVoiceReviewCard: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
+        .disabled(!content.tryAgainIsEnabled)
         .accessibilityIdentifier("chat.voice.tryAgain")
     }
 
     // MARK: Record again and Send
 
     /// The two buttons side by side, or one over the other at the largest text sizes.
-    private var actions: some View {
+    private func actions(_ content: ChatVoiceCardContent) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                recordAgain
+                recordAgain(content)
                 Spacer(minLength: 0)
-                send
+                send(content)
             }
             VStack(spacing: 8) {
-                recordAgain.frame(maxWidth: .infinity)
-                send.frame(maxWidth: .infinity)
+                recordAgain(content).frame(maxWidth: .infinity)
+                send(content).frame(maxWidth: .infinity)
             }
         }
     }
 
-    private var recordAgain: some View {
+    private func recordAgain(_ content: ChatVoiceCardContent) -> some View {
         Button {
             Task { await composer.recordAgain() }
         } label: {
@@ -394,11 +396,13 @@ struct ChatVoiceReviewCard: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
+        .disabled(!content.recordAgainIsEnabled)
         .accessibilityIdentifier("chat.voice.recordAgain")
     }
 
-    /// Always there. Its replay ends first (R79), then the message goes to the outbox, with the text only when it is ready.
-    private var send: some View {
+    /// Always there. Its replay ends first (R79), then the message goes to the outbox, with the text only when it is ready;
+    /// while the text is being written it waits for it (R95), dimmed, beside the "Writing it down…" spinner.
+    private func send(_ content: ChatVoiceCardContent) -> some View {
         Button {
             playback.stop(ifEngagedBy: replayKey)
             composer.send()
@@ -407,6 +411,7 @@ struct ChatVoiceReviewCard: View {
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
+        .disabled(!content.sendIsEnabled)
         .accessibilityLabel("Send voice message")
         .accessibilityIdentifier("chat.voice.send")
     }

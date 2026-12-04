@@ -11,7 +11,8 @@ import Observation
 ///
 /// **Phases.** `idle` holds nothing, `recording` has the microphone, `review` holds a card. `textState` means something
 /// only in `review`: a new card starts `.writing`, or `.noLanguageChosen` when no language the iPhone can write down is
-/// known yet. Send is allowed in every text state, and sends the text only in `.ready`.
+/// known yet. Send is allowed in every text state, and sends the text only in `.ready`; in `.writing` it waits for the
+/// answer, at most `sendWaitLimit`, and sends the text when the answer is one (`isSendPending`, R95).
 ///
 /// **The audio output.** `coordinator.willStart(.recording)` is called right before the recorder starts, so nothing
 /// plays or speaks under a recording, and `coordinator.didStop(.recording)` on every way a recording ends: the person's
@@ -66,6 +67,8 @@ final class ChatVoiceComposer {
 
     /// How often the ticking task reads the recorder's elapsed time.
     private static let tickInterval = Duration.milliseconds(250)
+    /// How long a Send that was pressed while the text is being written waits for it before the message goes audio only.
+    static let sendWaitLimit = Duration.seconds(10)
 
     private(set) var phase: Phase = .idle
     /// How long the recording is, in milliseconds: it follows the recorder while one runs and is the recording's own
@@ -76,6 +79,9 @@ final class ChatVoiceComposer {
     /// The base language the sender spoke, as the card has it. Nil outside `.review`, and in it until one is known.
     private(set) var languageCode: String?
     private(set) var textState: TextState = .writing
+    /// True from a Send pressed while the text is being written until the message is submitted (with the text, or audio
+    /// only when the answer has none or `sendWaitLimit` runs out first), or the wait is dropped by `leave()` or `reset()`.
+    private(set) var isSendPending = false
     /// True when the sender tapped the microphone and the iPhone does not let the app use it. The alert that explains it
     /// is bound to this flag and clears it when it is dismissed; a recording that starts clears it too.
     var showsMicrophoneDenied = false
@@ -86,6 +92,11 @@ final class ChatVoiceComposer {
     @ObservationIgnored private var job: Task<Void, Never>?
     /// The task that reads the recorder's elapsed time, while a recording runs.
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    /// The task that bounds a pending Send by `sendWaitLimit`, while one is pending.
+    @ObservationIgnored private var sendWait: Task<Void, Never>?
+    /// Moved on whenever a pending Send ends, so a wait that runs out after it ended (the injected sleep need not honour
+    /// a cancellation) submits nothing.
+    @ObservationIgnored private var sendTicket = 0
     /// Moved on by leaving and by a reset, so a start that waited for the microphone question starts nothing.
     @ObservationIgnored private var startTicket = 0
     /// True from a tap on the microphone until the recorder has started or the tap came to nothing, so a second tap
@@ -131,6 +142,7 @@ final class ChatVoiceComposer {
     /// nobody left to stop it, and a card does not leave its file behind.
     isolated deinit {
         ticker?.cancel()
+        sendWait?.cancel()
         job?.cancel()
         switch phase {
         case .recording:
@@ -205,18 +217,18 @@ final class ChatVoiceComposer {
     /// remembered for the next card. A code that cannot be written down on this iPhone, and the language the card
     /// already has, change nothing.
     func chooseLanguage(_ code: String) {
-        guard phase == .review, code != languageCode, VoiceTranscriptionPlan.enabledLanguageCodes.contains(code) else {
-            return
-        }
+        guard phase == .review, !isSendPending, code != languageCode,
+            VoiceTranscriptionPlan.enabledLanguageCodes.contains(code)
+        else { return }
         languages.last = code
         languageCode = code
         writeDown(installingPack: false)
     }
 
     /// Writes the same recording down again, after it failed, held no words, or could not be written in a language that
-    /// is not enabled. Does nothing in any other state: a missing pack has its own Download.
+    /// is not enabled. Does nothing in any other state: a missing pack has its own Download. Nothing while a Send waits.
     func retryTranscription() {
-        guard phase == .review else { return }
+        guard phase == .review, !isSendPending else { return }
         switch textState {
         case .failed, .nothingHeard, .languageNotEnabled:
             writeDown(installingPack: false)
@@ -229,14 +241,14 @@ final class ChatVoiceComposer {
     /// card offers the download, and returns when that job has ended. The answer is applied like any other: a pack that
     /// is gone again after the install is a download offer again, never an error.
     func downloadPack() async {
-        guard phase == .review, case .packMissing(progress: nil) = textState else { return }
+        guard phase == .review, !isSendPending, case .packMissing(progress: nil) = textState else { return }
         writeDown(installingPack: true)
         await job?.value
     }
 
-    /// Deletes the card's recording and starts a new one.
+    /// Deletes the card's recording and starts a new one. Nothing while a Send waits.
     func recordAgain() async {
-        guard phase == .review, let finished = recording else { return }
+        guard phase == .review, !isSendPending, let finished = recording else { return }
         invalidateJob()
         recorder.discard(finished)
         returnToIdle()
@@ -244,10 +256,45 @@ final class ChatVoiceComposer {
     }
 
     /// Hands the message to `submit` and clears the card. The text goes with it only when it is ready; in every other
-    /// state, writing included, the message is audio only and the job that was writing is cancelled. A second call does
-    /// nothing.
+    /// state the message is audio only. While the text is being written, Send waits for it (R95): the send is pending,
+    /// and the message is submitted, once, when the job answers (with the text when the answer is one, audio only
+    /// otherwise), or audio only when `sendWaitLimit` runs out first, which cancels the job. A second call, and a call
+    /// while one is pending, does nothing.
     func send() {
+        guard phase == .review, recording != nil, !isSendPending else { return }
+        if textState == .writing {
+            isSendPending = true
+            sendTicket += 1
+            let ticket = sendTicket
+            let sleep = sleep
+            sendWait = Task { [weak self] in
+                do { try await sleep(Self.sendWaitLimit) } catch { return }
+                self?.sendWaitRanOut(ticket: ticket)
+            }
+            return
+        }
+        submitCard()
+    }
+
+    /// The pending Send's wait ran out before the text came: the job is given up and the message goes audio only.
+    private func sendWaitRanOut(ticket: Int) {
+        guard isSendPending, ticket == sendTicket, phase == .review else { return }
+        submitCard()
+    }
+
+    /// A pending Send ends without a submit, or because one is under way: the wait is let go.
+    private func endPendingSend() {
+        guard isSendPending else { return }
+        isSendPending = false
+        sendTicket += 1
+        sendWait?.cancel()
+        sendWait = nil
+    }
+
+    /// Hands the card's message to `submit`, with the text only when it is ready, and clears the card.
+    private func submitCard() {
         guard phase == .review, let finished = recording else { return }
+        endPendingSend()
         var transcript = ""
         var language: String?
         if case .ready(let text) = textState, let code = languageCode {
@@ -263,10 +310,12 @@ final class ChatVoiceComposer {
     // MARK: Leaving
 
     /// The conversation is no longer on screen. A running recording is stopped into the card, as an interruption is
-    /// (under a second it is dropped), and every output stops. A card stays, and so does the job that writes its text.
+    /// (under a second it is dropped), and every output stops. A card stays, and so does the job that writes its text;
+    /// a Send that waited for it is dropped, and nothing is sent until the sender presses Send again.
     func leave() {
         startTicket += 1
         showsMicrophoneDenied = false
+        endPendingSend()
         if phase == .recording {
             endRecording(with: recorder.stop())
         }
@@ -277,6 +326,7 @@ final class ChatVoiceComposer {
     func reset() {
         startTicket += 1
         showsMicrophoneDenied = false
+        endPendingSend()
         invalidateJob()
         switch phase {
         case .recording:
@@ -403,6 +453,8 @@ final class ChatVoiceComposer {
         case .failed:
             textState = .failed
         }
+        // A Send that waited for this answer goes now, once: with the text when there is one, audio only otherwise.
+        if isSendPending { submitCard() }
     }
 
     /// Shows how far the install has come while it runs. A report that is late (its job is not the current one, or the

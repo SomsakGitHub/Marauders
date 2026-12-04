@@ -73,7 +73,8 @@ struct ChatAPIClient: Sendable {
 
         var request = Self.request(url: requestURL, method: "POST", authHeader: authHeader)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // The app sends no language in this version, so the body has no such key.
+        // The app sends no language with a text message in this version, so the body has no such key. A voice message
+        // sends the language of its transcript when it has one (`sendVoiceMessage`).
         request.httpBody = try JSONEncoder().encode(SendBody(body: body, clientId: clientID))
 
         let data = try await send(request)

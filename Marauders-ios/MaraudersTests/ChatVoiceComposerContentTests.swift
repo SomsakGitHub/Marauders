@@ -20,11 +20,11 @@ struct ChatVoiceComposerContentTests {
 
     private func card(
         language: String? = "th", text: TextState = .writing, replay: ChatVoicePlayback.State = .idle,
-        enabled: [String] = ["th", "ru"], locale: Locale? = nil, durationMs: Int = 12_000
+        enabled: [String] = ["th", "ru"], locale: Locale? = nil, durationMs: Int = 12_000, sendPending: Bool = false
     ) -> ChatVoiceCardContent {
         ChatVoiceCardContent(
             durationMs: durationMs, languageCode: language, textState: text, replay: replay,
-            enabledLanguageCodes: enabled, locale: locale ?? english)
+            isSendPending: sendPending, enabledLanguageCodes: enabled, locale: locale ?? english)
     }
 
     /// One of every state of the text area, the pack in both of its forms.
@@ -258,6 +258,39 @@ struct ChatVoiceComposerContentTests {
                 #expect(!content.isTranscript, "\(state)")
             }
         }
+    }
+
+    // MARK: - A Send that waits for the text (R95)
+
+    /// Send can be pressed while the text is being written: it then waits for the text, and the message goes with it.
+    @Test func sendIsEnabledWhileTheTextIsBeingWritten() {
+        let writing = card(text: .writing)
+
+        #expect(writing.sendIsEnabled)
+        #expect(writing.recordAgainIsEnabled)
+        #expect(writing.chipIsEnabled)
+        #expect(writing.tryAgainIsEnabled)
+        #expect(writing.showsSpinner)
+    }
+
+    /// While a Send waits, the four controls that could change what it sends are disabled; the spinner beside "Writing
+    /// it down…" stays, and no new words are shown.
+    @Test func whileASendWaitsSendRecordAgainTheChipAndTryAgainAreDisabled() {
+        for state in everyText {
+            let pending = card(text: state, sendPending: true)
+            #expect(!pending.sendIsEnabled, "\(state)")
+            #expect(!pending.recordAgainIsEnabled, "\(state)")
+            #expect(!pending.chipIsEnabled, "\(state)")
+            #expect(!pending.tryAgainIsEnabled, "\(state)")
+
+            let idle = card(text: state)
+            #expect(idle.sendIsEnabled, "\(state)")
+            #expect(idle.recordAgainIsEnabled, "\(state)")
+            #expect(idle.chipIsEnabled, "\(state)")
+            #expect(idle.tryAgainIsEnabled, "\(state)")
+        }
+        #expect(card(text: .writing, sendPending: true).words == "Writing it down…")
+        #expect(card(text: .writing, sendPending: true).showsSpinner)
     }
 
     @Test func onlyAFailedCardOffersTryAgain() {

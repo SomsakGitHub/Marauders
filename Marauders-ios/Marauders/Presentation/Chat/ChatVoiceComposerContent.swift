@@ -55,6 +55,7 @@ struct ChatVoiceCardContent: Equatable {
     private let bubble: ChatVoiceBubbleContent
     private let languageCode: String?
     private let textState: ChatVoiceComposer.TextState
+    private let isSendPending: Bool
     private let enabledLanguageCodes: [String]
     private let locale: Locale
 
@@ -63,19 +64,32 @@ struct ChatVoiceCardContent: Equatable {
     ///   - languageCode: the language the card is written down in, nil until one is chosen.
     ///   - textState: what the text area shows. It means something only while the card is on screen.
     ///   - replay: what the card's replay is doing.
+    ///   - isSendPending: true while a Send waits for the text that is being written (`ChatVoiceComposer.isSendPending`).
     ///   - enabledLanguageCodes: the languages the chip offers, in the order it offers them.
     ///   - locale: the language the names of languages are in.
     init(
         durationMs: Int, languageCode: String?, textState: ChatVoiceComposer.TextState, replay: ChatVoicePlayback.State,
+        isSendPending: Bool = false,
         enabledLanguageCodes: [String] = VoiceTranscriptionPlan.enabledLanguageCodes,
         locale: Locale = ListeningLanguage.interfaceLocale
     ) {
         bubble = ChatVoiceBubbleContent(voice: ChatVoice(durationMs: durationMs), state: replay, subject: .unsent)
         self.languageCode = languageCode
         self.textState = textState
+        self.isSendPending = isSendPending
         self.enabledLanguageCodes = enabledLanguageCodes
         self.locale = locale
     }
+
+    // MARK: - A Send that waits for the text (R95)
+
+    /// Send while the text is being written waits for it (at most `ChatVoiceComposer.sendWaitLimit`), and nothing may
+    /// change the card meanwhile: Send, Record again, the language chip and Try again are disabled until it has gone. A
+    /// dimmed Send beside the "Writing it down…" spinner is all the card says of it.
+    var sendIsEnabled: Bool { !isSendPending }
+    var recordAgainIsEnabled: Bool { !isSendPending }
+    var chipIsEnabled: Bool { !isSendPending }
+    var tryAgainIsEnabled: Bool { !isSendPending }
 
     // MARK: - The replay
 

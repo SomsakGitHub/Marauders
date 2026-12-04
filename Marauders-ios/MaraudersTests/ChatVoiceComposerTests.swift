@@ -63,6 +63,9 @@ final class ChatVoiceComposerTests {
         recorder.lengthMs = lengthMs
         await composer.startRecording()
         composer.stopRecording()
+        // The ticking task's sleep is given up through a hop of its own: it is over before the test sleeps on the clock
+        // for anything else (the wait of a pending Send), which it would otherwise cancel.
+        await waitUntil("the ticking task stopped sleeping") { clock.sleeping == 0 }
     }
 
     /// Lets the main actor run what is queued until `condition` holds, a bounded number of times, so a test that is
@@ -85,6 +88,18 @@ final class ChatVoiceComposerTests {
         for _ in 0..<200 {
             await Task.yield()
         }
+    }
+
+    /// Send; when it waits for the text (the card is being written, R95), its wait runs out and the message goes audio
+    /// only. Any other card is sent at once.
+    private func sendLettingTheWaitRunOut() async {
+        // A ticking task that was just stopped gives its sleep up through a hop: let it go first (see `openCard`).
+        await waitUntil("the ticking task stopped sleeping") { clock.sleeping == 0 }
+        composer.send()
+        guard composer.isSendPending else { return }
+        await clock.untilSleeping()
+        clock.tick()
+        await waitUntil("the wait ran out and the message went") { !composer.isSendPending }
     }
 
     /// The card shows `state`, which a job has answered.
@@ -1171,7 +1186,8 @@ final class ChatVoiceComposerTests {
         await reach(situation)
         let card = try #require(composer.recording)
 
-        composer.send()
+        // In `.writing` Send waits for the text (R95); here the wait runs out, and the message goes audio only.
+        await sendLettingTheWaitRunOut()
 
         #expect(submitted.drafts == [ChatVoiceDraft(recording: card, transcript: "", language: nil)])
         #expect(composer.phase == .idle)
@@ -1225,16 +1241,72 @@ final class ChatVoiceComposerTests {
         #expect(composer.phase == .idle)
     }
 
-    @Test func sendingWhileWritingCancelsTheJobAndItsLateResultLandsOnNothing() async throws {
-        transcriber.script(.waits, .waits)
+    // MARK: - Send while the text is being written (R95)
+
+    /// Replaces the plan's old test that Send in `.writing` handed `""` and `nil` at once: the spec's row says the text
+    /// goes along unless it ends up empty, so Send waits for the answer and submits once, with the text.
+    @Test func sendWhileWritingWaitsForTheTextAndSubmitsItOnce() async throws {
+        transcriber.script(.waits)
         await openCard(in: "th")
         await waitForCalls(1)
         let first = try #require(composer.recording)
 
         composer.send()
 
+        #expect(submitted.drafts.isEmpty)
+        #expect(composer.isSendPending)
+        #expect(composer.phase == .review)
+        #expect(!transcriber.wasCancelled(call: 0))
+        await clock.untilSleeping()
+        #expect(clock.durations.last == ChatVoiceComposer.sendWaitLimit)
+
+        transcriber.release(call: 0, with: .text(thai))
+        await waitUntil("the message is submitted") { !submitted.drafts.isEmpty }
+
+        #expect(submitted.drafts == [ChatVoiceDraft(recording: first, transcript: thai, language: "th")])
+        #expect(composer.phase == .idle)
+        #expect(!composer.isSendPending)
+        // The wait that bounded it ends, and changes nothing.
+        clock.tick()
+        await settle()
+        #expect(submitted.drafts.count == 1)
+    }
+
+    @Test func sendWhileWritingGoesAudioOnlyForEveryAnswerThatIsNotText() async throws {
+        let outcomes: [VoiceTranscriptionOutcome] = [.nothingHeard, .notEnabled, .packMissing, .failed, .text("  ")]
+        for (index, outcome) in outcomes.enumerated() {
+            transcriber.script(.waits)
+            await openCard(in: "th")
+            await waitForCalls(index + 1)
+            let recording = try #require(composer.recording)
+
+            composer.send()
+            #expect(submitted.drafts.count == index)
+            transcriber.release(call: index, with: outcome)
+            await waitUntil("the message of \(outcome) is submitted") { submitted.drafts.count == index + 1 }
+
+            #expect(submitted.drafts.last == ChatVoiceDraft(recording: recording, transcript: "", language: nil))
+            #expect(composer.phase == .idle)
+            #expect(!composer.isSendPending)
+        }
+        await settle()
+        #expect(submitted.drafts.count == outcomes.count)
+    }
+
+    @Test func whenTheWaitRunsOutFirstTheMessageGoesAudioOnlyAndTheLateAnswerSendsNothing() async throws {
+        transcriber.script(.waits, .waits)
+        await openCard(in: "th")
+        await waitForCalls(1)
+        let first = try #require(composer.recording)
+        composer.send()
+        await clock.untilSleeping()
+
+        clock.tick()
+        await waitUntil("the message is submitted") { !submitted.drafts.isEmpty }
+
         #expect(submitted.drafts == [ChatVoiceDraft(recording: first, transcript: "", language: nil)])
         #expect(composer.phase == .idle)
+        #expect(!composer.isSendPending)
         #expect(transcriber.wasCancelled(call: 0))
 
         // The first message's job answers while the composer is idle, and changes nothing.
@@ -1254,6 +1326,95 @@ final class ChatVoiceComposerTests {
         #expect(submitted.drafts.count == 1)
     }
 
+    @Test func aSecondSendWhilePendingSubmitsNothingMore() async throws {
+        transcriber.script(.waits)
+        await openCard(in: "th")
+        await waitForCalls(1)
+        composer.send()
+        await clock.untilSleeping()
+        let waits = clock.started
+
+        composer.send()
+        await settle()
+        #expect(clock.started == waits, "one wait, not two")
+        transcriber.release(call: 0, with: .text(thai))
+        await waitUntil("the message is submitted") { !submitted.drafts.isEmpty }
+        await settle()
+
+        #expect(submitted.drafts.count == 1)
+        #expect(submitted.drafts.first?.transcript == thai)
+    }
+
+    @Test func leaveWhilePendingSubmitsNothingKeepsTheCardAndALaterSendCarriesTheText() async throws {
+        transcriber.script(.waits)
+        await openCard(in: "th")
+        await waitForCalls(1)
+        let first = try #require(composer.recording)
+        composer.send()
+        await clock.untilSleeping()
+
+        composer.leave()
+
+        #expect(!composer.isSendPending)
+        #expect(composer.phase == .review)
+        #expect(!transcriber.wasCancelled(call: 0))
+        // The bound has gone with the pending send.
+        await waitUntil("the wait is given up") { clock.sleeping == 0 }
+        // The job's answer lands on the card as before, and submits nothing.
+        transcriber.release(call: 0, with: .text(thai))
+        await waitForText(.ready(thai))
+        await settle()
+        #expect(submitted.drafts.isEmpty)
+
+        composer.send()
+        #expect(submitted.drafts == [ChatVoiceDraft(recording: first, transcript: thai, language: "th")])
+    }
+
+    @Test func resetWhilePendingSubmitsNothingAndDeletesTheCardsFile() async throws {
+        transcriber.script(.waits)
+        await openCard(in: "th")
+        await waitForCalls(1)
+        let first = try #require(composer.recording)
+        composer.send()
+        await clock.untilSleeping()
+
+        composer.reset()
+
+        #expect(!composer.isSendPending)
+        #expect(composer.phase == .idle)
+        #expect(!recorder.files.contains(first.fileURL))
+        transcriber.release(call: 0, with: .text(thai))
+        await waitUntil("the wait is given up") { clock.sleeping == 0 }
+        await settle()
+        #expect(submitted.drafts.isEmpty)
+    }
+
+    /// While the send waits, nothing else may change the card it is about to send: Record again, the language, Try again
+    /// and Download do nothing (the card has them disabled), and the one submit carries the text of the card as it was.
+    @Test func whileASendIsPendingTheCardsOtherActionsDoNothing() async throws {
+        transcriber.script(.waits)
+        await openCard(in: "th")
+        await waitForCalls(1)
+        let first = try #require(composer.recording)
+        composer.send()
+
+        composer.chooseLanguage("ru")
+        composer.retryTranscription()
+        await composer.recordAgain()
+        await composer.downloadPack()
+
+        #expect(composer.languageCode == "th")
+        #expect(composer.recording == first)
+        #expect(composer.phase == .review)
+        #expect(composer.isSendPending)
+        #expect(transcriber.calls.count == 1)
+        #expect(recorder.files.contains(first.fileURL))
+
+        transcriber.release(call: 0, with: .text(thai))
+        await waitUntil("the message is submitted") { !submitted.drafts.isEmpty }
+        #expect(submitted.drafts == [ChatVoiceDraft(recording: first, transcript: thai, language: "th")])
+    }
+
     /// A card that starts no job has no new generation of its own to protect it, so it is the one place where only the
     /// end of the earlier card stands between a late result and the screen.
     @Test(arguments: CardEnd.allCases)
@@ -1264,7 +1425,11 @@ final class ChatVoiceComposerTests {
 
         switch end {
         case .sent:
+            // Send waits for the text; the wait runs out first, and the message goes audio only.
             composer.send()
+            await clock.untilSleeping()
+            clock.tick()
+            await waitUntil("the message went") { composer.phase == .idle }
             await composer.startRecording()
         case .recordedAgain:
             await composer.recordAgain()
@@ -1291,7 +1456,11 @@ final class ChatVoiceComposerTests {
         transcriber.script(.waits, .waits)
         await openCard(in: "th")
         await waitForCalls(1)
+        // Send waits for the text; the wait runs out first, and the message goes audio only.
         composer.send()
+        await clock.untilSleeping()
+        clock.tick()
+        await waitUntil("the first message went") { submitted.drafts.count == 1 }
 
         await openCard(in: "th")
         await waitForCalls(2)
@@ -1301,7 +1470,11 @@ final class ChatVoiceComposerTests {
 
         #expect(composer.phase == .review)
         #expect(composer.textState == .writing)
+        #expect(submitted.drafts.count == 1)
         composer.send()
+        await clock.untilSleeping()
+        clock.tick()
+        await waitUntil("the second message went") { submitted.drafts.count == 2 }
         #expect(submitted.drafts.count == 2)
         #expect(submitted.drafts[1].transcript == "")
         #expect(submitted.drafts[1].language == nil)
@@ -1384,7 +1557,7 @@ final class ChatVoiceComposerTests {
         #expect(composer.phase == .review)
         #expect(composer.textState == .writing)
         let second = try #require(composer.recording)
-        composer.send()
+        await sendLettingTheWaitRunOut()
         #expect(submitted.drafts == [ChatVoiceDraft(recording: second, transcript: "", language: nil)])
     }
 
@@ -1406,7 +1579,7 @@ final class ChatVoiceComposerTests {
 
         #expect(composer.textState == .writing)
         let card = try #require(composer.recording)
-        composer.send()
+        await sendLettingTheWaitRunOut()
         #expect(submitted.drafts == [ChatVoiceDraft(recording: card, transcript: "", language: nil)])
     }
 
@@ -1557,9 +1730,9 @@ final class ChatVoiceComposerTests {
         composer.stopRecording()
         await waitForCalls(2)
         #expect(composer.textState == .writing)
-        composer.send()
+        await sendLettingTheWaitRunOut()
         #expect(submitted.drafts.count == 1)
-        #expect(submitted.drafts[0].transcript == "")
+        #expect(submitted.drafts.first?.transcript == "")
     }
 
     // MARK: - The registry
