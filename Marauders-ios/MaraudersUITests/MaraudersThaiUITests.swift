@@ -137,6 +137,70 @@ final class MaraudersThaiUITests: XCTestCase {
         XCTAssertFalse(placeholder.contains("Write a message"), placeholder)
     }
 
+    /// The voice controls of the chat are Thai: the bubbles of a received voice message with Play and Listen, the
+    /// microphone, the recording bar, and the review card in each state of its text (no language yet, a speech pack to
+    /// download, a failure) with the buttons of each. A label is checked for Thai script and for the absence of its
+    /// English wording, never for a sentence, so a better translation breaks nothing.
+    @MainActor
+    func testTheVoiceCardIsThai() throws {
+        let app = launchInThai(extraArguments: ["UITEST_CHAT_VOICE_SEED", "UITEST_VOICE_PACK_MISSING"])
+        toFriendsConversation(app)
+        let all = app.descendants(matching: .any)
+
+        // A received voice message.
+        let bubbles = all.matching(identifier: "chat.voice.bubble")
+        XCTAssertTrue(bubbles.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let bubble = bubbles.firstMatch
+        let play = all.matching(identifier: "chat.voice.play").firstMatch
+        assertLabelIsThai(bubble, "the voice bubble", not: "Voice message")
+        assertValueIsThai(bubble, "the length of the voice bubble", not: "seconds")
+        assertLabelIsThai(play, "Play", not: "Play")
+        assertValueIsThai(play, "the length on Play", not: "seconds")
+        assertLabelIsThai(all["chat.noText"], "the note of a message with no text", not: "No text")
+        assertLabelIsThai(all["chat.listen"], "Listen", not: "Listen")
+
+        // The recording bar.
+        let microphone = app.buttons["chat.voice.record"]
+        assertLabelIsThai(microphone, "the microphone", not: "Record a voice message")
+        microphone.tap()
+        let stop = app.buttons["chat.voice.stop"]
+        assertLabelIsThai(stop, "Stop", not: "Stop recording")
+        assertLabelIsThai(app.buttons["chat.voice.cancel"], "Cancel", not: "Cancel recording")
+        assertLabelIsThai(all["chat.voice.timer"], "the time of the recording", not: "Recording")
+        stop.tap()
+
+        // The card with no language chosen, with a speech pack to download, and with Thai, which needs none.
+        let words = all["chat.voice.text"].firstMatch
+        let chip = app.buttons["chat.voice.language"]
+        assertLabelIsThai(app.buttons["chat.voice.replay"], "Replay", not: "Replay")
+        assertLabelIsThai(chip, "the language chip", not: "Spoken language")
+        assertValueIsThai(chip, "the chip before a language is chosen", not: "Not set")
+        assertLabelIsThai(words, "the note before a language is chosen", not: "Choose the language")
+        assertLabelIsThai(app.buttons["chat.voice.recordAgain"], "Record again", not: "Record again")
+        assertLabelIsThai(app.buttons["chat.voice.send"], "Send", not: "Send voice message")
+        let noLanguageNote = words.label
+        chooseSpokenLanguage("รัสเซีย", in: app)
+        assertValueIsThai(chip, "the chip with a language", not: "Russian")
+        assertLabelIsThai(app.buttons["chat.voice.download"], "Download", not: "Download")
+        XCTAssertTrue(waitUntilLabel(of: words, isNot: noLanguageNote), "the note did not change: \(words.label)")
+        assertLabelIsThai(words, "the note of a speech pack", not: "speech pack")
+        app.terminate()
+
+        // The card when writing the recording down failed.
+        let failing = launchInThai(extraArguments: ["UITEST_VOICE_TRANSCRIBE_FAILS"])
+        toFriendsConversation(failing)
+        let failingMicrophone = failing.buttons["chat.voice.record"]
+        XCTAssertTrue(failingMicrophone.waitForExistence(timeout: 10), failing.debugDescription)
+        failingMicrophone.tap()
+        let failingStop = failing.buttons["chat.voice.stop"]
+        XCTAssertTrue(failingStop.waitForExistence(timeout: 10), failing.debugDescription)
+        failingStop.tap()
+        chooseSpokenLanguage("ไทย", in: failing)
+        let failedWords = failing.descendants(matching: .any)["chat.voice.text"].firstMatch
+        assertLabelIsThai(failedWords, "the note of a failure", not: "Couldn't write this down")
+        assertLabelIsThai(failing.buttons["chat.voice.tryAgain"], "Try again", not: "Try again")
+    }
+
     // MARK: - Helpers
 
     @MainActor
@@ -153,6 +217,57 @@ final class MaraudersThaiUITests: XCTestCase {
     private func waitUntilLabel(of element: XCUIElement, isNot label: String, timeout: TimeInterval = 10) -> Bool {
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", label), object: element)
         return XCTWaiter().wait(for: [changed], timeout: timeout) == .completed
+    }
+
+    /// The Profile tab (the third), its envelope, and `@friend`'s conversation, which the UI-test chat seeds.
+    @MainActor
+    private func toFriendsConversation(_ app: XCUIApplication) {
+        let profileTab = app.tabBars.buttons.element(boundBy: 2)
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 20), app.debugDescription)
+        profileTab.tap()
+        let envelope = app.buttons["chat.inboxButton"]
+        XCTAssertTrue(envelope.waitForExistence(timeout: 15), app.debugDescription)
+        envelope.tap()
+        let row = app.buttons.matching(identifier: "chat.inbox.row")
+            .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "@friend", "@friend, ")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["chat.conversation"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// Picks the language the sender spoke from the card's chip, by its name in Thai.
+    @MainActor
+    private func chooseSpokenLanguage(_ name: String, in app: XCUIApplication) {
+        let chip = app.buttons["chat.voice.language"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
+        let item = app.buttons[name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        item.tap()
+    }
+
+    /// The label of `element` is Thai: it has Thai script, and it is not the English `english` it would read without its
+    /// translation.
+    @MainActor
+    private func assertLabelIsThai(
+        _ element: XCUIElement, _ name: String, not english: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) is not on screen", file: file, line: line)
+        let label = element.label
+        XCTAssertTrue(label.hasThaiCharacter, "\(name) reads \"\(label)\"", file: file, line: line)
+        XCTAssertFalse(label.contains(english), "\(name) still reads \"\(label)\"", file: file, line: line)
+    }
+
+    /// The value of `element` is Thai in the same sense: a length or a choice spoken in the viewer's language.
+    @MainActor
+    private func assertValueIsThai(
+        _ element: XCUIElement, _ name: String, not english: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) is not on screen", file: file, line: line)
+        let value = element.value as? String ?? ""
+        XCTAssertTrue(value.hasThaiCharacter, "\(name) reads \"\(value)\"", file: file, line: line)
+        XCTAssertFalse(value.contains(english), "\(name) still reads \"\(value)\"", file: file, line: line)
     }
 
     /// Settings is the fifth tab. A Debug build adds the Log tab, so its tab bar shows four tabs and More, and

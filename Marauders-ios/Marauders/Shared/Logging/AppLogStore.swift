@@ -41,7 +41,8 @@ final class AppLogStore {
     private(set) var entries: [AppLogEntry] = []
     private let maxEntries = 250
 
-    private init() {}
+    /// The app logs to `shared`. A test may make a store of its own, which nothing else writes to.
+    init() {}
 
     func debug(_ category: String, _ message: String) {
         append(.debug, category: category, message: message)
@@ -109,8 +110,19 @@ enum AppLog {
     /// player lines (`prepared item`), which Xcode shows on a phone Run too: a Run of the Production scheme is a
     /// `Release-Production` build with no DEBUG, so a `print` behind `#if DEBUG` is not in it. The id is lowercase, the
     /// way the Worker compares ids. `surface` names the player: "feed" or "player".
-    static func logPlaying(clip id: UUID, in surface: String) {
-        debug("player", "[\(surface).playing] clip=\(id.uuidString.lowercased())")
+    ///
+    /// `store` is where the line goes: the app's own log, unless a test hands it a store of its own, which no other test
+    /// writes to.
+    static func logPlaying(clip id: UUID, in surface: String, store: AppLogStore? = nil) {
+        let message = playingMessage(clip: id, in: surface)
+        Task { @MainActor in
+            (store ?? AppLogStore.shared).debug("player", message)
+        }
+    }
+
+    /// The words of `logPlaying`'s line.
+    static func playingMessage(clip id: UUID, in surface: String) -> String {
+        "[\(surface).playing] clip=\(id.uuidString.lowercased())"
     }
 
     static func debug(_ category: String, _ message: String) {

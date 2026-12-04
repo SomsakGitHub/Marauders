@@ -5,6 +5,12 @@
 
 import Foundation
 
+extension ChatMessage {
+    /// False for a message with nothing to read: an audio-only voice message, or a body that draws nothing (whitespace,
+    /// zero-width and other invisible characters, as `CommentRules.hasVisibleCharacter` has it).
+    var hasVisibleText: Bool { CommentRules.hasVisibleCharacter(body) }
+}
+
 /// What one chat message shows: the text, translated or as written, and the small caption under it that says what
 /// translation did. The original is always shown when there is no translation to show.
 struct ChatRowDisplay: Equatable {
@@ -44,11 +50,28 @@ struct ChatRowDisplay: Equatable {
 
     let text: String
     let caption: Caption?
+    /// True when `text` is the app's own words for a message that has no text ("No text for this message."), not
+    /// something a person wrote: it is drawn quieter, never translated, never spoken and never offered Listen.
+    let isPlaceholder: Bool
+
+    init(text: String, caption: Caption?, isPlaceholder: Bool = false) {
+        self.text = text
+        self.caption = caption
+        self.isPlaceholder = isPlaceholder
+    }
+
+    /// The words that stand in for the text of a voice message that has none, whichever way translation went: there is
+    /// nothing to translate, so there is nothing to caption either.
+    static var noTextPlaceholder: ChatRowDisplay {
+        ChatRowDisplay(text: String(localized: "No text for this message."), caption: nil, isPlaceholder: true)
+    }
 
     /// Showing the originals hides a translation only; a message that is being translated, or was not, says so either
-    /// way, since what it shows is already the original.
+    /// way, since what it shows is already the original. A voice message with no text to read shows the placeholder
+    /// whatever the result says.
     static func make(message: ChatMessage, result: ChatTranslationModel.Result, showsOriginals: Bool) -> ChatRowDisplay
     {
+        if message.voice != nil, !message.hasVisibleText { return noTextPlaceholder }
         switch result {
         case .asWritten:
             return ChatRowDisplay(text: message.body, caption: nil)

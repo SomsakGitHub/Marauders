@@ -30,6 +30,7 @@ function script({ rateCount = 1, appleSub = null }: Script = {}): void {
     // The deleting statement names both tables, so it is told apart before the reads.
     if (/WITH deleted_clips/.test(query.text)) return [];
     if (/FROM feed_videos/.test(query.text)) return [];
+    if (/FROM chat_messages/.test(query.text)) return [];
     if (/FROM app_users/.test(query.text)) {
       return appleSub === null ? [] : [{ id: USER, apple_sub: appleSub, avatar_url: null }];
     }

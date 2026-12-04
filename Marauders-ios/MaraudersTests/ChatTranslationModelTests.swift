@@ -434,6 +434,108 @@ struct ChatTranslationModelTests {
         #expect(model.hostedRequest == nil)
     }
 
+    // MARK: - A message with no text
+
+    private func voiceMessage(_ body: String, language: String? = nil, at second: Int = 0) -> ChatMessage {
+        ChatMessage(
+            body: body, language: language, createdAt: Self.start.addingTimeInterval(TimeInterval(second)),
+            voice: ChatVoice(durationMs: 5_000))
+    }
+
+    @Test func aMessageWithABlankBodyIsNeverQueuedNorSentToTheEngineAndStaysAsWritten() async {
+        for detectsThroughEngine in [false, true] {
+            for allowsHosting in [true, false] {
+                let (model, engine) = makeSUT(detectsThroughEngine: detectsThroughEngine)
+                let audioOnly = voiceMessage("", at: 1)
+                let spaces = voiceMessage("  \n ", at: 2)
+                let invisible = voiceMessage("\u{200B}\u{2800}", at: 3)
+                // An audio-only message declares no language today; one that did must still not reach the engine.
+                let declaredRussian = voiceMessage("", language: "ru", at: 4)
+                let blankText = message(" ", at: 5)
+                let blank = [audioOnly, spaces, invisible, declaredRussian, blankText]
+
+                await model.prepare(blank, from: "@friend", reading: english, allowsHosting: allowsHosting)
+
+                for item in blank {
+                    #expect(model.result(for: item, from: "@friend", reading: english) == .asWritten)
+                }
+                #expect(engine.calls.isEmpty)
+                #expect(engine.statusRequests.isEmpty)
+                #expect(model.hostedRequest == nil)
+            }
+        }
+    }
+
+    @Test func aMessageWithNoTextSaysNothingAboutTheConversationsLanguage() async throws {
+        let (model, engine) = makeSUT()
+        // Were the blank message's declared Thai kept as the hint, the short "ok" after it would be sent as Thai.
+        let silent = voiceMessage("", language: "th", at: 1)
+        let ok = message("ok", at: 2)
+
+        await model.prepare([silent, ok], from: "@friend", reading: english, allowsHosting: true)
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.sourceCode == nil)
+        #expect(request.items.map(\.id) == [ok.id])
+        #expect(engine.calls.isEmpty)
+        #expect(model.result(for: silent, from: "@friend", reading: english) == .asWritten)
+        #expect(model.result(for: ok, from: "@friend", reading: english) == .translating)
+    }
+
+    @Test func aMessageWithNoTextDoesNotHoldBackTheMessagesAroundIt() async {
+        let (model, engine) = makeSUT()
+        let first = message(Self.thaiGreeting, at: 1)
+        let silent = voiceMessage("", at: 2)
+        let third = message(Self.thaiGlad, at: 3)
+
+        await model.prepare([third, silent, first], from: "@friend", reading: english, allowsHosting: true)
+
+        #expect(engine.calls.count == 1)
+        #expect(engine.calls.first?.items.map(\.id) == [first.id, third.id])
+        #expect(model.result(for: silent, from: "@friend", reading: english) == .asWritten)
+        #expect(
+            model.result(for: first, from: "@friend", reading: english)
+                == .translated(text: "en:\(Self.thaiGreeting)", fromCode: "th"))
+    }
+
+    @Test func aVoiceMessageWithTextIsTranslatedAsTextIs() async {
+        let (model, engine) = makeSUT()
+        let spoken = voiceMessage(Self.thaiGreeting, language: "th", at: 1)
+
+        await model.prepare([spoken], from: "@friend", reading: english, allowsHosting: true)
+
+        #expect(engine.calls.count == 1)
+        #expect(engine.calls.first?.sourceCode == "th")
+        #expect(
+            model.result(for: spoken, from: "@friend", reading: english)
+                == .translated(text: "en:\(Self.thaiGreeting)", fromCode: "th"))
+    }
+
+    @Test func aVoiceMessageDeclaredInRussianIsTranslatedFromRussianEvenWhenItsTextIsTooShortToRecognize() async throws
+    {
+        let (model, engine) = makeSUT()
+        let declared = voiceMessage("ok", language: "ru", at: 1)
+
+        await model.prepare([declared], from: "@friend", reading: english, allowsHosting: true)
+
+        #expect(engine.calls.count == 1)
+        #expect(engine.calls.first?.sourceCode == "ru")
+        #expect(engine.calls.first?.items == [ChatTranslationItem(id: declared.id, text: "ok")])
+        #expect(model.hostedRequest == nil)
+        #expect(
+            model.result(for: declared, from: "@friend", reading: english)
+                == .translated(text: "en:ok", fromCode: "ru"))
+
+        // The same text with no declared language, from someone else, is left to a host to recognize.
+        let undeclared = voiceMessage("ok", at: 2)
+        await model.prepare([undeclared], from: "@bob", reading: english, allowsHosting: true)
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.sourceCode == nil)
+        #expect(request.items == [ChatTranslationItem(id: undeclared.id, text: "ok")])
+        #expect(engine.calls.count == 1)
+    }
+
     // MARK: - Reset
 
     @Test func resetDropsResultsHintsAndTheHostedRequest() async throws {

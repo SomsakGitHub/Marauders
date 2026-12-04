@@ -414,12 +414,32 @@
         }
       }
     },
+    "Can't write down this language yet." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังถอดเสียงภาษานี้เป็นข้อความไม่ได้"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ยกเลิก"
+          }
+        }
+      }
+    },
+    "Cancel recording" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยกเลิกการอัดเสียง"
           }
         }
       }
@@ -552,6 +572,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เลือกจากคลังรูปภาพ"
+          }
+        }
+      }
+    },
+    "Choose the language you spoke." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลือกภาษาที่คุณพูด"
           }
         }
       }
@@ -906,6 +936,16 @@
         }
       }
     },
+    "Couldn't load this voice message. Tap to try again." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหลดข้อความเสียงนี้ไม่สำเร็จ แตะเพื่อลองอีกครั้ง"
+          }
+        }
+      }
+    },
     "Couldn’t load video" : {
       "localizations" : {
         "th" : {
@@ -1082,6 +1122,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ใช้โมเดลตรวจภาษาบน iPhone เครื่องนี้ไม่ได้ ลองดาวน์โหลดใหม่ที่ การตั้งค่า › โมเดลภาษา ตอนนี้ลองฟังเสียงต้นฉบับ"
+          }
+        }
+      }
+    },
+    "Couldn't write this down." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ถอดเสียงนี้ไม่สำเร็จ"
           }
         }
       }
@@ -1626,6 +1676,16 @@
         }
       }
     },
+    "Listen in %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ฟังเป็นภาษา%@"
+          }
+        }
+      }
+    },
     "Listen in %@ (AI)" : {
       "localizations" : {
         "th" : {
@@ -1745,6 +1805,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ข้อความ"
+          }
+        }
+      }
+    },
+    "Microphone Access Is Off" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การเข้าถึงไมโครโฟนปิดอยู่"
           }
         }
       }
@@ -1905,6 +1975,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ไม่พบสถานที่ — ลองค้นด้วยชื่อ เมือง หรือที่อยู่"
+          }
+        }
+      }
+    },
+    "No text for this message." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความนี้ไม่มีตัวอักษร"
+          }
+        }
+      }
+    },
+    "No words heard." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่ได้ยินคำพูด"
           }
         }
       }
@@ -2129,6 +2219,26 @@
         }
       }
     },
+    "Pause" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดชั่วคราว"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดชั่วคราวอยู่"
+          }
+        }
+      }
+    },
     "People you block can't see your clips, comments or location, and you can't see theirs. They aren't told." : {
       "localizations" : {
         "th" : {
@@ -2169,6 +2279,16 @@
         }
       }
     },
+    "Play" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เล่น"
+          }
+        }
+      }
+    },
     "Play Again" : {
       "localizations" : {
         "th" : {
@@ -2195,6 +2315,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เล่นวิดีโอไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Playing" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังเล่น"
           }
         }
       }
@@ -2299,12 +2429,52 @@
         }
       }
     },
+    "Record a voice message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อัดข้อความเสียง"
+          }
+        }
+      }
+    },
+    "Record again" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อัดใหม่"
+          }
+        }
+      }
+    },
+    "Recording, %@ of 1:00" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังอัดเสียง %@ จาก 1:00"
+          }
+        }
+      }
+    },
     "Remove" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ลบ"
+          }
+        }
+      }
+    },
+    "Replay" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ฟังอีกครั้ง"
           }
         }
       }
@@ -2445,6 +2615,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ส่ง"
+          }
+        }
+      }
+    },
+    "Send voice message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งข้อความเสียง"
           }
         }
       }
@@ -2720,12 +2900,42 @@
         }
       }
     },
+    "Spoken language" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาษาที่พูด"
+          }
+        }
+      }
+    },
     "Status" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "สถานะ"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุด"
+          }
+        }
+      }
+    },
+    "Stop recording" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดอัดเสียง"
           }
         }
       }
@@ -3050,6 +3260,16 @@
         }
       }
     },
+    "This voice message can't be sent." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ส่งข้อความเสียงนี้ไม่ได้"
+          }
+        }
+      }
+    },
     "To confirm, continue with Apple. Your account is deleted as soon as Apple confirms it's you." : {
       "localizations" : {
         "th" : {
@@ -3070,12 +3290,32 @@
         }
       }
     },
+    "To record a voice message, allow the microphone for Marauders in Settings." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดสิทธิ์เข้าถึงไมโครโฟนให้ Marauders ในการตั้งค่า เพื่ออัดข้อความเสียง"
+          }
+        }
+      }
+    },
     "To tell which language this clip speaks, your iPhone needs a model of about %lld MB from Hugging Face (use Wi-Fi if you can). It runs on your iPhone and your audio is not uploaded. Without it, your iPhone can mainly recognize English and Spanish." : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "เพื่อบอกว่าคลิปนี้พูดภาษาอะไร iPhone ของคุณต้องมีโมเดลขนาดประมาณ %lld MB จาก Hugging Face (ใช้ Wi-Fi จะดีกว่า) โมเดลทำงานบน iPhone ของคุณและไม่มีการอัปโหลดเสียง หากไม่มีโมเดล iPhone จะรู้จักได้หลักๆ แค่ภาษาอังกฤษและภาษาสเปน"
+          }
+        }
+      }
+    },
+    "To write down %@, this iPhone needs a speech pack from Apple." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ในการถอดเสียงภาษา%@ iPhone เครื่องนี้ต้องมีชุดภาษาสำหรับถอดเสียงจาก Apple"
           }
         }
       }
@@ -3550,6 +3790,26 @@
         }
       }
     },
+    "Voice message" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความเสียง"
+          }
+        }
+      }
+    },
+    "Voice message %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ข้อความเสียง %@"
+          }
+        }
+      }
+    },
     "We couldn't finish deleting your account. Please try again." : {
       "localizations" : {
         "th" : {
@@ -3586,6 +3846,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เขียนข้อความ"
+          }
+        }
+      }
+    },
+    "Writing it down…" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังถอดเสียงเป็นข้อความ…"
           }
         }
       }

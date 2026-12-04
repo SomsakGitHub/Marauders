@@ -13,6 +13,7 @@ struct ChatConversationView: View {
     @Bindable private var viewModel: ChatConversationViewModel
     private let translation: ChatTranslationModel
     private let reading: ChatReadingLanguageStore
+    private let voice: ChatVoiceServices
     private let authViewModel: AuthViewModel
 
     @Environment(\.dismiss) private var dismiss
@@ -36,11 +37,12 @@ struct ChatConversationView: View {
 
     init(
         viewModel: ChatConversationViewModel, translation: ChatTranslationModel, reading: ChatReadingLanguageStore,
-        authViewModel: AuthViewModel
+        voice: ChatVoiceServices, authViewModel: AuthViewModel
     ) {
         self._viewModel = Bindable(viewModel)
         self.translation = translation
         self.reading = reading
+        self.voice = voice
         self.authViewModel = authViewModel
     }
 
@@ -49,6 +51,9 @@ struct ChatConversationView: View {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topLeading) {
+            spokenProbe
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             readingLanguageHeader
         }
@@ -85,7 +90,12 @@ struct ChatConversationView: View {
         }
         .onDisappear {
             viewModel.setVisible(false)
+            // Leaving the conversation ends whatever sounds in it: a voice message, a spoken translation, a recording. A
+            // recording that runs is stopped into the review card, which waits in this conversation's composer.
+            voiceComposer.leave()
         }
+        // The alert that explains a microphone the iPhone does not let the app use.
+        .chatVoiceMicrophoneAlert(composer: voiceComposer)
         // Initial too: a view model that is already unavailable closes the screen as it appears. `closeUnavailable`
         // runs once, however often the state is seen.
         .onChange(of: viewModel.state, initial: true) { _, state in
@@ -134,13 +144,16 @@ struct ChatConversationView: View {
                             fromViewer: message.fromViewer,
                             otherHandle: viewModel.handle,
                             onDownload: { download(for: message) },
-                            onRetry: { retryTranslation(of: message) }
+                            onRetry: { retryTranslation(of: message) },
+                            voice: ChatMessageVoice(
+                                message: message, services: voice, readingLanguage: reading.language)
                         )
                         .id(message.id)
                     }
                     ForEach(viewModel.pending) { item in
                         ChatPendingRow(
                             item: item,
+                            voice: voice,
                             onRetry: { viewModel.retry(item) },
                             onRemove: { viewModel.remove(item) }
                         )
@@ -212,6 +225,20 @@ struct ChatConversationView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// UI tests only: what the speaker was last asked to say, as the label of an element nobody sees, so a test can read
+    /// it. Nothing is drawn in the app a person uses.
+    @ViewBuilder
+    private var spokenProbe: some View {
+        if AppRuntimeConfiguration.isUITesting {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Text(verbatim: voice.listen.spokenText ?? ""))
+                .accessibilityIdentifier("chat.spoken")
+                .allowsHitTesting(false)
+        }
+    }
+
     // MARK: - Header and toolbar
 
     /// "Reading in: Thai", which opens the list of languages chat can be read in.
@@ -280,6 +307,12 @@ struct ChatConversationView: View {
 
     // MARK: - Composer
 
+    /// This conversation's voice composer. The registry hands out the same one for as long as the session lasts, so a
+    /// review card survives leaving the conversation.
+    private var voiceComposer: ChatVoiceComposer {
+        voice.composers.composer(for: viewModel.handle)
+    }
+
     private var composer: some View {
         VStack(spacing: 6) {
             if viewModel.state == .loaded, !viewModel.canSend {
@@ -290,49 +323,86 @@ struct ChatConversationView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("chat.cannotSend")
             }
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(alignment: .bottom, spacing: 10) {
-                    TextField("Write a message", text: $viewModel.draft, axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused($isComposing)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .frame(minHeight: 44)
-                        .background {
-                            // Behind the field, so a tap on the pill's padding focuses it.
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(.quaternary)
-                                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .onTapGesture { isComposing = true }
-                        }
-                        .disabled(!viewModel.canSend)
-                        .accessibilityIdentifier("chat.composer")
-
-                    Button {
-                        viewModel.send()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: sendIconSize))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(!viewModel.canPost)
-                    .accessibilityLabel("Send")
-                    .accessibilityIdentifier("chat.send")
-                }
-
-                if viewModel.remainingCharacters <= Self.counterThreshold {
-                    Text("\(viewModel.remainingCharacters)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(viewModel.remainingCharacters < 0 ? Color.red : Color.secondary)
-                        .padding(.trailing, 4)
-                        .accessibilityLabel(counterLabel)
-                }
-            }
+            composerRegion
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    /// What stands under the messages: the recording bar while a recording runs (whatever `canSend` says, so what is
+    /// running can always be stopped), the review card, or the text composer. `ChatVoiceComposer.region` decides.
+    @ViewBuilder
+    private var composerRegion: some View {
+        switch ChatVoiceComposer.region(phase: voiceComposer.phase, canSend: viewModel.canSend) {
+        case .recording:
+            ChatVoiceRecordingBar(composer: voiceComposer)
+        case .card:
+            if let recording = voiceComposer.recording {
+                ChatVoiceReviewCard(composer: voiceComposer, recording: recording, playback: voice.playback)
+                    // A new recording is a new card, with a replay of its own.
+                    .id(recording.fileURL)
+            }
+        case .text:
+            textComposer
+        }
+    }
+
+    /// The field, the microphone or the send arrow beside it, and the counter. The microphone stands where the send arrow
+    /// goes while the field is empty and a message can be sent.
+    private var textComposer: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField("Write a message", text: $viewModel.draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($isComposing)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(minHeight: 44)
+                    .background {
+                        // Behind the field, so a tap on the pill's padding focuses it.
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(.quaternary)
+                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .onTapGesture { isComposing = true }
+                    }
+                    .disabled(!viewModel.canSend)
+                    .accessibilityIdentifier("chat.composer")
+
+                if ChatVoiceComposer.showsMicrophone(
+                    fieldIsEmpty: ChatVoiceComposer.fieldIsEmpty(viewModel.draft), canSend: viewModel.canSend)
+                {
+                    // The keyboard goes first, so the recording bar that takes the composer's place is not covered.
+                    ChatVoiceMicrophoneButton(composer: voiceComposer, iconSize: sendIconSize) {
+                        isComposing = false
+                    }
+                } else {
+                    sendButton
+                }
+            }
+
+            if viewModel.remainingCharacters <= Self.counterThreshold {
+                Text("\(viewModel.remainingCharacters)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(viewModel.remainingCharacters < 0 ? Color.red : Color.secondary)
+                    .padding(.trailing, 4)
+                    .accessibilityLabel(counterLabel)
+            }
+        }
+    }
+
+    private var sendButton: some View {
+        Button {
+            viewModel.send()
+        } label: {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: sendIconSize))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!viewModel.canPost)
+        .accessibilityLabel("Send")
+        .accessibilityIdentifier("chat.send")
     }
 
     /// Spoken in place of the bare number the counter shows.

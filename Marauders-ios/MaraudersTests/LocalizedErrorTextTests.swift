@@ -114,7 +114,7 @@ struct LocalizedErrorTextTests {
 
         // Chat: `signInRequired`, `invalidResponse` and `serverError` read as the comments' do and `notFound` as
         // moderation's (the same catalog keys). `invalidBody` is the comments' text for a message, and the other
-        // three are new.
+        // three are new, as is `invalidVoice`, the voice route's own.
         ("ChatError.signInRequired", ChatError.signInRequired.errorDescription, "Sign in required"),
         ("ChatError.notFound", ChatError.notFound.errorDescription, "That's no longer available."),
         (
@@ -125,6 +125,7 @@ struct LocalizedErrorTextTests {
             "ChatError.invalidBody", ChatError.invalidBody.errorDescription,
             "A message must be 1 to 1000 characters"
         ),
+        ("ChatError.invalidVoice", ChatError.invalidVoice.errorDescription, "This voice message can't be sent."),
         (
             "ChatError.rateLimited", ChatError.rateLimited.errorDescription,
             "Too many messages, try again shortly"
@@ -263,7 +264,7 @@ struct LocalizedErrorTextTests {
     ]
 
     @Test func everyErrorKeepsItsEnglishText() {
-        #expect(Self.rows.count == 73)
+        #expect(Self.rows.count == 74)
         for row in Self.rows {
             #expect(row.actual == row.expected, Comment(rawValue: row.label))
         }

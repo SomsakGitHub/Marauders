@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { deleteUserAndClips, getUserForDeletion, listClipsForDeletion } from "../src/db/accountDeletion";
+import {
+  deleteUserAndClips,
+  getUserForDeletion,
+  listClipsForDeletion,
+  listVoiceKeysForDeletion,
+} from "../src/db/accountDeletion";
 import { queries, resetFakeNeon, respondWith } from "./fakes/neon";
 
 // Throwaway values made up for the tests.
@@ -60,6 +65,49 @@ describe("account deletion statements", () => {
       respondWith(() => []);
 
       assert.deepEqual(await listClipsForDeletion(DATABASE_URL, USER, 16), []);
+    });
+  });
+
+  describe("listVoiceKeysForDeletion", () => {
+    it("reads the oldest audio keys of every conversation of the person, both directions, with one statement", async () => {
+      respondWith(() => [
+        { audio_key: "chat-audio/a.m4a", total: "1205" },
+        { audio_key: "chat-audio/b.m4a", total: "1205" },
+      ]);
+
+      const voice = await listVoiceKeysForDeletion(DATABASE_URL, USER, 1000);
+
+      assert.equal(queries.length, 1);
+      const { text, values } = queries[0];
+      assert.match(text, /SELECT m\.audio_key, count\(\*\) OVER \(\) AS total/);
+      assert.match(text, /FROM chat_messages m\s+JOIN chat_conversations c ON c\.id = m\.conversation_id/);
+      // The person is either of the two of a conversation, and nothing asks who wrote the message.
+      assert.match(text, /\?::uuid IN \(c\.user_low, c\.user_high\)/);
+      assert.doesNotMatch(text, /sender_user_id/);
+      assert.match(text, /m\.audio_key IS NOT NULL/);
+      assert.match(text, /ORDER BY m\.created_at, m\.id\s+LIMIT \?/);
+      assert.deepEqual(values, [USER, 1000], "the person is bound once, then the limit");
+      assert.deepEqual(voice, { keys: ["chat-audio/a.m4a", "chat-audio/b.m4a"], total: 1205 });
+    });
+
+    it("reads the total as a number whether the driver answers a bigint as text or as a number", async () => {
+      respondWith(() => [{ audio_key: "chat-audio/a.m4a", total: 7 }]);
+
+      assert.deepEqual(await listVoiceKeysForDeletion(DATABASE_URL, USER, 1000), { keys: ["chat-audio/a.m4a"], total: 7 });
+    });
+
+    it("answers no keys and a total of 0 for a person with no voice messages", async () => {
+      respondWith(() => []);
+
+      assert.deepEqual(await listVoiceKeysForDeletion(DATABASE_URL, USER, 1000), { keys: [], total: 0 });
+    });
+
+    it("lets a database failure through", async () => {
+      respondWith(() => {
+        throw new Error("connection reset");
+      });
+
+      await assert.rejects(listVoiceKeysForDeletion(DATABASE_URL, USER, 1000), /connection reset/);
     });
   });
 

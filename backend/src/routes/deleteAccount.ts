@@ -6,8 +6,13 @@ import {
 } from "../auth/appleClient";
 import type { AppleCredentials } from "../auth/appleClient";
 import { verifyAppleIdentityToken } from "../auth/appleIdentityToken";
-import { deleteUserAndClips, getUserForDeletion, listClipsForDeletion } from "../db/accountDeletion";
-import type { ClipForDeletion, UserForDeletion } from "../db/accountDeletion";
+import {
+  deleteUserAndClips,
+  getUserForDeletion,
+  listClipsForDeletion,
+  listVoiceKeysForDeletion,
+} from "../db/accountDeletion";
+import type { ClipForDeletion, UserForDeletion, VoiceKeysForDeletion } from "../db/accountDeletion";
 import type { Env } from "../index";
 import { withAttempts } from "../retry";
 import { deleteAvatarObject, deleteClipObjects } from "../storage/clipObjects";
@@ -19,17 +24,26 @@ import { deleteDubbedAudio } from "./dubbedAudio";
  * (see the waitUntil note below); a person with more asks for help instead of getting a half-done deletion. Raise it only
  * with the Worker's plan limits in front of you.
  *
- * Why 18: Workers Free allows 50 subrequests per invocation (Cloudflare's limits page, read 2026-11-21). A deletion makes at
- * most 9 calls whatever the person has (the rate-limit query, the user row, the clips and the final statement on Neon;
- * Apple's code exchange, key set and revoke; the avatar; one delete for all plain video keys), plus 2 per clip (the listing
- * of its dubbed audio and the delete of what it finds) and 2 more per clip converted with `npm run video:hls` (its prefix
- * listing and delete). So 9 + 2 * clips + 2 * hlsClips must not pass 50, and 18 plain clips cost 45, which leaves 5 calls for
- * retries. The tests "the cap on clips" in test/accountDeletion.test.ts count these calls and fail when the cap, or what a
- * deletion calls, goes past that budget. On 2026-11-21 production had no HLS clip and one person with 16 clips, and the
- * app's upload writes `videos/<id>.<ext>`, so only that script makes HLS clips. Recompute when one appears or the plan
- * changes (ADR-011, "Triggers to revisit").
+ * Why 17: Workers Free allows 50 subrequests per invocation (Cloudflare's limits page, read 2026-11-21). A deletion makes at
+ * most 11 calls whatever the person has (the rate-limit query, the user row, the clips, the voice messages and the final
+ * statement on Neon; Apple's code exchange, key set and revoke; the avatar; one delete for all plain video keys; one delete
+ * for all chat audio), plus 2 per clip (the listing of its dubbed audio and the delete of what it finds) and 2 more per clip
+ * converted with `npm run video:hls` (its prefix listing and delete). So 11 + 2 * clips + 2 * hlsClips must not pass 50, and
+ * 17 plain clips cost 45, which leaves 5 calls for retries. The tests "the cap on clips" in test/accountDeletion.test.ts
+ * count these calls and fail when the cap, or what a deletion calls, goes past that budget. On 2026-11-21 production had no
+ * HLS clip and one person with 16 clips, and the app's upload writes `videos/<id>.<ext>`, so only that script makes HLS
+ * clips. Recompute when one appears or the plan changes (ADR-011, "Triggers to revisit").
  */
-export const MAX_CLIPS_PER_DELETION = 18;
+export const MAX_CLIPS_PER_DELETION = 17;
+
+/**
+ * Most chat audio objects one deletion removes, in ONE R2 call (R2 deletes at most 1,000 keys at once). Unlike the clips this is
+ * never a reason to refuse: a person with more voice messages is still deleted, the audio past the limit stays in the bucket
+ * as objects that no row names any more, and how many were left is logged once for a later sweep (a script that is not part
+ * of the Worker). The listing is ordered, so a deletion that is tried again names the same first keys and deletes them
+ * again, which is safe; it never reaches the ones behind them.
+ */
+export const MAX_VOICE_OBJECTS_PER_DELETION = 1000;
 
 /**
  * `DELETE /v1/users/me`: deletes the signed-in person's account for good. The router has already checked the Bearer token
@@ -37,12 +51,15 @@ export const MAX_CLIPS_PER_DELETION = 18;
  * Apple was told:
  *
  *   body (400) -> the row (none: 204, and a code that came with the request is revoked, best effort, after the answer) ->
- *   clips, at most the cap (409) -> Apple: exchange the code, check it is this person's Apple account (403), revoke the grant
- *   (skipped for a `dev:` test account) -> R2 files -> one SQL statement that deletes the clips and the person -> 204
+ *   clips, at most the cap (409) -> the audio of the chat's voice messages, listed and never a reason to refuse (500 when
+ *   the listing fails, before anything outside is touched) -> Apple: exchange the code, check it is this person's Apple
+ *   account (403), revoke the grant (skipped for a `dev:` test account) -> R2 files (the avatar, the dubbed audio and files
+ *   of the clips, the chat audio) -> one SQL statement that deletes the clips and the person -> 204
  *
  * A failure after Apple was told leaves the row in place on purpose: the person tries again with a fresh code (Apple's codes
- * are single-use) and every step is safe to repeat. Nothing in this file logs more than a step name: a code, a token, a key
- * and a driver error that may echo them must not reach a log line, and no answer carries upstream text.
+ * are single-use) and every step is safe to repeat. Nothing in this file logs more than a step name, or the one count of chat
+ * audio left in the bucket: a code, a token, a key and a driver error that may echo them must not reach a log line, and no
+ * answer carries upstream text.
  */
 export async function handleAccountDelete(
   request: Request,
@@ -108,10 +125,19 @@ export async function handleAccountDelete(
     return jsonResponse({ error: "too many clips to delete at once", limit: MAX_CLIPS_PER_DELETION }, 409);
   }
 
+  // Chat audio never blocks a deletion: the listing is cut at what one delete takes, and the rest is only counted (see
+  // runDeletion). It is read here, like the clips, so a failure answers before Apple is told anything.
+  let voice: VoiceKeysForDeletion;
+  try {
+    voice = await listVoiceKeysForDeletion(env.DATABASE_URL, userId, MAX_VOICE_OBJECTS_PER_DELETION);
+  } catch {
+    return failed("read the voice messages", 500, "failed to delete account");
+  }
+
   // From here on the person may close the app. Cloudflare keeps work given to waitUntil running for up to 30 seconds after the
   // client disconnects (https://developers.cloudflare.com/workers/runtime-apis/context/, read 2026-11-20), far more than this
   // takes, so the deletion finishes even then. The response still awaits the same promise, which never rejects.
-  const work = runDeletion(env, userId, user, clips, credentials, authorizationCode, fetchImpl).catch(() =>
+  const work = runDeletion(env, userId, user, clips, voice, credentials, authorizationCode, fetchImpl).catch(() =>
     failed("delete the account", 500, "failed to delete account"),
   );
   ctx.waitUntil(work);
@@ -160,6 +186,7 @@ async function runDeletion(
   userId: string,
   user: UserForDeletion,
   clips: ClipForDeletion[],
+  voice: VoiceKeysForDeletion,
   credentials: AppleCredentials | null,
   authorizationCode: string | null,
   fetchImpl: typeof fetch,
@@ -180,8 +207,15 @@ async function runDeletion(
       env.VIDEOS,
       clips.map((clip) => clip.streamUrl),
     );
+    if (voice.keys.length > 0) {
+      // One call for every key listed. A key that is already gone is not an error, so a deletion tried again repeats this safely.
+      await withAttempts(() => env.VIDEOS.delete(voice.keys));
+    }
   } catch {
     return failed("remove the files", 502, "failed to remove files");
+  }
+  if (voice.total > voice.keys.length) {
+    logVoiceLeftover(voice.total - voice.keys.length);
   }
 
   try {
@@ -249,6 +283,11 @@ function failed(step: string, status: number, message: string): Response {
 
 function logFailure(step: string): void {
   console.error(`account deletion: could not ${step}`);
+}
+
+/** The chat audio that stays in the bucket for a later sweep. Only the count is logged: no key, no person. */
+function logVoiceLeftover(count: number): void {
+  console.warn(`account deletion: ${count} voice messages are left in storage for a later sweep`);
 }
 
 const HEADERS = {

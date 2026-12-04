@@ -38,6 +38,13 @@ struct MaraudersApp: App {
             AppLog.info("upload.bg", "launch")
             Task { await uploader.launch() }
         }
+        // What a run that ended while a review card held a voice recording left in the temporary folder. It is a launch
+        // task and not the container's: SwiftUI builds a container for every new root view, and a sweep there would
+        // delete the recording of a card that is open. Off the main thread, since it only lists and deletes files.
+        let isUITesting = AppRuntimeConfiguration.isUITesting
+        Task.detached(priority: .utility) {
+            ChatVoiceComposition.sweepLeftoverRecordings(isUITesting: isUITesting)
+        }
     }
 
     var body: some Scene {

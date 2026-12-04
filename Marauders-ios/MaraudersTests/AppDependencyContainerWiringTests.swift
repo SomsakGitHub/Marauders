@@ -41,6 +41,19 @@ struct AppDependencyContainerWiringTests {
         #expect((cache as? SessionFeedStartupCache) === FeedStartupCache.shared)
     }
 
+    @Test func voiceChatRunsOnTheIPhonesOwnDevicesOutsideUITests() {
+        // Presentation cannot name these types, so a screen wired to a double (or to nothing) would not fail to compile.
+        // The test run is not a UI test, so the container builds the real recorder, writer-down, player, speaker and
+        // voices, whatever launch arguments the run carries.
+        let devices = makeContainerWithOwnDefaults().chatVoiceDevices
+
+        #expect(devices.makeRecorder() is ChatVoiceRecorder)
+        #expect(devices.transcriber is ChatVoiceTranscriber)
+        #expect(devices.player is ChatVoicePlayer)
+        #expect(devices.speaker is ChatSpeechSpeaker)
+        #expect(devices.voices is SystemNarrationVoices)
+    }
+
     @Test func theAuthViewModelIsGivenBothUploadHooks() {
         // Presentation cannot name the uploader, so a view model left without its hooks would sign out and sign in
         // without a word to it: the account's clip would stay on the phone, and another account's upload would stay

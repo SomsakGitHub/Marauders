@@ -5,6 +5,19 @@
 
 import SwiftUI
 
+extension ChatInboxRow {
+    /// The last message of the conversation as the one line the row shows. A voice message reads "Voice message 0:12"
+    /// whatever its text or its translation, so an audio-only message (which has no text) and one with text read the same:
+    /// the line says what KIND of message it is, and the words are for the conversation. Any other message reads as its
+    /// translation when there is one, else as written. Empty for a conversation that exists only as unsent messages, which
+    /// has no last message.
+    func previewText(translated: String?) -> String {
+        guard let message = lastMessage else { return "" }
+        if let voice = message.voice { return voice.previewText }
+        return translated ?? message.body
+    }
+}
+
 /// The viewer's conversations, newest first. A row shows the other person, their last message (translated when this
 /// iPhone has a translation of it, else as written) and the viewer's newest message that was not sent. A tap opens the
 /// conversation. It loads again every time it appears, so a message read or delivered meanwhile shows.
@@ -145,10 +158,17 @@ private struct ChatInboxRowView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if let preview = lastMessagePreview {
-                            Text(preview)
-                                .font(.subheadline)
-                                .foregroundStyle(row.isUnread ? Color.primary : Color.secondary)
-                                .lineLimit(2)
+                            HStack(spacing: 4) {
+                                if row.lastMessage?.voice != nil {
+                                    // The words say it is a voice message; the symbol is for the eye only.
+                                    Image(systemName: "waveform")
+                                        .accessibilityHidden(true)
+                                }
+                                Text(preview)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(row.isUnread ? Color.primary : Color.secondary)
+                            .lineLimit(2)
                         }
                         if let unsent = row.unsentPreview {
                             HStack(spacing: 4) {
@@ -202,14 +222,16 @@ private struct ChatInboxRowView: View {
         }
     }
 
-    /// The last message: the translation when there is one, else the original, with no caption and no spinner.
+    /// The last message: "Voice message 0:12" for a voice message, else the translation when there is one, else the
+    /// original, with no caption and no spinner.
     private var lastMessagePreview: String? {
         guard let message = row.lastMessage else { return nil }
+        var translated: String?
         if case .translated(let text, _) = translation.result(for: message, from: row.handle, reading: reading.language)
         {
-            return text
+            translated = text
         }
-        return message.body
+        return row.previewText(translated: translated)
     }
 
     /// The handle and the preview, then the unsent message.

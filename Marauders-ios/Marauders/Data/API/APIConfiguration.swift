@@ -270,4 +270,25 @@ enum APIConfiguration {
         }
         return url
     }
+
+    /// A voice message to the conversation with `handle` (POST, multipart, Bearer).
+    static func chatVoiceURL(handle: String) throws -> URL {
+        let base = try apiBaseURL()
+        let encoded = handle.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? handle
+        guard let url = URL(string: "v1/chats/\(encoded)/voice", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// The audio of the voice message `messageID` of the conversation with `handle` (GET, Bearer).
+    static func chatAudioURL(handle: String, messageID: UUID) throws -> URL {
+        let base = try apiBaseURL()
+        let encoded = handle.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? handle
+        guard let url = URL(string: "v1/chats/\(encoded)/messages/\(messageID.uuidString)/audio", relativeTo: base)
+        else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
 }

@@ -20,6 +20,8 @@ struct ChatOutboxTests {
         let holds = BackgroundHolds()
         let outbox = ChatOutbox(
             send: SendChatMessageUseCase(repository: repository),
+            sendVoice: SendChatVoiceMessageUseCase(repository: repository),
+            voiceFiles: .unused(),
             holdAwake: { holds.begin($0) },
             now: now
         )

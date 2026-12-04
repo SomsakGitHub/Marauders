@@ -13,10 +13,13 @@ import Testing
 @MainActor
 struct ChatCompositionTests {
     /// A container over the test's chat repository and defaults of its own, so a reading language it keeps never reaches
-    /// the defaults the whole test run shares.
+    /// the defaults the whole test run shares, and over a voice cache whose folder is never made, so a session change
+    /// that empties the cache cannot reach the folder the app keeps its voice messages in. The voice services have their
+    /// own tests (`ChatVoiceCompositionTests`).
     private func makeContainer(_ repository: StubChatRepository) -> AppDependencyContainer {
         AppDependencyContainer(
-            chatRepository: repository, viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
+            chatRepository: repository, chatVoiceCache: .unused(),
+            viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
     }
 
     private func waitUntil(_ condition: () -> Bool) async {

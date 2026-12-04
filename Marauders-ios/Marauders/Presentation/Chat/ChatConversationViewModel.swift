@@ -77,14 +77,19 @@ final class ChatConversationViewModel {
     private let loadMessages: LoadChatMessagesUseCase
     private let markRead: MarkChatReadUseCase
     private let outbox: ChatOutbox
+    private let playback: ChatVoicePlayback?
     private let pollInterval: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
+    /// `playback` is the voice playback the conversation's bubbles use. A message the outbox delivers, and an item the
+    /// viewer removes, end the replay of their own unsent bubble through it, so a bubble never plays on after it has been
+    /// replaced or removed; a conversation built without one has no voice bubbles to end.
     init(
         handle: String,
         loadMessages: LoadChatMessagesUseCase,
         markRead: MarkChatReadUseCase,
         outbox: ChatOutbox,
+        playback: ChatVoicePlayback? = nil,
         pollInterval: Duration = ChatRules.openConversationPollInterval,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
@@ -92,6 +97,7 @@ final class ChatConversationViewModel {
         self.loadMessages = loadMessages
         self.markRead = markRead
         self.outbox = outbox
+        self.playback = playback
         self.pollInterval = pollInterval
         self.sleep = sleep
     }
@@ -227,7 +233,11 @@ final class ChatConversationViewModel {
         outbox.retry(item.clientID)
     }
 
+    /// Removes the item, and a voice item's recording with it. A replay of that recording ends first, before the discard
+    /// deletes the file: nothing may play on with no bubble to show it, as `endLocalReplay(ofDelivered:)` says of a
+    /// delivery. Only the item's own replay: a message that plays under its own id is never cut.
     func remove(_ item: ChatOutbox.Item) {
+        playback?.stop(ifEngagedBy: item.clientID)
         outbox.discard(item.clientID)
     }
 
@@ -275,8 +285,18 @@ final class ChatConversationViewModel {
     /// that loses nothing, since the poll cursor does not move and the next poll asks from the same place.
     private func receive(_ message: ChatMessage) {
         guard state != .unavailable else { return }
+        endLocalReplay(ofDelivered: message)
         if state == .loaded { appliedSequence = nextSequence() }
         merge([message])
+    }
+
+    /// The unsent bubble of a voice message replays its own file under the item's client id, and the delivered message
+    /// is a new bubble under the server's id that is idle: a replay that is still going would play on with no bubble to
+    /// show it. It ends here, but only when it belongs to this message: a delivered message must never cut another one
+    /// that plays under its own id, nor the one that plays now after this one's replay failed.
+    private func endLocalReplay(ofDelivered message: ChatMessage) {
+        guard let playback, let clientID = message.clientID else { return }
+        playback.stop(ifEngagedBy: clientID)
     }
 
     /// Adds the messages the list does not hold yet and keeps it newest first. Answers whether one was added.

@@ -205,7 +205,10 @@ export async function dismissReports({ sql, number, log }) {
 
 /**
  * Ejects the account `handle`: shows it, asks for the phrase, then (1) writes its deny row, (2) deletes every object of
- * every clip and of the avatar, (3) deletes the clips and the account with the statement of deleteUserAndClips
+ * every clip, of the avatar and of every voice message of every conversation the account is part of (what the person
+ * sent and what they received: the cascade of (3) removes those rows, so their `chat-audio/` objects must go first; the
+ * listing is the statement of listVoiceKeysForDeletion with no LIMIT, pinned by the same test),
+ * (3) deletes the clips and the account with the statement of deleteUserAndClips
  * (src/db/accountDeletion.ts; this is its copy, and test/scripts/reports.test.mjs fails when the two differ).
  * A failed object delete stops before (3), so a re-run finds the account and finishes; the deny row is written with
  * ON CONFLICT DO NOTHING, so the re-run adds no second one. A handle with no account but a deny row is already banned.
@@ -238,10 +241,21 @@ export async function banAccount({ sql, config, handle, confirm, deleteObject, l
   if (avatarKey !== null && avatarKey.startsWith("avatars/")) {
     keys.push(avatarKey);
   }
+  // The statement of listVoiceKeysForDeletion (src/db/accountDeletion.ts) with no LIMIT and no total: this is its copy,
+  // and test/scripts/reports.test.mjs fails when the two differ in anything else.
+  const voice = await sql`
+    SELECT m.audio_key
+    FROM chat_messages m
+    JOIN chat_conversations c ON c.id = m.conversation_id
+    WHERE ${account.id}::uuid IN (c.user_low, c.user_high) AND m.audio_key IS NOT NULL
+    ORDER BY m.created_at, m.id
+  `;
+  keys.push(...voice.map((row) => row.audio_key));
 
   log(`ban ${account.handle}`);
   log(`    clips            ${clips.length}`);
   log(`    comments         ${account.comments}`);
+  log(`    chat audio       ${voice.length}`);
   log(`    reports against  ${account.reports_against}`);
   log(`    r2 objects to try in ${config.bucket}: ${keys.length}`);
   if (account.denied === true) {
