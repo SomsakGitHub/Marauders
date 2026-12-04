@@ -207,7 +207,7 @@ final class ChatVoicePlayback {
 
     // MARK: Pausing and resuming
 
-    /// Pauses the message that plays. A paused message is not an output that sounds (R111): the coordinator is told it
+    /// Pauses the message that plays. A paused message is not an active output (R111): the coordinator is told it
     /// stopped, so it no longer holds the screen awake. The turn stays, so Play resumes it; anything that starts meanwhile
     /// still ends it through the coordinator's stop closure, and the app leaving the screen ends it through the player.
     private func pause() {

@@ -281,7 +281,7 @@ struct ChatAudioCoordinatorTests {
         #expect(stops.stopped.count == 6)
     }
 
-    // MARK: - The screen stays awake while an output runs
+    // MARK: - The screen stays awake while an output is active
 
     /// What the coordinator asked of the screen, in order.
     @MainActor
