@@ -37,11 +37,12 @@ final class ChatAudioCoordinator {
     /// One closure per output: a second registration replaces the first.
     @ObservationIgnored private var stoppers: [Output: @MainActor () -> Void] = [:]
 
-    /// Held while an output sounds, so that Auto-Lock does not end a recording or cut a message or a Listen. A paused
-    /// message holds nothing, so the screen may lock on it.
+    /// Held while an output is active (from its `willStart` until its `didStop`, a message that is still loading
+    /// included), so that Auto-Lock does not end a recording or cut a message or a Listen. A paused message is not
+    /// active and holds nothing, so the screen may lock on it.
     @ObservationIgnored private let screenAwake: any ScreenAwakeKeeping
 
-    /// - Parameter screenAwake: What keeps the screen from locking while an output runs. The default holds nothing.
+    /// - Parameter screenAwake: What keeps the screen from locking while an output is active. The default holds nothing.
     init(screenAwake: any ScreenAwakeKeeping = NoScreenAwakeKeeper()) {
         self.screenAwake = screenAwake
     }

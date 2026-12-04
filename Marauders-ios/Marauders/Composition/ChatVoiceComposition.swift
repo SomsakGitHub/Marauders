@@ -22,7 +22,7 @@ struct ChatVoiceDevices {
     let speaker: any SpeechSpeaking
     /// Which languages this iPhone has a voice for.
     let voices: any NarrationVoiceChoosing
-    /// What keeps the screen awake while a chat output runs: the idle timer of the iPhone, or nothing under UI tests and
+    /// What keeps the screen awake while a chat output is active: the idle timer of the iPhone, or nothing under UI tests and
     /// in tests that give none.
     var screenAwake: any ScreenAwakeKeeping = NoScreenAwakeKeeper()
 }

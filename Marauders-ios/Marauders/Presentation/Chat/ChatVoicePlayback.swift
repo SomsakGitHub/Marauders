@@ -220,8 +220,8 @@ final class ChatVoicePlayback {
         coordinator.didStop(.voiceMessage)
     }
 
-    /// Plays the paused message on. It takes the output again first (stopping speech or a recording, and holding the
-    /// screen awake); a file the player cannot resume ends at once, and that end gives the output back.
+    /// Plays the paused message on. It takes the output again first, which holds the screen awake and stops any other
+    /// output; a file the player cannot resume ends at once, and that end gives the output back.
     private func resume() {
         guard let resuming = turn, case .paused(let progress) = states[resuming.id] else { return }
         coordinator.willStart(.voiceMessage)
