@@ -1,6 +1,6 @@
 # ADR-011: Account deletion: Apple first, then the files, then the rows
 
-**Status:** Accepted (built and tested; not deployed yet, see *Consequences*) [2026-12-04: `main` held this route (merge `dc76f89`) when the Worker `6d80ab13` was deployed from it on 2026-12-02 ([ADR-014](014-chat-with-translation.md)); whether the three Sign in with Apple secrets are set on production is not recorded in this repository, and the route answers 503 until they are]  
+**Status:** Accepted (built and tested; not deployed yet, see *Consequences*) [2026-12-04: `main` held this route (merge `dc76f89`) when the Worker `6d80ab13` was deployed from it on 2026-12-02 ([ADR-014](014-chat-with-translation.md)); whether the three Sign in with Apple secrets are set on production is not recorded in this repository, and the route answers 503 for an Apple account until they are (a `dev:` account skips Apple)]  
 **Date:** 2026-11-20  
 **Scope:** `DELETE /v1/users/me` (`backend/src/routes/deleteAccount.ts`, `backend/src/auth/appleClient.ts`, `backend/src/db/accountDeletion.ts`, `backend/src/storage/clipObjects.ts`), the Worker secrets `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`, and in the app Settings' Delete Account row, `DeleteAccountSheet`, `AccountDeletionViewModel`, `DeleteAccountUseCase`, `AccountDeletionAPIClient`, `AuthViewModel.finishAccountDeletion()` and the removal of the saved feed
 
