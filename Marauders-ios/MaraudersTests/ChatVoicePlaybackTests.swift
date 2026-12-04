@@ -1016,6 +1016,112 @@ final class ChatVoicePlaybackTests {
         await ticker.untilIdle()
     }
 
+    // MARK: - A paused message does not hold the screen (R108, R111)
+
+    /// A playback over a coordinator that reports what it asks of the screen, in order.
+    private func keptPlayback() -> (ChatVoicePlayback, ChatAudioCoordinator, ChatAudioCoordinatorTests.KeeperSpy) {
+        let keeper = ChatAudioCoordinatorTests.KeeperSpy()
+        let coordinator = ChatAudioCoordinator(screenAwake: keeper)
+        let ticker = ticker
+        let playback = ChatVoicePlayback(
+            player: player, cache: cache, fetch: FetchChatVoiceAudioUseCase(repository: downloads),
+            coordinator: coordinator, sampleInterval: interval, sleep: { try await ticker.sleep($0) })
+        return (playback, coordinator, keeper)
+    }
+
+    @Test func pausingReleasesTheScreenAndResumingHoldsItAgain() async {
+        let (playback, _, keeper) = keptPlayback()
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(keeper.values == [true])
+
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(playback.state(for: a) == .paused(progress: 0))
+        #expect(keeper.values == [true, false])
+
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(playback.state(for: a) == .playing(progress: 0))
+        #expect(keeper.values == [true, false, true])
+
+        player.finish()
+        #expect(playback.state(for: a) == .idle)
+        #expect(keeper.values == [true, false, true, false])
+        await ticker.untilIdle()
+    }
+
+    @Test func stoppingAPausedMessageReleasesNothingMore() async {
+        let (playback, _, keeper) = keptPlayback()
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(keeper.values == [true, false])
+
+        playback.stop()
+
+        #expect(playback.state(for: a) == .idle)
+        #expect(keeper.values == [true, false])
+    }
+
+    @Test func anotherMessageAfterAPausedOneHoldsTheScreenAgain() async {
+        let (playback, _, keeper) = keptPlayback()
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(keeper.values == [true, false])
+
+        await playback.toggle(messageID: b, handle: handle, durationMs: 12_000)
+        #expect(playback.state(for: a) == .idle)
+        #expect(playback.state(for: b) == .playing(progress: 0))
+        #expect(keeper.values == [true, false, true])
+
+        player.finish()
+        #expect(keeper.values == [true, false, true, false])
+        await ticker.untilIdle()
+    }
+
+    @Test func aRecordingAfterAPausedMessageHoldsTheScreenForItself() async {
+        let (playback, coordinator, keeper) = keptPlayback()
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(keeper.values == [true, false])
+
+        coordinator.willStart(.recording)
+        #expect(playback.state(for: a) == .idle)
+        #expect(coordinator.isRecording)
+        #expect(keeper.values == [true, false, true])
+
+        coordinator.didStop(.recording)
+        #expect(keeper.values == [true, false, true, false])
+    }
+
+    @Test func aCardReplayReleasesTheScreenWhilePausedAndHoldsItWhenResumed() async throws {
+        let (playback, _, keeper) = keptPlayback()
+        let file = try makeOutboxFile()
+
+        playback.toggleLocal(file: file, key: outboxKey, durationMs: 3_000)
+        playback.toggleLocal(file: file, key: outboxKey, durationMs: 3_000)
+        #expect(playback.state(for: outboxKey) == .paused(progress: 0))
+        #expect(keeper.values == [true, false])
+
+        playback.toggleLocal(file: file, key: outboxKey, durationMs: 3_000)
+        #expect(playback.state(for: outboxKey) == .playing(progress: 0))
+        #expect(keeper.values == [true, false, true])
+
+        playback.stop()
+        #expect(keeper.values == [true, false, true, false])
+        await ticker.untilIdle()
+    }
+
+    /// The player ends a paused file too (a system end, R97): the message is idle and nothing is held or released again.
+    @Test func aPausedFileThatThePlayerEndsLeavesTheScreenReleased() async {
+        let (playback, _, keeper) = keptPlayback()
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        await playback.toggle(messageID: a, handle: handle, durationMs: 12_000)
+        #expect(keeper.values == [true, false])
+
+        player.finish()
+
+        #expect(playback.state(for: a) == .idle)
+        #expect(keeper.values == [true, false])
+    }
+
     /// A message can be played again after the output was taken from it.
     @Test func aMessageCanPlayAgainAfterSpeechTookTheOutput() async {
         await tap(a)

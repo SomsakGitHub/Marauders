@@ -207,6 +207,9 @@ final class ChatVoicePlayback {
 
     // MARK: Pausing and resuming
 
+    /// Pauses the message that plays. A paused message is not an output that sounds (R111): the coordinator is told it
+    /// stopped, so it no longer holds the screen awake. The turn stays, so Play resumes it; anything that starts meanwhile
+    /// still ends it through the coordinator's stop closure, and the app leaving the screen ends it through the player.
     private func pause() {
         guard let pausing = turn, case .playing = states[pausing.id] else { return }
         sampler?.cancel()
@@ -214,10 +217,14 @@ final class ChatVoicePlayback {
         player.pause()
         // Read after the pause, so that the bar stops where the sound did.
         states[pausing.id] = .paused(progress: progress(of: pausing))
+        coordinator.didStop(.voiceMessage)
     }
 
+    /// Plays the paused message on. It takes the output again first (stopping speech or a recording, and holding the
+    /// screen awake); a file the player cannot resume ends at once, and that end gives the output back.
     private func resume() {
         guard let resuming = turn, case .paused(let progress) = states[resuming.id] else { return }
+        coordinator.willStart(.voiceMessage)
         player.resume()
         // A player that cannot resume the file ends it, and says so at once.
         guard isCurrent(resuming) else { return }

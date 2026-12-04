@@ -452,6 +452,7 @@ struct ChatVoiceTranscriberTests {
         // The abandoned install ends now; its last report reaches nobody.
         fake.letInstallsGo()
         await waitUntil { fake.world.withLock { $0.installed.contains("ru-RU") } }
+        #expect(fake.world.withLock { $0.installed.contains("ru-RU") })
         #expect(progress.all == [0.3])
     }
 
@@ -632,6 +633,7 @@ struct ChatVoiceTranscriberTests {
         let second = Task { await transcribe(transcriber, "b", language: "ru") }
         // Each call is in the gate's queue before the next one starts: the order is the queue's, not a sleep's.
         await waitUntil { transcriber.gate.waitingCount == 1 }
+        #expect(transcriber.gate.waitingCount == 1)
         let third = Task { await transcribe(transcriber, "c", language: "ru") }
         await waitUntil { transcriber.gate.waitingCount == 2 }
         #expect(transcriber.gate.waitingCount == 2)

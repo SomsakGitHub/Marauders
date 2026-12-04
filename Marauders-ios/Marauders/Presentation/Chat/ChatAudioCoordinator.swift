@@ -30,13 +30,15 @@ final class ChatAudioCoordinator {
     private(set) var isRecording = false
 
     /// The output that started last and has not stopped since, if any. A `didStop` of any other output is a late word
-    /// from one that was already stopped, and changes nothing.
+    /// from one that was already stopped, and changes nothing. A paused voice message is not current (R111): the
+    /// playback reports `didStop` when it pauses and `willStart` when it resumes.
     private(set) var current: Output?
 
     /// One closure per output: a second registration replaces the first.
     @ObservationIgnored private var stoppers: [Output: @MainActor () -> Void] = [:]
 
-    /// Held while an output runs, so that Auto-Lock does not end a recording or cut a message or a Listen.
+    /// Held while an output sounds, so that Auto-Lock does not end a recording or cut a message or a Listen. A paused
+    /// message holds nothing, so the screen may lock on it.
     @ObservationIgnored private let screenAwake: any ScreenAwakeKeeping
 
     /// - Parameter screenAwake: What keeps the screen from locking while an output runs. The default holds nothing.
@@ -77,7 +79,9 @@ final class ChatAudioCoordinator {
 
     /// Both published values change together, and only when they change, so a view that reads `isRecording` is not
     /// redrawn when a voice message starts. The screen is held when an output starts with none running and released
-    /// when the last one stops: one output replacing another is neither, so the idle timer never flickers.
+    /// when the last one stops (a pause counts as a stop): one output replacing another of another kind is neither. A
+    /// voice message replaced by another one releases and holds again within one synchronous call (the playback stops
+    /// the first before it starts the second), which the idle timer cannot see.
     private func setCurrent(_ output: Output?) {
         let wasRunning = current != nil
         if current != output { current = output }
