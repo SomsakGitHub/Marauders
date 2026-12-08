@@ -33,7 +33,7 @@ final class ChatVoiceRecorderTests {
         let options: AVAudioSession.CategoryOptions
 
         /// What the feed sets (`VideoPlaybackConfigurator`), and so what it expects back after a recording.
-        static let feed = SessionState(category: .playback, mode: .moviePlayback, options: [.defaultToSpeaker])
+        static let feed = SessionState(category: .playback, mode: .moviePlayback, options: [])
         /// Something else, so a recorder that puts back a state of its own choosing cannot pass.
         static let ambientMixing = SessionState(category: .ambient, mode: .default, options: [.mixWithOthers])
         /// What a session holds before anything configures it.
@@ -690,7 +690,7 @@ final class ChatVoiceRecorderTests {
         }
         // The engine, when there is one, is stopped before the state goes back.
         if failure == .engineWillNotRecord { expected.append(.stopEngine) }
-        expected.append(.setCategory(.playback, .moviePlayback, [.defaultToSpeaker]))
+        expected.append(.setCategory(.playback, .moviePlayback, []))
 
         #expect(throws: VoiceRecordingError.cannotStart) { try recorder.start() }
 

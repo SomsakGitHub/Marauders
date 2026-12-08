@@ -33,7 +33,7 @@ struct ChatSpeechSpeakerTests {
         let options: AVAudioSession.CategoryOptions
 
         /// What the feed sets (`VideoPlaybackConfigurator`): the speaker must leave all three alone.
-        static let feed = SessionState(category: .playback, mode: .moviePlayback, options: [.defaultToSpeaker])
+        static let feed = SessionState(category: .playback, mode: .moviePlayback, options: [])
         /// What the speaker sets when the category is anything else.
         static let playback = SessionState(category: .playback, mode: .default, options: [])
         /// What a session holds before anything configures it.

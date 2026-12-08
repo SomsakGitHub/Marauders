@@ -94,8 +94,8 @@ extension VoicePlaybackSession {
 
 /// Plays a voice message file with `AVAudioPlayer`, one at a time, and leaves the audio session alone.
 ///
-/// The session is shared. The feed sets it once at launch (`VideoPlaybackConfigurator`: `.playback`, `.moviePlayback`,
-/// `.defaultToSpeaker`) and expects it to stay that way, and a recording that starts right after a playback ends as
+/// The session is shared. The feed sets it once at launch (`VideoPlaybackConfigurator`: `.playback`, `.moviePlayback`, no
+/// options) and expects it to stay that way, and a recording that starts right after a playback ends as
 /// `.interrupted` on ANY `AVAudioSession.didBecomeInactiveNotification`. So before it plays, and before it resumes, the
 /// player does this (`prepareForChatPlayback()`) and nothing more:
 ///
