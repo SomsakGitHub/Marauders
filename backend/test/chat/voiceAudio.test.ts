@@ -405,7 +405,7 @@ describe("GET /v1/media/chat-audio/...: the public route does not learn chat aud
 
   const spellings: [string, string][] = [
     ["the key as it is", `/v1/media/${KEY}`],
-    ["the key with its slash percent-encoded", `/v1/media/${KEY.replace("/", "%2F")}`],
+    ["the key with its slash percent-encoded", `/v1/media/${KEY.replace(/\//g, "%2F")}`],
   ];
 
   for (const method of ["GET", "HEAD"]) {

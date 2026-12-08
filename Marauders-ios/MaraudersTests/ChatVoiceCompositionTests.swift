@@ -352,8 +352,10 @@ final class ChatVoiceCompositionTests {
 
     @Test func everyConversationOfAUITestGetsARecorderOfItsOwn() {
         let devices = ChatVoiceComposition.makeDevices(isUITesting: true, arguments: ["UITEST"])
+        let first = devices.makeRecorder()
+        let second = devices.makeRecorder()
 
-        #expect(devices.makeRecorder() !== devices.makeRecorder())
+        #expect(first !== second)
     }
 
     @Test func withNoVoiceArgumentTheDoublesAnswerAsTheyDoByDefault() async {
