@@ -150,13 +150,18 @@ export function assertHiddenRule(query: Query, options: { viewer: string | null;
   }
 }
 
+/** `text` as the source of a regular expression that matches exactly that text: each character a regular expression gives a meaning, a backslash and a dot among them, is escaped. */
+function escapeForRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Both directions of a block between the viewer and `column`, as the hidden rule of the spec's section 7 writes them.
  * Match it against `folded(text)`. `assertHiddenRule` proves the viewer is in each placeholder of the group; this proves
  * the group compares the right column in each direction.
  */
 export function blockRule(column: string): RegExp {
-  const c = column.replace(/\./g, "\\.");
+  const c = escapeForRegExp(column);
   return new RegExp(
     `NOT EXISTS \\(SELECT 1 FROM user_blocks b WHERE \\(b\\.blocker_user_id = \\?::uuid AND b\\.blocked_user_id = ${c}\\) OR \\(b\\.blocker_user_id = ${c} AND b\\.blocked_user_id = \\?::uuid\\)\\)`,
   );
@@ -167,7 +172,7 @@ export function blockRule(column: string): RegExp {
  * stays on screen for the rest. Match it against `folded(text)`.
  */
 export function reportRule(target: "clip" | "comment", column: string): RegExp {
-  const c = column.replace(/\./g, "\\.");
+  const c = escapeForRegExp(column);
   const targetColumn = target === "clip" ? "target_video_id" : "target_comment_id";
   return new RegExp(`NOT EXISTS \\(SELECT 1 FROM reports r WHERE r\\.reporter_user_id = \\?::uuid AND r\\.${targetColumn} = ${c}\\)`);
 }

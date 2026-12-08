@@ -266,6 +266,14 @@ describe("blockRule and reportRule", () => {
     assert.doesNotMatch(folded(REPORTED_COMMENT), reportRule("clip", "v.id"));
     assert.doesNotMatch(folded(REPORTED_CLIP), reportRule("clip", "c.id"));
   });
+
+  it("read the column as plain text: a dot, a backslash or a bracket in it is that character and nothing else", () => {
+    const column = String.raw`t.a\b[1]`;
+    assert.match(folded(blocksAgainst(column)), blockRule(column));
+    assert.match(folded(`NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_user_id = ?::uuid AND r.target_video_id = ${column})`), reportRule("clip", column));
+    // The dot is a dot and not any character, whatever else the column holds.
+    assert.doesNotMatch(folded(blocksAgainst(column.replace(".", "x"))), blockRule(column));
+  });
 });
 
 // What the text check of the groups cannot see, which the test of each statement that lists a page pins with this one.
