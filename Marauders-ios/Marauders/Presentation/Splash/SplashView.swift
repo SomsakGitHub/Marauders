@@ -21,7 +21,7 @@ struct SplashView: View {
                         .frame(width: 112, height: 112)
                     Circle().strokeBorder(Color.brandGold.opacity(0.45), lineWidth: 0.75)
                         .frame(width: 102, height: 102)
-                    Text(verbatim: "M")
+                    Text(verbatim: "J")
                         .font(.custom("Didot-Bold", fixedSize: 60))
                         .foregroundStyle(LinearGradient.brandGoldLit)
                 }
