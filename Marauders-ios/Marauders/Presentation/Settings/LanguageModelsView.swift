@@ -117,6 +117,7 @@ struct LanguageModelsView: View {
             Task { await viewModel.download(model) }
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
         .accessibilityIdentifier("languageModels.download.\(model.id)")
     }
 

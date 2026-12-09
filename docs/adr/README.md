@@ -20,6 +20,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [014](014-chat-with-translation.md) | Chat between people who follow each other: REST and polling, each reader's iPhone translates |
 | [015](015-chat-voice-messages.md) | Voice messages in chat: the sender's iPhone writes the words down, the listener's iPhone translates and speaks them |
 | [016](016-luxury-theme.md) | A luxury look: black and one champagne gold, always dark |
-| [017](017-luxury-with-instagram.md) | Luxury with a little Instagram: a gold story ring around avatars and an outline heart |
+| [017](017-luxury-with-instagram.md) | Luxury with a little Instagram: gold story rings, an outline heart, rounded buttons, a grey Following and outline tab icons |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)

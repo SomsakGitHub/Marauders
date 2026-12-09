@@ -164,6 +164,7 @@ struct DeleteAccountSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.red)
+            .roundedButtonShape()
             .accessibilityIdentifier(identifier)
         }
     #endif

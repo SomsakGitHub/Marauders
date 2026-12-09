@@ -103,6 +103,7 @@ struct BlockedAccountsView: View {
             Task { await viewModel.unblock(account) }
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
         // Never squeezed by a long handle: the handle gives way, not the button.
         .fixedSize(horizontal: true, vertical: false)
         .disabled(viewModel.isUnblocking(account))

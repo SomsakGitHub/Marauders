@@ -28,6 +28,11 @@ struct ContentView: View {
     @State private var signInDismissalID = 0
     @State private var showingDeleteAccount = false
 
+    /// The symbol a tab draws in the tab bar, given which tab is open.
+    private func symbol(_ tab: MainTab) -> String {
+        tab.systemImage(isSelected: router.selectedTab == tab)
+    }
+
     var body: some View {
         TabView(selection: $router.selectedTab) {
             VideoFeedView(
@@ -45,7 +50,8 @@ struct ContentView: View {
                 showsCaption: AppRuntimeConfiguration.showsCaption
             )
             .tabItem {
-                Label("Feed", systemImage: "play.rectangle.fill")
+                Label("Feed", systemImage: symbol(.feed))
+                    .symbolsAsNamed()
             }
             .tag(MainTab.feed)
 
@@ -61,7 +67,8 @@ struct ContentView: View {
                 friendLocations: friendLocationsViewModel
             )
             .tabItem {
-                Label("Map", systemImage: "map.fill")
+                Label("Map", systemImage: symbol(.map))
+                    .symbolsAsNamed()
             }
             .tag(MainTab.map)
 
@@ -73,7 +80,8 @@ struct ContentView: View {
                 onSignIn: { showingSignIn = true }
             )
             .tabItem {
-                Label("Profile", systemImage: "person.crop.circle.fill")
+                Label("Profile", systemImage: symbol(.profile))
+                    .symbolsAsNamed()
             }
             // How many conversations are unread; none shows no badge.
             .badge(chat.unread.count)
@@ -85,7 +93,8 @@ struct ContentView: View {
                 onSignIn: { showingSignIn = true }
             )
             .tabItem {
-                Label("Upload", systemImage: "plus.circle.fill")
+                Label("Upload", systemImage: symbol(.upload))
+                    .symbolsAsNamed()
             }
             .tag(MainTab.upload)
 
@@ -96,7 +105,8 @@ struct ContentView: View {
                 onDeleteAccount: { showingDeleteAccount = true }
             )
             .tabItem {
-                Label("Settings", systemImage: "gearshape.fill")
+                Label("Settings", systemImage: symbol(.settings))
+                    .symbolsAsNamed()
             }
             .tag(MainTab.settings)
 
@@ -108,8 +118,9 @@ struct ContentView: View {
                     Label {
                         Text(verbatim: "Log")
                     } icon: {
-                        Image(systemName: "ladybug.fill")
+                        Image(systemName: symbol(.log))
                     }
+                    .symbolsAsNamed()
                 }
                 .tag(MainTab.log)
             #endif
@@ -211,6 +222,15 @@ struct ContentView: View {
 
     private var savedSessionRestore: SavedSessionRestore {
         SavedSessionRestore(authViewModel: authViewModel, friendLocationsViewModel: friendLocationsViewModel)
+    }
+}
+
+private extension View {
+    /// Draws the symbols in this view as their names say. A tab bar fills every symbol it draws, so the outline that
+    /// `MainTab.systemImage` names for a tab that is not open would never show. Asked on the `TabView` this is ignored;
+    /// asked on the label inside the tab item it holds (`PresentationSourceRulesTests` checks every tab item has it).
+    func symbolsAsNamed() -> some View {
+        environment(\.symbolVariants, .none)
     }
 }
 

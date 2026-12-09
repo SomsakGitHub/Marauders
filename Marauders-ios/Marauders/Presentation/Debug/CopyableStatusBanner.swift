@@ -64,6 +64,7 @@ struct CopyableStatusBanner: View {
             Label("Copy Message", systemImage: "doc.on.doc")
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
     }
 
     /// The way into the in-app log, which only a Debug build has: a Production build shows Copy Message alone.
@@ -80,6 +81,7 @@ struct CopyableStatusBanner: View {
                 }
             }
             .buttonStyle(.bordered)
+            .roundedButtonShape()
         #endif
     }
 }

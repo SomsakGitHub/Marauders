@@ -243,10 +243,11 @@ struct PublicProfileScreen: View {
                 .frame(minWidth: 140, minHeight: 30)
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
         .accessibilityIdentifier("publicProfile.message")
     }
 
-    /// Gold Follow; once followed it turns to an outline, and tapping it again stops following.
+    /// Gold Follow; once followed it turns to a grey Following, and tapping it again stops following.
     private var followButton: some View {
         FollowButton(following: viewModel.isFollowing, minWidth: 140) {
             guard authViewModel.isSignedIn else { showingSignIn = true; return }

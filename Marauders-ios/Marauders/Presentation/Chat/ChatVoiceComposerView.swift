@@ -348,6 +348,7 @@ struct ChatVoiceReviewCard: View {
                 title("Download")
             }
             .buttonStyle(.bordered)
+            .roundedButtonShape()
             .controlSize(.large)
             .disabled(!content.downloadIsEnabled)
             .accessibilityValue(Text(verbatim: content.downloadValue ?? ""))
@@ -366,6 +367,7 @@ struct ChatVoiceReviewCard: View {
             title("Try again")
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
         .controlSize(.large)
         .disabled(!content.tryAgainIsEnabled)
         .accessibilityIdentifier("chat.voice.tryAgain")
@@ -395,6 +397,7 @@ struct ChatVoiceReviewCard: View {
             title("Record again")
         }
         .buttonStyle(.bordered)
+        .roundedButtonShape()
         .controlSize(.large)
         .disabled(!content.recordAgainIsEnabled)
         .accessibilityIdentifier("chat.voice.recordAgain")

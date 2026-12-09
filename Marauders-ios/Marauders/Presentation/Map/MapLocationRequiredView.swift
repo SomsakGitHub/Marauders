@@ -60,6 +60,7 @@ struct MapLocationRequiredView: View {
                             Task { await friendLocations?.setSharing(false) }
                         }
                         .buttonStyle(.bordered)
+                        .roundedButtonShape()
                         .disabled(friendLocations?.isChangingSharing == true)
                         .accessibilityIdentifier("map.stopSharing")
                     }

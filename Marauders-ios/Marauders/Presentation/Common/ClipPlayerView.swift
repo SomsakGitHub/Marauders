@@ -505,6 +505,7 @@ private struct ClipPlayerContent: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.white.opacity(0.2))
+                .roundedButtonShape()
                 .foregroundStyle(.white)
                 .accessibilityIdentifier("clip.openGoogleMaps")
             }

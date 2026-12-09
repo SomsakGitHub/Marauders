@@ -5,55 +5,52 @@
 
 import SwiftUI
 
-/// The app's button: a gold capsule with a dark label (`.gold`), or, for a quieter state such as Following, the same
-/// capsule as a gold outline with a white label (`.goldOutline`). Both stand in for `.borderedProminent`, whose label is
-/// white whatever the tint is, and white on this gold is 2.1:1 (`GoldButtonStyleTests` renders them and measures).
+/// The app's button, a rounded rectangle as Instagram draws its own: gold with a dark label (`.gold`), or, for a quieter
+/// state such as Following, the system's dark grey with a white label (`.quiet`). Both stand in for
+/// `.borderedProminent`, whose label is white whatever the tint is, and white on this gold is 2.1:1
+/// (`GoldButtonStyleTests` renders them and measures).
 ///
 /// The size follows `controlSize`, as the system's does; a label that wants the whole width asks for it itself, with
 /// `frame(maxWidth: .infinity)`.
 struct GoldButtonStyle: ButtonStyle {
-    /// A gold fill, or only a gold outline.
-    var isFilled = true
+    /// The corners of every button in the app: this style's, and the system's own bordered and prominent ones, which
+    /// take them with `roundedButtonShape()` (`PresentationSourceRulesTests` holds each of them to it).
+    static let cornerRadius: CGFloat = 8
+
+    /// The gold fill, or the grey one.
+    var isPrimary = true
 
     func makeBody(configuration: Configuration) -> some View {
-        GoldButtonContent(configuration: configuration, isFilled: isFilled)
+        GoldButtonContent(configuration: configuration, isPrimary: isPrimary)
     }
 
     /// Its own view, not the style's `body`, so it can read the environment: whether the button is enabled and how big it is.
     private struct GoldButtonContent: View {
         let configuration: ButtonStyleConfiguration
-        let isFilled: Bool
+        let isPrimary: Bool
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.controlSize) private var controlSize
+
+        private static let shape = RoundedRectangle(cornerRadius: GoldButtonStyle.cornerRadius, style: .continuous)
 
         var body: some View {
             configuration.label
                 .fontWeight(.semibold)
-                .foregroundStyle(isFilled ? Color.onBrandGold : Color.primary)
+                .foregroundStyle(isPrimary ? Color.onBrandGold : Color.primary)
                 .padding(.horizontal, padding.width)
                 .padding(.vertical, padding.height)
-                .background { fill }
-                .overlay { outline }
-                .contentShape(Capsule())
+                .background(fill, in: Self.shape)
+                .contentShape(Self.shape)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(.snappy(duration: 0.15), value: configuration.isPressed)
         }
 
-        @ViewBuilder
-        private var fill: some View {
-            if isFilled {
-                Capsule().fill(configuration.isPressed ? Color.brandGoldDeep : Color.brandGold)
-            } else {
-                Capsule().fill(configuration.isPressed ? Color.brandGold.opacity(0.18) : Color.clear)
-            }
-        }
-
-        @ViewBuilder
-        private var outline: some View {
-            if !isFilled {
-                Capsule().strokeBorder(Color.brandGold.opacity(0.7), lineWidth: 1)
-            }
+        /// Gold, a deeper gold while pressed; or the grey of the system's own bordered button (`systemGray4`, which
+        /// Message on a profile is drawn in beside it), a step lighter while pressed.
+        private var fill: Color {
+            if isPrimary { return configuration.isPressed ? .brandGoldDeep : .brandGold }
+            return configuration.isPressed ? Color(.systemGray3) : Color(.systemGray4)
         }
 
         /// The room around the label: the size of the system's prominent button at each control size.
@@ -70,17 +67,26 @@ struct GoldButtonStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == GoldButtonStyle {
-    /// A gold capsule with a dark label.
+    /// A gold rounded rectangle with a dark label.
     static var gold: GoldButtonStyle { GoldButtonStyle() }
 
-    /// A gold outline with a white label.
-    static var goldOutline: GoldButtonStyle { GoldButtonStyle(isFilled: false) }
+    /// A dark grey rounded rectangle with a white label.
+    static var quiet: GoldButtonStyle { GoldButtonStyle(isPrimary: false) }
+}
+
+extension View {
+    /// The corners of the gold buttons, for a system bordered or prominent button, which is a capsule unless it says
+    /// otherwise. It goes on the button itself: set once above a sheet or a pushed screen it does not reach them, and a
+    /// profile's Message button stayed a capsule.
+    func roundedButtonShape() -> some View {
+        buttonBorderShape(.roundedRectangle(radius: GoldButtonStyle.cornerRadius))
+    }
 }
 
 #Preview {
     VStack(spacing: 16) {
         Button("Try Again") {}.buttonStyle(.gold)
-        Button("Following") {}.buttonStyle(.goldOutline)
+        Button("Following") {}.buttonStyle(.quiet)
         Button("Send") {}.buttonStyle(.gold).controlSize(.large)
         Button("Disabled") {}.buttonStyle(.gold).disabled(true)
         Button {
