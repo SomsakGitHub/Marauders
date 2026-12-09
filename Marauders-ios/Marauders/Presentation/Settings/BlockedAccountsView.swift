@@ -132,7 +132,7 @@ struct BlockedAccountsView: View {
                 Button("Try Again") {
                     Task { await viewModel.reload() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("blockedAccounts.retry")
             }
         case .loaded:

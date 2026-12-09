@@ -56,7 +56,7 @@ private struct FeedHeartBurstView: View {
         let still = reduceMotion
         Image(systemName: "heart.fill")
             .font(.system(size: 100))
-            .foregroundStyle(Color.likeRed.gradient)
+            .foregroundStyle(Color.brandGold.gradient)
             .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
             .rotationEffect(tilt)
             .keyframeAnimator(initialValue: Frame(), trigger: isShown) { heart, frame in

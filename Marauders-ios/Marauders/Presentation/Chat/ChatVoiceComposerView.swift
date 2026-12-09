@@ -268,13 +268,13 @@ struct ChatVoiceReviewCard: View {
                     .accessibilityHidden(true)
             }
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(content.chipNeedsChoice ? Color.white : Color.primary)
+            .foregroundStyle(content.chipNeedsChoice ? Color.onBrandGold : Color.primary)
             // The vertical padding keeps the marks above Thai letters inside the chip at the largest text sizes.
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(minHeight: 44)
             .background(
-                content.chipNeedsChoice ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary),
+                content.chipNeedsChoice ? AnyShapeStyle(Color.brandGold) : AnyShapeStyle(.fill.tertiary),
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -409,7 +409,7 @@ struct ChatVoiceReviewCard: View {
         } label: {
             title("Send")
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.gold)
         .controlSize(.large)
         .disabled(!content.sendIsEnabled)
         .accessibilityLabel("Send voice message")

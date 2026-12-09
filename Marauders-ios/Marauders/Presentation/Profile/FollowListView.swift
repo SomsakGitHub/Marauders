@@ -172,7 +172,7 @@ private struct FollowListPane: View {
         .padding(.vertical, 8)
     }
 
-    /// Red Follow, grey Following, as on a profile. It reads and writes the viewer's shared follows, so the row, the
+    /// Gold Follow, outlined Following, as on a profile. It reads and writes the viewer's shared follows, so the row, the
     /// feed's "+" and every profile agree.
     private func followButton(_ entry: FollowListEntry) -> some View {
         FollowButton(
@@ -238,7 +238,7 @@ private struct FollowListPane: View {
             Button("Try Again") {
                 Task { await model.reload() }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
             .accessibilityIdentifier("followList.retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -253,7 +253,7 @@ private struct FollowListPane: View {
             Text("Sign in to see this list")
                 .font(.subheadline)
             Button("Sign in", action: onSignIn)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("followList.signIn")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

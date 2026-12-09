@@ -23,9 +23,9 @@ extension View {
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     }
 
-    /// A control floating over the map with the plain hairline edge.
+    /// A control floating over the map with the plain hairline edge, in a faint gold.
     func floatingChrome<S: InsettableShape>(in shape: S) -> some View {
-        floatingChrome(in: shape, edge: HierarchicalShapeStyle.quaternary)
+        floatingChrome(in: shape, edge: Color.brandGold.opacity(0.35))
     }
 
     /// A short status message floating over the map, such as "Finding your location…": subheadline text on a blurred

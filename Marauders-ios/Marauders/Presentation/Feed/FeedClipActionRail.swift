@@ -78,7 +78,7 @@ struct FeedClipActionRail: View {
                         // A filled heart either way, as on TikTok: white until the viewer likes the clip.
                         Image(systemName: "heart.fill")
                             .font(.title2)
-                            .foregroundStyle(like.liked ? Color.likeRed : Color.white)
+                            .foregroundStyle(like.liked ? Color.brandGold : Color.white)
                             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                             .symbolEffect(.bounce, value: likePops)
                             .animation(.snappy, value: like.liked)
@@ -248,9 +248,9 @@ struct FeedClipActionRail: View {
         if justFollowed == handle, followsAuthor == true {
             Image(systemName: "checkmark")
                 .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(Color.likeRed)
+                .foregroundStyle(Color.onBrandGold)
                 .frame(width: Self.followDotSize, height: Self.followDotSize)
-                .background(.white, in: Circle())
+                .background(Color.brandGold, in: Circle())
                 .padding([.horizontal, .bottom], Self.followHitPadding)
                 .transition(.scale.combined(with: .opacity))
                 // A tap on the tick is a tap on the avatar under it.
@@ -261,10 +261,10 @@ struct FeedClipActionRail: View {
             Button(action: onFollowAuthor) {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onBrandGold)
                     .frame(width: Self.followDotSize, height: Self.followDotSize)
-                    .background(Color.likeRed, in: Circle())
-                    // Keeps the dot apart from an avatar of much the same red.
+                    .background(Color.brandGold, in: Circle())
+                    // Keeps the gold dot apart from the gold ring of the avatar it sits on.
                     .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                     .padding([.horizontal, .bottom], Self.followHitPadding)

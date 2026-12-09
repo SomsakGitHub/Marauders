@@ -30,18 +30,22 @@ struct MapLocationRequiredView: View {
                     .multilineTextAlignment(.center)
 
                 if viewModel.isLocationAccessDeniedOrRestricted {
-                    Button("Open Settings") {
+                    Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
                             openURL(url)
                         }
+                    } label: {
+                        Text("Open Settings").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.gold)
                     .frame(maxWidth: 320)
                 } else {
-                    Button("Continue") {
+                    Button {
                         viewModel.beginLocationAccessRequest()
+                    } label: {
+                        Text("Continue").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.gold)
                     .frame(maxWidth: 320)
                     .accessibilityIdentifier("map.locationContinue")
                 }

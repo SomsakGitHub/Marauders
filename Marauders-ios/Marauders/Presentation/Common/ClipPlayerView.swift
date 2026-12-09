@@ -458,7 +458,7 @@ private struct ClipPlayerContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("clip.chooseAudio")
             }
             if let message = dubbing.message {
@@ -514,7 +514,7 @@ private struct ClipPlayerContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("clip.playInFeed")
             }
         }

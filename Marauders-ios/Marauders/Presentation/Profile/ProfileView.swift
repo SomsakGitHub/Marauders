@@ -291,7 +291,7 @@ struct ProfileView: View {
             Button("Try Again") {
                 Task { await viewModel.reload() }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
             .accessibilityIdentifier("profile.retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

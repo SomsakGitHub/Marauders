@@ -69,7 +69,7 @@ struct MapView: View {
                     }
                 }
             }
-            .mapStyle(.standard(elevation: .realistic))
+            .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
             .ignoresSafeArea()
             .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region

@@ -10,7 +10,7 @@ struct SignInRequiredView: View {
             Text("Sign in to continue. You will return here afterwards.")
         } actions: {
             Button("Sign in", action: onSignIn)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("auth.openSignIn")
         }
         .accessibilityElement(children: .contain)

@@ -204,7 +204,7 @@ struct CommentsView: View {
             Button("Try Again") {
                 Task { await viewModel.reload() }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
             .accessibilityIdentifier("comments.retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -226,7 +226,7 @@ struct CommentsView: View {
                     Text("Sign in to comment")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("comments.signIn")
             }
         }

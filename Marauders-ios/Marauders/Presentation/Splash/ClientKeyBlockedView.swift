@@ -16,7 +16,7 @@ struct ClientKeyBlockedView: View {
             VStack(spacing: 16) {
                 Image(systemName: "lock.slash")
                     .font(.largeTitle)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.brandGold)
                     .accessibilityHidden(true)
 
                 Text("This build cannot run")

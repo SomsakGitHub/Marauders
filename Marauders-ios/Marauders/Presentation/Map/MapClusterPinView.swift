@@ -14,7 +14,7 @@ struct MapClusterPinView: View {
     var body: some View {
         Button(action: action) {
             if cluster.isCluster {
-                clusterBubble
+                MapClusterCountBadge(count: cluster.clips.count)
             } else if let clip = cluster.clips.first {
                 MapClipPinView(clip: clip)
             }
@@ -22,8 +22,13 @@ struct MapClusterPinView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("map.clipPin")
     }
+}
 
-    private var clusterBubble: some View {
+/// The round badge of a cluster: how many clips are grouped here.
+struct MapClusterCountBadge: View {
+    let count: Int
+
+    var body: some View {
         ZStack {
             Circle()
                 .fill(.white)
@@ -31,15 +36,15 @@ struct MapClusterPinView: View {
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
 
             Circle()
-                .fill(Color.accentColor)
+                .fill(Color.brandGold)
                 .frame(width: 52, height: 52)
 
-            Text("\(cluster.clips.count)")
+            Text("\(count)")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrandGold)
                 .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(cluster.clips.count) clips grouped here")
+        .accessibilityLabel("\(count) clips grouped here")
     }
 }

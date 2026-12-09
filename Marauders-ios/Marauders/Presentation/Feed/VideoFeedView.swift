@@ -290,7 +290,7 @@ struct VideoFeedView: View {
                 Button("Try Again") {
                     Task { await viewModel.reload() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .accessibilityIdentifier("feed.retry")
             }
             .accessibilityElement(children: .contain)
@@ -421,7 +421,7 @@ struct VideoFeedView: View {
                 Button("Play Again") {
                     playerEngine.retry()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
             }
             .padding()
             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))

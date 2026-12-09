@@ -5,8 +5,20 @@
 
 import SwiftUI
 
+/// The app's look is one champagne gold on black (docs/adr/016-luxury-theme.md). Its colours are here, so changing the
+/// brand is a change of this file, of the `AccentColor` asset (`BrandPaletteTests` holds the two together) and of the
+/// app icon.
 extension Color {
-    /// The app's one brand red, TikTok's: a liked heart on the feed's rail and in a double tap's burst, the Follow
-    /// button and the "+" on an author's avatar. It lives here, not beside the feed, because the profile screens use it too.
-    static let likeRed = Color(red: 254 / 255, green: 44 / 255, blue: 85 / 255)
+    /// The accent: the fill of a gold button and of the viewer's chat bubbles, the liked heart, the "+" on an author's
+    /// avatar and the ring around an avatar. 10:1 on black. A label on it is `onBrandGold`: white is 2.1:1.
+    static let brandGold = Color(red: 208 / 255, green: 176 / 255, blue: 113 / 255)
+
+    /// A gold button while a finger is on it.
+    static let brandGoldDeep = Color(red: 184 / 255, green: 151 / 255, blue: 90 / 255)
+
+    /// The light end of a gold gradient: the shine of the splash's wordmark.
+    static let brandGoldHighlight = Color(red: 233 / 255, green: 216 / 255, blue: 166 / 255)
+
+    /// The label, the symbol or the count on a gold fill: near black with a warm cast, 9:1 on gold.
+    static let onBrandGold = Color(red: 23 / 255, green: 18 / 255, blue: 10 / 255)
 }

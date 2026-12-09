@@ -45,7 +45,7 @@ struct ChatVoiceBubble: View {
     // MARK: - Pieces
 
     private var foreground: Color {
-        fromViewer ? Color.white : Color.primary
+        fromViewer ? Color.onBrandGold : Color.primary
     }
 
     private func bubble(_ content: ChatVoiceBubbleContent, isEnabled: Bool) -> some View {
@@ -86,7 +86,7 @@ struct ChatVoiceBubble: View {
         .padding(.leading, 6)
         .padding(.trailing, 16)
         .background(
-            fromViewer ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary),
+            fromViewer ? AnyShapeStyle(Color.brandGold) : AnyShapeStyle(.quaternary),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
         // Room on the other side, so a voice message still reads as one person's.

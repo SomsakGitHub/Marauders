@@ -23,7 +23,7 @@ struct UpdateRequiredView: View {
                     VStack(spacing: 16) {
                         Image(systemName: "arrow.down.app")
                             .font(.largeTitle)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.brandGold)
                             .accessibilityHidden(true)
 
                         Text("Update required")
@@ -42,7 +42,7 @@ struct UpdateRequiredView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.gold)
                         .padding(.top, 8)
                     }
                     .multilineTextAlignment(.center)

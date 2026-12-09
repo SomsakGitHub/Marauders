@@ -83,6 +83,7 @@ struct SettingsView: View {
                         Toggle(isOn: sharingBinding(friendLocations)) {
                             Label("Share location with mutual followers", systemImage: "location.circle")
                         }
+                        .tint(Color.brandGold)
                         .disabled(friendLocations.sharing == nil || friendLocations.isChangingSharing)
                         .accessibilityIdentifier("settings.locationSharing")
                         if friendLocations.sharing == true, friendLocations.lacksAlwaysAccess {

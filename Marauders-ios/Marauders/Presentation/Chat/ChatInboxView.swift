@@ -127,7 +127,7 @@ struct ChatInboxView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
         }
     }
 }

@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Circular profile avatar. Shows the remote image when available, otherwise a
-/// deterministic gradient placeholder derived from the handle (TikTok-style).
+/// Circular profile avatar in a fine gold ring. Shows the remote image when available, otherwise a deterministic
+/// jewel-tone gradient placeholder derived from the handle.
 struct AvatarView: View {
     let url: URL?
     let handle: String?
@@ -35,7 +35,7 @@ struct AvatarView: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
+        .overlay(Circle().strokeBorder(Color.brandGold, lineWidth: 1.5))
         .accessibilityHidden(true)
     }
 
@@ -60,29 +60,21 @@ struct AvatarView: View {
         return String(first).uppercased()
     }
 
-    /// The gradient pairs behind the white initial. Fixed colours, the same in light and dark: the system colours they
-    /// replace were too light for white text (the yellow pair reached 1.5:1) and shift between the two appearances. Each
-    /// is 60% of that system colour's light value, so every stop carries white at 4.5:1 or better (the worst, orange,
-    /// reaches 5.55:1) and the pairs keep their hues.
+    /// The gradient pairs behind the white initial: six jewels, each from its stone's colour to a darker shade of it
+    /// (emerald, sapphire, garnet, amethyst, bronze, graphite). Fixed colours, the same in light and dark, and every stop
+    /// carries white at 4.5:1 or better (the lightest, bronze, reaches 5.9:1; `AvatarPaletteTests` checks each one). A
+    /// handle keeps its pair's place in the list, so nobody's avatar changes jewel under them.
     static let palettes: [[Color]] = {
         func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
             Color(red: red / 255, green: green / 255, blue: blue / 255)
         }
-        let orange = rgb(153, 89, 0)
-        let pink = rgb(153, 27, 51)
-        let blue = rgb(0, 73, 153)
-        let purple = rgb(105, 49, 133)
-        let teal = rgb(29, 106, 119)
-        let indigo = rgb(53, 52, 128)
-        let red = rgb(153, 35, 29)
-        let green = rgb(31, 119, 53)
         return [
-            [orange, pink],
-            [blue, purple],
-            [teal, indigo],
-            [pink, red],
-            [green, blue],
-            [purple, pink],
+            [rgb(138, 90, 20), rgb(82, 52, 8)],  // bronze
+            [rgb(31, 71, 150), rgb(15, 38, 94)],  // sapphire
+            [rgb(18, 107, 82), rgb(8, 61, 47)],  // emerald
+            [rgb(150, 30, 58), rgb(88, 15, 34)],  // garnet
+            [rgb(70, 74, 86), rgb(32, 34, 42)],  // graphite
+            [rgb(96, 50, 150), rgb(56, 28, 96)],  // amethyst
         ]
     }()
 

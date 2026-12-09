@@ -19,5 +19,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [013](013-report-and-block.md) | Report and block: hide for the reporter, act by script, deny the Apple ID |
 | [014](014-chat-with-translation.md) | Chat between people who follow each other: REST and polling, each reader's iPhone translates |
 | [015](015-chat-voice-messages.md) | Voice messages in chat: the sender's iPhone writes the words down, the listener's iPhone translates and speaks them |
+| [016](016-luxury-theme.md) | A luxury look: black and one champagne gold, always dark |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)

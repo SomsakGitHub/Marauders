@@ -52,6 +52,7 @@ struct ReportSheet: View {
                 if viewModel.offersBlock, let handle = viewModel.route.ownerHandle {
                     Section {
                         Toggle("Also block \(handle)", isOn: $viewModel.alsoBlock)
+                            .tint(Color.brandGold)
                             .accessibilityIdentifier("report.alsoBlock")
                     }
                 }

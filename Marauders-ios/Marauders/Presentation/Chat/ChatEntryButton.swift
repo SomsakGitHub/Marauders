@@ -17,7 +17,7 @@ struct ChatEntryButton: View {
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Circle()
-                            .fill(Color.likeRed)
+                            .fill(Color.brandGold)
                             .frame(width: 9, height: 9)
                             .offset(x: 4, y: -3)
                     }

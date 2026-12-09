@@ -274,19 +274,19 @@ struct ChatPendingRow: View {
 }
 
 /// The rounded box a message's text sits in.
-private struct ChatBubble: View {
+struct ChatBubble: View {
     let text: String
     let fromViewer: Bool
 
     var body: some View {
         Text(verbatim: text)
             .font(.body)
-            .foregroundStyle(fromViewer ? Color.white : Color.primary)
+            .foregroundStyle(fromViewer ? Color.onBrandGold : Color.primary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(
-                fromViewer ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary),
+                fromViewer ? AnyShapeStyle(Color.brandGold) : AnyShapeStyle(.quaternary),
                 in: RoundedRectangle(cornerRadius: 18, style: .continuous)
             )
             // Room on the other side, so a long message still reads as one person's.

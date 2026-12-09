@@ -220,7 +220,7 @@ struct ChatConversationView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -104,7 +104,7 @@ struct DeleteAccountSheet: View {
             Text("Everything in it was removed from Marauders.")
                 .foregroundStyle(.secondary)
             Button("Done", action: onClose)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.gold)
                 .controlSize(.large)
                 .accessibilityIdentifier("deleteAccount.done")
         }

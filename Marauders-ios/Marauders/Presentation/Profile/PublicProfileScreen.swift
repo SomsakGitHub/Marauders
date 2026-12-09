@@ -246,7 +246,7 @@ struct PublicProfileScreen: View {
         .accessibilityIdentifier("publicProfile.message")
     }
 
-    /// Red Follow as on TikTok; once followed it turns grey, and tapping it again stops following.
+    /// Gold Follow; once followed it turns to an outline, and tapping it again stops following.
     private var followButton: some View {
         FollowButton(following: viewModel.isFollowing, minWidth: 140) {
             guard authViewModel.isSignedIn else { showingSignIn = true; return }
@@ -294,7 +294,7 @@ struct PublicProfileScreen: View {
             Button("Try Again") {
                 Task { await viewModel.reload() }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.gold)
             .accessibilityIdentifier("publicProfile.retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
