@@ -66,6 +66,11 @@ struct RenderedPixels {
         pixels.filter { $0.alpha == 255 }
     }
 
+    /// The pixel in column `x` and row `y`, counted from the top left.
+    func pixel(x: Int, y: Int) -> Pixel {
+        pixels[y * width + x]
+    }
+
     /// The first and the last column, in points from the left edge, that hold a pixel `isInk` accepts; nil when none does.
     /// `last` is where that column ends, so the two bound the ink.
     func horizontalExtent(where isInk: (Pixel) -> Bool) -> (first: Double, last: Double)? {

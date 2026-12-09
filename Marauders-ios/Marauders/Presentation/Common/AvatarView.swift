@@ -5,14 +5,32 @@
 
 import SwiftUI
 
-/// Circular profile avatar in a fine gold ring. Shows the remote image when available, otherwise a deterministic
-/// jewel-tone gradient placeholder derived from the handle.
+/// Circular profile avatar in Instagram's story ring, in the app's gold: a ring lit from above, a gap that shows the
+/// screen behind it, then the picture. `size` is the whole of it, ring included, so a screen's layout does not move.
+/// Shows the remote image when available, otherwise a deterministic jewel-tone gradient placeholder derived from the
+/// handle.
 struct AvatarView: View {
     let url: URL?
     let handle: String?
     var size: CGFloat = 44
 
+    /// The ring and the gap inside it are each about a twentieth of the avatar across, as on Instagram, and never
+    /// thinner than a hairline.
+    private var ringWidth: CGFloat { max(1.5, size * 0.045) }
+    private var gap: CGFloat { max(1.5, size * 0.04) }
+    private var pictureSize: CGFloat { max(size - 2 * (ringWidth + gap), 0) }
+
     var body: some View {
+        picture
+            .frame(width: pictureSize, height: pictureSize)
+            .clipShape(Circle())
+            .padding(ringWidth + gap)
+            .overlay(Circle().strokeBorder(LinearGradient.brandGoldLit, lineWidth: ringWidth))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+
+    private var picture: some View {
         ZStack {
             Circle().fill(Self.gradient(for: handle))
 
@@ -33,21 +51,17 @@ struct AvatarView: View {
                 placeholderGlyph
             }
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.brandGold, lineWidth: 1.5))
-        .accessibilityHidden(true)
     }
 
     private var placeholderGlyph: some View {
         Group {
             if let initial {
                 Text(initial)
-                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .font(.system(size: pictureSize * 0.44, weight: .semibold))
                     .foregroundStyle(.white)
             } else {
                 Image(systemName: "person.fill")
-                    .font(.system(size: size * 0.44))
+                    .font(.system(size: pictureSize * 0.44))
                     .foregroundStyle(.white)
             }
         }

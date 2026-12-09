@@ -11,23 +11,19 @@ struct SplashView: View {
     @State private var markScale: CGFloat = 0.92
     @State private var markOpacity = 0.0
 
-    /// Gold lit from above: the same three golds as the icon.
-    fileprivate static let gold = LinearGradient(
-        colors: [.brandGoldHighlight, .brandGold, .brandGoldDeep], startPoint: .top, endPoint: .bottom)
-
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             VStack(spacing: 28) {
                 ZStack {
-                    Circle().strokeBorder(Self.gold, lineWidth: 2)
+                    Circle().strokeBorder(LinearGradient.brandGoldLit, lineWidth: 2)
                         .frame(width: 112, height: 112)
                     Circle().strokeBorder(Color.brandGold.opacity(0.45), lineWidth: 0.75)
                         .frame(width: 102, height: 102)
                     Text(verbatim: "M")
                         .font(.custom("Didot-Bold", fixedSize: 60))
-                        .foregroundStyle(Self.gold)
+                        .foregroundStyle(LinearGradient.brandGoldLit)
                 }
                 .accessibilityHidden(true)
 
@@ -57,7 +53,7 @@ struct SplashWordmark: View {
             .font(.custom("Didot", fixedSize: 22))
             .tracking(Self.tracking)
             .padding(.leading, Self.tracking)
-            .foregroundStyle(SplashView.gold)
+            .foregroundStyle(LinearGradient.brandGoldLit)
     }
 }
 

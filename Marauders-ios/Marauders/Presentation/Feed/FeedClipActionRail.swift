@@ -75,10 +75,8 @@ struct FeedClipActionRail: View {
             if let like, let onToggleLike {
                 Button(action: onToggleLike) {
                     VStack(spacing: 4) {
-                        // A filled heart either way, as on TikTok: white until the viewer likes the clip.
-                        Image(systemName: "heart.fill")
-                            .font(.title2)
-                            .foregroundStyle(like.liked ? Color.brandGold : Color.white)
+                        // An outline in white until the viewer likes the clip, then a filled gold heart.
+                        FeedLikeHeart(liked: like.liked)
                             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                             .symbolEffect(.bounce, value: likePops)
                             .animation(.snappy, value: like.liked)
