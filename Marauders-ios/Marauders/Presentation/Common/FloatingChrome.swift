@@ -5,22 +5,23 @@
 
 import SwiftUI
 
-/// How a pill, a tag or a button that floats over the map looks. The blurred backing is defined once, in
-/// `floatingBacking`, so moving these to Liquid Glass is a change in this file and nowhere else.
+/// How a pill, a tag or a button that floats over the map looks: Liquid Glass, the glass the system draws for the tab
+/// bar and the sheets (docs/adr/018-liquid-glass.md). It is defined once, in `floatingBacking`, so a change of look is a
+/// change in this file and nowhere else.
 extension View {
-    /// The blurred backing every floating pill, tag and button shares.
+    /// The Liquid Glass backing every floating pill, tag and button shares.
     func floatingBacking<S: Shape>(in shape: S) -> some View {
-        background(.ultraThinMaterial, in: shape)
+        glassEffect(.regular, in: shape)
     }
 
-    /// A control floating over the map, in the shape it is tapped in: the blurred backing, a hairline edge and a soft
-    /// shadow. A control that shows a state, such as the sharing capsule, can tint and thicken its edge.
+    /// A control floating over the map, in the shape it is tapped in: glass that answers a touch, and a hairline edge on
+    /// top. The glass has an edge light and depth of its own, so there is no shadow of ours. A control that shows a
+    /// state, such as the sharing capsule, can tint and thicken its edge.
     func floatingChrome<S: InsettableShape, Edge: ShapeStyle>(
         in shape: S, edge: Edge, edgeWidth: CGFloat = 0.5
     ) -> some View {
-        floatingBacking(in: shape)
+        glassEffect(.regular.interactive(), in: shape)
             .overlay { shape.strokeBorder(edge, lineWidth: edgeWidth) }
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     }
 
     /// A control floating over the map with the plain hairline edge, in a faint gold.
@@ -28,13 +29,22 @@ extension View {
         floatingChrome(in: shape, edge: Color.brandGold.opacity(0.35))
     }
 
-    /// A short status message floating over the map, such as "Finding your location…": subheadline text on a blurred
-    /// capsule, without an edge or a shadow.
+    /// A short status message floating over the map, such as "Finding your location…": subheadline text on a glass
+    /// capsule, without an edge.
     func floatingStatusPill() -> some View {
         font(.subheadline.weight(.medium))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .floatingBacking(in: Capsule())
+    }
+}
+
+extension Glass {
+    /// The glass of a control that sits over a playing video, such as the feed's buttons: tinted dark, so a white icon
+    /// and count can be read over a bright frame. Plain glass lets the frame through, and the white count looked
+    /// weaker on it than on this one (ADR-018).
+    static var overVideo: Glass {
+        Glass.regular.tint(Color.black.opacity(0.4))
     }
 }
 

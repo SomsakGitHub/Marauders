@@ -257,6 +257,8 @@ struct MapView: View {
         .accessibilityLabel(isSharing ? Text("Sharing location") : Text("Share location"))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("map.shareLocation")
+        // A tick when sharing turns on or off, from this button or, a moment later, from the Worker's answer.
+        .sensoryFeedback(.selection, trigger: isSharing)
     }
 
     private var sharingErrorBinding: Binding<Bool> {

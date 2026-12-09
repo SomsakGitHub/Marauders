@@ -5,9 +5,9 @@
 
 import SwiftUI
 
-/// Right-edge action rail for the current clip (TikTok-style). It hosts the like and comments buttons,
-/// the audio choice, More (report the clip, or block its author) and the creator's avatar, which opens their public
-/// profile when tapped and carries a "+" to follow them.
+/// Right-edge action rail for the current clip (TikTok-style). It hosts the like and comments buttons, the audio choice
+/// and More (report the clip, or block its author), together in one Liquid Glass capsule, and under it the creator's
+/// avatar, which opens their public profile when tapped and carries a "+" to follow them.
 struct FeedClipActionRail: View {
     let clip: FeedVideo
     /// Called with the language the viewer picked to hear the clip in.
@@ -72,6 +72,47 @@ struct FeedClipActionRail: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            actionCapsule
+            avatarWithFollow
+        }
+        .padding(.trailing, 16)
+        .padding(.bottom, 28)
+        // The "+" turning into a tick is felt as well as seen.
+        .sensoryFeedback(.success, trigger: justFollowed) { _, followed in followed != nil }
+        .onChange(of: FollowBadgeKey(handle: clip.authorName, following: followsAuthor)) { old, new in
+            // Only a follow of the author already on screen: a swipe to someone the viewer follows shows no tick.
+            guard let handle = new.handle, old.handle == handle, old.following == false, new.following == true else {
+                return
+            }
+            withAnimation(.snappy) { justFollowed = handle }
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                withAnimation(.snappy) { if justFollowed == handle { justFollowed = nil } }
+            }
+        }
+    }
+
+    /// Whether the rail has a button above the avatar. Keep it in step with the buttons in `actions`.
+    private var hasActions: Bool {
+        (like != nil && onToggleLike != nil) || onOpenComments != nil
+            || (showsChooseAudio && onChooseAIAudio != nil && listening.offersDubbing(for: clip))
+            || onReportClip != nil
+    }
+
+    /// The buttons in one Liquid Glass capsule, drawn only when there is a button to hold. The avatar stays outside it:
+    /// the "+" hangs over the avatar's lower edge.
+    @ViewBuilder
+    private var actionCapsule: some View {
+        if hasActions {
+            actions
+                .padding(.vertical, 16)
+                .padding(.horizontal, 10)
+                .glassEffect(.overVideo, in: Capsule())
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 20) {
             if let like, let onToggleLike {
                 Button(action: onToggleLike) {
                     VStack(spacing: 4) {
@@ -81,6 +122,9 @@ struct FeedClipActionRail: View {
                             .symbolEffect(.bounce, value: likePops)
                             .animation(.snappy, value: like.liked)
                         Text(like.count.formatted(.number.notation(.compactName))).font(.caption)
+                            // The digits roll up or down when the count changes, and do not swap.
+                            .contentTransition(.numericText(value: Double(like.count)))
+                            .animation(.snappy, value: like.count)
                             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                     }
                     .foregroundStyle(.white)
@@ -104,6 +148,8 @@ struct FeedClipActionRail: View {
                         Image(systemName: "bubble.right").font(.title2)
                         if let commentCount {
                             Text(commentCount.formatted(.number.notation(.compactName))).font(.caption)
+                                .contentTransition(.numericText(value: Double(commentCount)))
+                                .animation(.snappy, value: commentCount)
                                 .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                         } else {
                             Text("Comments").font(.caption)
@@ -200,37 +246,28 @@ struct FeedClipActionRail: View {
                     Label("More", systemImage: "ellipsis")
                 }
             }
-
-            if let handle = clip.authorName {
-                Button {
-                    onAuthorTap?(handle)
-                } label: {
-                    AvatarView(url: clip.authorAvatarURL, handle: handle, size: 48)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("feed.avatar")
-                .accessibilityLabel("Open \(handle) profile")
-                .accessibilityShowsLargeContentViewer {
-                    Label("Open \(handle) profile", systemImage: "person.crop.circle")
-                }
-                // Half over the avatar's lower edge, as on TikTok.
-                .overlay(alignment: .bottom) {
-                    followBadge(for: handle)
-                        .offset(y: Self.followDotSize / 2 + Self.followHitPadding)
-                }
-            }
         }
-        .padding(.trailing, 16)
-        .padding(.bottom, 28)
-        .onChange(of: FollowBadgeKey(handle: clip.authorName, following: followsAuthor)) { old, new in
-            // Only a follow of the author already on screen: a swipe to someone the viewer follows shows no tick.
-            guard let handle = new.handle, old.handle == handle, old.following == false, new.following == true else {
-                return
+    }
+
+    /// The creator's avatar, which opens their profile, with the "+" that follows them.
+    @ViewBuilder
+    private var avatarWithFollow: some View {
+        if let handle = clip.authorName {
+            Button {
+                onAuthorTap?(handle)
+            } label: {
+                AvatarView(url: clip.authorAvatarURL, handle: handle, size: 48)
             }
-            withAnimation(.snappy) { justFollowed = handle }
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                withAnimation(.snappy) { if justFollowed == handle { justFollowed = nil } }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("feed.avatar")
+            .accessibilityLabel("Open \(handle) profile")
+            .accessibilityShowsLargeContentViewer {
+                Label("Open \(handle) profile", systemImage: "person.crop.circle")
+            }
+            // Half over the avatar's lower edge, as on TikTok.
+            .overlay(alignment: .bottom) {
+                followBadge(for: handle)
+                    .offset(y: Self.followDotSize / 2 + Self.followHitPadding)
             }
         }
     }

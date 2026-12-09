@@ -14,6 +14,16 @@ struct FollowButton: View {
     let minWidth: CGFloat
     let action: () -> Void
 
+    /// The haptic a change of `following` asks for: a small reward when the viewer follows an account, a lighter tap when
+    /// they stop, and none when the state did not change.
+    static func haptic(from old: Bool, to new: Bool) -> SensoryFeedback? {
+        switch (old, new) {
+        case (false, true): .success
+        case (true, false): .impact(weight: .light)
+        default: nil
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             (following ? Text("Following") : Text("Follow"))
@@ -22,6 +32,7 @@ struct FollowButton: View {
         }
         .buttonStyle(GoldButtonStyle(isPrimary: !following))
         .animation(.snappy, value: following)
+        .sensoryFeedback(trigger: following) { old, new in Self.haptic(from: old, to: new) }
     }
 }
 

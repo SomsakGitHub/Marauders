@@ -100,4 +100,43 @@ struct PresentationSourceRulesTests {
             asNamed == tabItems,
             "\(tabItems) tab item(s) but \(asNamed) label(s) with .symbolsAsNamed(): the others show a filled icon")
     }
+
+    /// Everything that floats over a screen is Liquid Glass, drawn in one place: `floatingBacking` and `floatingChrome`
+    /// in `FloatingChrome.swift` (docs/adr/018-liquid-glass.md). One of the system's blur materials behind a pill or a
+    /// button is the old look, a flat grey beside the glass tab bar and glass sheets the system draws on iOS 26 and
+    /// later. A bar docked to the edge of a screen is `.bar`, which is not one of these.
+    @Test func nothingDrawsTheOldBlurMaterials() throws {
+        let materials = [
+            ".ultraThinMaterial", ".thinMaterial", ".regularMaterial", ".thickMaterial", ".ultraThickMaterial",
+        ]
+        var offenders: [String] = []
+        for file in try presentationFiles() {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() where materials.contains(where: { line.contains($0) }) {
+                offenders.append("\(file.lastPathComponent):\(index + 1)")
+            }
+        }
+        #expect(
+            offenders.isEmpty,
+            "these draw a blur material, a floating thing uses floatingBacking or floatingChrome and a docked bar .bar: \(offenders.sorted())"
+        )
+    }
+
+    /// A count on the feed's rail rolls its digits when it changes, a like going from 0 to 1, and does not swap them.
+    /// Each line that writes a compact count has `.contentTransition(.numericText(` within the three lines after it.
+    @Test func everyCountOnTheRailRollsItsDigits() throws {
+        let rail = try #require(
+            try presentationFiles().first { $0.lastPathComponent == "FeedClipActionRail.swift" },
+            "no FeedClipActionRail.swift")
+        let lines = try String(contentsOf: rail, encoding: .utf8).components(separatedBy: "\n")
+        let counts = lines.indices.filter { lines[$0].contains(".notation(.compactName)") }
+        #expect(!counts.isEmpty, "the rail shows no count any more, so this rule has nothing left to hold")
+        let offenders = counts.filter { index in
+            !lines.dropFirst(index + 1).prefix(3).contains { $0.contains(".contentTransition(.numericText(") }
+        }
+        #expect(
+            offenders.isEmpty,
+            "these counts swap their digits, add .contentTransition(.numericText(value:)): lines \(offenders.map { $0 + 1 })"
+        )
+    }
 }
