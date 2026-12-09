@@ -13,6 +13,9 @@ struct VideoFeedView: View {
     /// so a Map/Upload visit (or a system permission alert) never starts
     /// background audio/video.
     var isFeedTabSelected: Bool
+    /// True while the splash is over the feed. The clip loads as usual but does not start until the splash is gone, so
+    /// it is not heard before it is seen.
+    var isCoveredBySplash = false
     var isSignedIn: Bool
     var onSignIn: () -> Void = {}
     var signInDismissalID = 0
@@ -85,6 +88,7 @@ struct VideoFeedView: View {
     init(
         viewModel: VideoFeedViewModel,
         isFeedTabSelected: Bool,
+        isCoveredBySplash: Bool = false,
         isSignedIn: Bool,
         onSignIn: @escaping () -> Void = {},
         signInDismissalID: Int = 0,
@@ -98,6 +102,7 @@ struct VideoFeedView: View {
     ) {
         self.viewModel = viewModel
         self.isFeedTabSelected = isFeedTabSelected
+        self.isCoveredBySplash = isCoveredBySplash
         self.isSignedIn = isSignedIn
         self.onSignIn = onSignIn
         self.signInDismissalID = signInDismissalID
@@ -109,8 +114,10 @@ struct VideoFeedView: View {
         self.showsMore = showsMore
         self.showsCaption = showsCaption
         // The player plays from the media cache the feed's view model carries, which a `@State` initial value cannot
-        // reach on its own.
-        _playerEngine = State(initialValue: FeedPlayerEngine(mediaCache: viewModel.mediaCache))
+        // reach on its own. It starts held when the splash is already over the feed.
+        let engine = FeedPlayerEngine(mediaCache: viewModel.mediaCache)
+        engine.setHeld(isCoveredBySplash)
+        _playerEngine = State(initialValue: engine)
     }
 
     var body: some View {
@@ -246,6 +253,9 @@ struct VideoFeedView: View {
             } else {
                 playerEngine.pause()
             }
+        }
+        .onChange(of: isCoveredBySplash) { _, covered in
+            playerEngine.setHeld(covered)
         }
         .onDisappear {
             playerEngine.pause()

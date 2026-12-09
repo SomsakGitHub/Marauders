@@ -38,6 +38,25 @@ final class FeedPlayerEngine {
     private let mediaPreparation: FeedMediaPreparationService
     private var visibleSlot: PlayerSlot { slots[visibleSlotIndex] }
 
+    /// True while something covers the feed (the splash): the clip on screen still loads, so it is ready when the cover
+    /// goes, but it does not start. It would be heard before it is seen.
+    private(set) var isHeld = false
+
+    /// Whether the clip on screen may start now: playback is on, the viewer has not paused it, and nothing holds it back.
+    var mayPlayVisible: Bool { playbackEnabled && !pausedByUser && !isHeld }
+
+    /// Holds the clip on screen back, or lets it start. Ending the hold starts a clip that is already loaded, and one
+    /// that is still loading starts as soon as it is.
+    func setHeld(_ held: Bool) {
+        guard held != isHeld else { return }
+        isHeld = held
+        guard !held else { return }
+        // The spinner counts from here, not from the load that began under the cover.
+        hideBufferingIndicator()
+        if phase == .buffering { scheduleBufferingIndicatorIfNeeded() }
+        playVisibleIfLoaded()
+    }
+
     /// `mediaCache` holds clip files already on this iPhone; the engine plays a clip from there before it streams it.
     /// The composition root decides which cache the feed uses, none under UI tests.
     init(mediaCache: (any FeedMediaCaching)? = nil) {
@@ -163,7 +182,7 @@ final class FeedPlayerEngine {
     }
 
     private func playVisibleIfLoaded() {
-        guard playbackEnabled, !pausedByUser,
+        guard mayPlayVisible,
             visibleSlot.loadedURL == currentURL, visibleSlot.player.currentItem != nil
         else { return }
         visibleSlot.player.isMuted = false
@@ -205,7 +224,7 @@ final class FeedPlayerEngine {
     }
 
     fileprivate func isVisible(_ slot: PlayerSlot) -> Bool { slot === visibleSlot }
-    fileprivate func shouldPlay(_ slot: PlayerSlot) -> Bool { isVisible(slot) && playbackEnabled && !pausedByUser }
+    fileprivate func shouldPlay(_ slot: PlayerSlot) -> Bool { isVisible(slot) && mayPlayVisible }
     fileprivate func shouldPreview(_ slot: PlayerSlot) -> Bool { !isVisible(slot) && playbackEnabled }
 
     fileprivate func itemFailed(in slot: PlayerSlot, item: AVPlayerItem, url: URL) async {

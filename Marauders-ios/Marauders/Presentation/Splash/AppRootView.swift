@@ -10,8 +10,6 @@ struct AppRootView: View {
     @State private var isShowingSplash = true
     @Environment(\.scenePhase) private var scenePhase
 
-    private static let minimumSplashDurationNs: UInt64 = 650_000_000
-
     var body: some View {
         ZStack {
             ContentView(
@@ -29,7 +27,8 @@ struct AppRootView: View {
                 friendLocationsViewModel: container.friendLocationsViewModel,
                 languageModelsViewModel: container.languageModelsViewModel,
                 accountDeletionViewModel: container.accountDeletionViewModel,
-                chat: container.chat
+                chat: container.chat,
+                isSplashShowing: isShowingSplash
             )
             .opacity(isShowingSplash ? 0 : 1)
 
@@ -68,15 +67,18 @@ struct AppRootView: View {
         }
     }
 
+    /// Takes the splash away once the first feed load is over and the splash has been up for `SplashHold.minimum`,
+    /// counted from when it appeared, whether or not the saved clips were restored. UI tests take it away at once.
     private func presentSplash() async {
+        let shownAt = ContinuousClock.now
         await container.feedViewModel.awaitInitialLoad()
 
-        if AppRuntimeConfiguration.isUITesting || container.feedViewModel.restoredStartupCache {
-            isShowingSplash = false
-            return
+        if !AppRuntimeConfiguration.isUITesting {
+            let remaining = SplashHold.remaining(afterShownFor: ContinuousClock.now - shownAt)
+            if remaining > .zero {
+                try? await Task.sleep(for: remaining)
+            }
         }
-
-        try? await Task.sleep(nanoseconds: Self.minimumSplashDurationNs)
         isShowingSplash = false
     }
 }

@@ -23,6 +23,8 @@ struct ContentView: View {
     let languageModelsViewModel: LanguageModelsViewModel
     let accountDeletionViewModel: AccountDeletionViewModel
     let chat: ChatServices
+    /// True while the splash is over the app: the feed holds its clip back until the splash is gone.
+    var isSplashShowing = false
 
     @State private var showingSignIn = false
     @State private var signInDismissalID = 0
@@ -38,6 +40,7 @@ struct ContentView: View {
             VideoFeedView(
                 viewModel: feedViewModel,
                 isFeedTabSelected: router.selectedTab == .feed,
+                isCoveredBySplash: isSplashShowing,
                 isSignedIn: authViewModel.isSignedIn,
                 onSignIn: { showingSignIn = true },
                 signInDismissalID: signInDismissalID,

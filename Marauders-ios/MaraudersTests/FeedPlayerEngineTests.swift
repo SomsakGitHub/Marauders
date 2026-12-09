@@ -59,6 +59,47 @@ struct FeedPlayerEngineTests {
         #expect(engine.phase == .idle)
     }
 
+    // The splash is over the feed for a moment after launch. The clip loads under it, so that it is ready when the
+    // splash goes, but it must not start: it would be heard before it is seen.
+
+    @Test func aClipMayStartWhenNothingHoldsItBack() {
+        let engine = FeedPlayerEngine()
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+
+        #expect(engine.mayPlayVisible)
+    }
+
+    @Test func aHeldEngineLoadsItsClipButMayNotStartIt() {
+        let engine = FeedPlayerEngine()
+        engine.setHeld(true)
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+
+        #expect(engine.phase == .buffering, "the clip is loading, so it is ready when the hold ends")
+        #expect(!engine.mayPlayVisible)
+    }
+
+    @Test func releasingTheHoldLetsTheClipStart() {
+        let engine = FeedPlayerEngine()
+        engine.setHeld(true)
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+
+        engine.setHeld(false)
+
+        #expect(engine.mayPlayVisible)
+    }
+
+    @Test func releasingTheHoldDoesNotStartAClipTheViewerPaused() {
+        let engine = FeedPlayerEngine()
+        engine.setHeld(true)
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+        engine.pause(byUser: true)
+
+        engine.setHeld(false)
+
+        #expect(!engine.mayPlayVisible)
+        #expect(engine.phase == .paused)
+    }
+
     @Test func aClipTheViewerPausedIsNotResumedAfterASheetCloses() {
         let engine = FeedPlayerEngine()
         engine.play(url: URL(string: "https://example.com/video.mp4")!)
