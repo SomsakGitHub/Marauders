@@ -256,3 +256,276 @@ describe("photo_urls in the feed statements", () => {
     }
   });
 });
+
+async function tokenFor(userId: string): Promise<string> {
+  return new SignJWT({})
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(JWT_SECRET));
+}
+
+function makeEnv(bucket: FakeBucket = new FakeBucket()) {
+  return { env: { DATABASE_URL: DB, JWT_SIGNING_SECRET: JWT_SECRET, VIDEOS: bucket } as never, bucket };
+}
+
+type Part = [string, string | File];
+const where = (): Part[] => [["latitude", "13.75"], ["longitude", "100.5"]];
+const photos = (count: number): Part[] => Array.from({ length: count }, (_, index) => ["photo", jpeg(16 + index)] as Part);
+
+async function uploadRequest(parts: Part[], headers: Record<string, string> = {}): Promise<Request> {
+  const form = new FormData();
+  for (const [name, value] of parts) form.append(name, value);
+  return new Request("https://api.test/v1/videos", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await tokenFor(OWNER)}`, ...headers },
+    body: form,
+  });
+}
+
+/** A replay carries the key and no body. */
+async function replayRequest(): Promise<Request> {
+  return new Request("https://api.test/v1/videos", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await tokenFor(OWNER)}`, "Idempotency-Key": KEY },
+  });
+}
+
+/** The rows an insert answers with: the one row it stored, as it was given, echoed. */
+function echoOf(query: Query): unknown[] {
+  const list = query.values.find((value) => typeof value === "string" && value.startsWith('["https://'));
+  return [row({ stream_url: String(query.values[0]), photo_urls: list === undefined ? null : JSON.parse(String(list)) })];
+}
+
+type Script = { lookup?: (query: Query) => unknown[]; insert?: (query: Query) => unknown[] };
+function script(s: Script = {}): void {
+  respondWith((query) => {
+    if (/rate_limit_counters/.test(query.text)) return [{ count: 1 }];
+    if (/v\.upload_key = \?::uuid/.test(query.text)) return (s.lookup ?? (() => []))(query);
+    if (/INSERT INTO feed_videos/.test(query.text)) return (s.insert ?? echoOf)(query);
+    throw new Error(`unexpected statement: ${query.text}`);
+  });
+}
+const recorded = (pattern: RegExp): Query[] => queries.filter((query) => pattern.test(query.text));
+type ItemBody = { item: { id: string; streamURL: string; photoURLs: string[] | null } };
+
+/** An insert that throws the way a lost connection does: nothing in the error says whether the database committed. */
+function insertThatThrows(onInsert?: (query: Query) => void): (query: Query) => never {
+  return (query) => {
+    onInsert?.(query);
+    throw new Error("connection reset");
+  };
+}
+
+/** A bucket whose `failing`-th put throws, as a storage outage part-way through a post would. */
+class BucketThatFailsOnPut extends FakeBucket {
+  private count = 0;
+  constructor(private readonly failing: number) {
+    super();
+  }
+  override async put(key: string, value: string | Uint8Array, options?: FakePutOptions): Promise<void> {
+    this.count += 1;
+    if (this.count === this.failing) throw new Error(`put failed (fake): ${key}`);
+    await super.put(key, value, options);
+  }
+}
+
+describe("POST /v1/videos with photos", () => {
+  beforeEach(() => resetFakeNeon());
+  const keyed = { "Idempotency-Key": KEY };
+  const three = (): Part[] => [...where(), ...photos(3)];
+
+  it("tenPhotosAreStoredInOrderUnderOneFolderAndAnswer201", async () => {
+    script();
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest([...where(), ...photos(10)]), env);
+    assert.equal(res.status, 201);
+    const puts = putsOf(bucket);
+    const shape = /^photos\/([0-9a-f-]{36})\/(\d{2})\.jpg$/;
+    assert.equal(puts.length, 10);
+    assert.equal(new Set(puts.map((put) => shape.exec(put.key)?.[1])).size, 1, "one folder");
+    assert.deepEqual(puts.map((put) => shape.exec(put.key)?.[2]), ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
+    assert.deepEqual(puts.map((put) => put.size), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25], "the order of picking is kept");
+    for (const put of puts) {
+      assert.deepEqual(put.options, {
+        httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=31536000, immutable" },
+      });
+    }
+    const urls = puts.map((put) => media(put.key));
+    const insert = recorded(/INSERT INTO feed_videos/)[0];
+    assert.equal(insert.values[0], urls[0], "stream_url is the first photo");
+    assert.ok(insert.values.includes(JSON.stringify(urls)));
+    const body = (await res.json()) as ItemBody;
+    assert.equal(body.item.streamURL, urls[0]);
+    assert.deepEqual(body.item.photoURLs, urls);
+  });
+
+  it("aPostOfOnePhotoIsStillAPhotoPost", async () => {
+    script();
+    const { env } = makeEnv();
+    const res = await worker.fetch(await uploadRequest([...where(), ...photos(1)]), env);
+    assert.equal(res.status, 201);
+    assert.equal(((await res.json()) as ItemBody).item.photoURLs?.length, 1);
+  });
+
+  it("aJpegDeclaredAsAnythingIsStoredAsAJpeg", async () => {
+    script();
+    const { env, bucket } = makeEnv();
+    const odd = new File([jpegBytes()], "x.mp4", { type: "video/mp4" });
+    const res = await worker.fetch(await uploadRequest([...where(), ["photo", odd]]), env);
+    assert.equal(res.status, 201);
+    assert.equal(putsOf(bucket)[0].options?.httpMetadata?.contentType, "image/jpeg");
+  });
+
+  it("whatIsNotAValidPostIsRefusedWithNothingStored", async () => {
+    const png = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0)], "p.png", { type: "image/png" });
+    const clip = new File([new Uint8Array(16)], "clip.mov", { type: "video/quicktime" });
+    const cases: Array<[string, () => Part[], string]> = [
+      ["eleven photos", () => photos(11), "at most 10 photos"],
+      ["an empty photo", () => [["photo", new File([], "e.jpg", { type: "image/jpeg" })]], "photo exceeds allowed size (max 8 MB)"],
+      ["a photo over 8 MB", () => [["photo", jpeg(PHOTO_MAX_BYTES + 1)]], "photo exceeds allowed size (max 8 MB)"],
+      [
+        "six photos of 7 MB",
+        () => Array.from({ length: 6 }, () => ["photo", jpeg(7 * 1024 * 1024)] as Part),
+        "photos exceed allowed size (max 40 MB in all)",
+      ],
+      ["a PNG among JPEGs", () => [...photos(3), ["photo", png]], "photo must be a JPEG"],
+      ["a text field named photo", () => [["photo", "not a file"]], "photo must be a file"],
+      ["a file and photos together", () => [["file", clip], ...photos(1)], "send a file or photos, not both"],
+    ];
+    for (const [label, build, message] of cases) {
+      resetFakeNeon();
+      script();
+      const { env, bucket } = makeEnv();
+      const res = await worker.fetch(await uploadRequest([...where(), ...build()]), env);
+      assert.equal(res.status, 400, label);
+      assert.deepEqual(await res.json(), { error: message }, label);
+      assert.equal(putsOf(bucket).length, 0, `${label}: nothing is stored`);
+      assert.equal(recorded(/INSERT INTO feed_videos/).length, 0, `${label}: no row`);
+    }
+  });
+
+  it("coordinatesAreStillRequiredAndNeitherAFileNorAPhotoAnswersTodaysText", async () => {
+    script();
+    const { env, bucket } = makeEnv();
+    const noCoordinates = await worker.fetch(await uploadRequest(photos(2)), env);
+    assert.equal(noCoordinates.status, 400);
+    assert.deepEqual(await noCoordinates.json(), { error: "latitude and longitude are required" });
+    const nothing = await worker.fetch(await uploadRequest(where()), env);
+    assert.equal(nothing.status, 400);
+    assert.deepEqual(await nothing.json(), { error: "file is required" });
+    assert.equal(putsOf(bucket).length, 0);
+  });
+
+  it("anAudioAssessmentIsIgnoredAndTheRateLimitCountsThePostOnce", async () => {
+    script();
+    const { env } = makeEnv();
+    // One that parseAudioAssessment accepts, so that a Worker that stored it would show: a clip's would be kept.
+    const assessment = { content: "music", signal: "detected", speechConfidence: 0.1, musicConfidence: 0.9, sampledSeconds: 5 };
+    const parts: Part[] = [...where(), ...photos(10), ["audioAssessment", JSON.stringify(assessment)]];
+    const res = await worker.fetch(await uploadRequest(parts), env);
+    assert.equal(res.status, 201);
+    const values = recorded(/INSERT INTO feed_videos/)[0].values;
+    assert.ok(!values.some((value) => typeof value === "string" && value.includes("music")));
+    assert.equal(recorded(/rate_limit_counters/).length, 1, "ten photos, one request, one count");
+  });
+
+  it("aPutThatFailsPartWayDeletesWhatWasWrittenAndStoresNoRow", async () => {
+    script();
+    const bucket = new BucketThatFailsOnPut(3);
+    const { env } = makeEnv(bucket);
+    const res = await worker.fetch(await uploadRequest([...where(), ...photos(4)]), env);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: "storage write failed" });
+    assert.equal(bucket.objects.size, 0, "photos 1 and 2 are gone");
+    assert.equal(recorded(/INSERT INTO feed_videos/).length, 0);
+  });
+
+  it("aReplayOfAStoredPhotoPostAnswers200WithItsPhotoURLsAndWritesNothing", async () => {
+    script({ lookup: () => [row({ photo_urls: [U1, U2] })] });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await replayRequest(), env);
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as ItemBody).item.photoURLs, [U1, U2]);
+    assert.deepEqual(bucket.calls, []);
+  });
+
+  it("anInsertThatThrewWithoutCommittingDeletesEveryPhotoInOneCall", async () => {
+    script({ lookup: () => [], insert: insertThatThrows() });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest(three(), keyed), env);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: "database write failed: connection reset" });
+    assert.deepEqual(deletesOf(bucket), [putsOf(bucket).map((put) => put.key)], "one call with every key, in order");
+    assert.equal(bucket.objects.size, 0);
+  });
+
+  it("anInsertThatCommittedButThrewKeepsEveryPhotoAndAnswers201", async () => {
+    let firstUrl = "";
+    const lookups: Array<() => unknown[]> = [() => [], () => [row({ stream_url: firstUrl, photo_urls: [firstUrl] })]];
+    script({
+      lookup: () => (lookups.shift() ?? (() => []))(),
+      insert: insertThatThrows((query) => {
+        firstUrl = String(query.values[0]);
+      }),
+    });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest(three(), keyed), env);
+    assert.equal(res.status, 201);
+    assert.equal(bucket.objects.size, 3);
+    assert.deepEqual(deletesOf(bucket), []);
+  });
+
+  it("aLoserDeletesItsPhotosAndAnswersTheWinnersPost", async () => {
+    const lookups: unknown[][] = [[], [row({ id: WINNER_ID, photo_urls: [U1, U2] })]];
+    script({ lookup: () => lookups.shift() ?? [], insert: () => [] });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest(three(), keyed), env);
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as ItemBody).item.id, WINNER_ID);
+    assert.equal(bucket.objects.size, 0, "the photos this request wrote are gone");
+  });
+
+  it("aLookupThatFailsAfterAFailedInsertKeepsEveryPhotoAndLeaksNothing", async () => {
+    const lookups: Array<() => unknown[]> = [
+      () => [],
+      () => {
+        throw new Error("connection refused secret-detail");
+      },
+    ];
+    script({ lookup: () => (lookups.shift() ?? (() => []))(), insert: insertThatThrows() });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest(three(), keyed), env);
+    assert.equal(res.status, 500);
+    assert.doesNotMatch(JSON.stringify(await res.json()), /secret-detail|photos\//);
+    assert.equal(bucket.objects.size, 3, "nobody knows whether a row points to the photos, and a stray file is invisible");
+    assert.deepEqual(deletesOf(bucket), []);
+  });
+
+  it("anUploadWithoutAKeyDeletesItsPhotosWhenTheInsertThrows", async () => {
+    script({ insert: insertThatThrows() });
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await uploadRequest(three()), env);
+    assert.equal(res.status, 500);
+    assert.equal(bucket.objects.size, 0);
+    assert.equal(recorded(/v\.upload_key = \?::uuid/).length, 0, "no key, no lookup");
+  });
+
+  it("aCaptionAndThePlaceReachTheRowAndALongCaptionIsRefusedBeforeAnythingIsStored", async () => {
+    script();
+    const { env } = makeEnv();
+    const res = await worker.fetch(await uploadRequest([...where(), ...photos(2), ["caption", "  hello  "]]), env);
+    assert.equal(res.status, 201);
+    const values = recorded(/INSERT INTO feed_videos/)[0].values;
+    assert.deepEqual([values[3], values[4], values[5]], ["hello", 13.75, 100.5], "the trimmed caption, latitude, longitude");
+
+    resetFakeNeon();
+    script();
+    const refused = makeEnv();
+    const tooLong = await worker.fetch(await uploadRequest([...where(), ...photos(2), ["caption", "x".repeat(501)]]), refused.env);
+    assert.equal(tooLong.status, 400);
+    assert.deepEqual(await tooLong.json(), { error: "caption exceeds 500 characters" });
+    assert.equal(putsOf(refused.bucket).length, 0, "nothing is stored");
+    assert.equal(recorded(/INSERT INTO feed_videos/).length, 0);
+  });
+});
