@@ -79,7 +79,7 @@ Marauders/
 │   └── fastlane/           # lanes: test, build, beta
 ├── backend/                # Cloudflare Worker (TypeScript)
 │   ├── src/                # index.ts (router), routes/, auth/, db/, audio/, media/
-│   ├── sql/                # schema, seed, migrations 001–027
+│   ├── sql/                # schema, seed, migrations 001–028
 │   ├── scripts/            # deploy, dev, migrate, db:purge, reports (งานของเจ้าของ: ดูรายงาน ลบ แบน), HLS, test-*; lib/ (targets, migrations, deploy, r2, purge, reports) — ทุกตัวระบุ --env
 │   ├── test/               # authDev, comments, commentsRoutes, likes, follows, followLists, friendLocations, health tests + fakes (users, neon); moderation/ (hidden rule, report, block, deny list); chat/ (send, read, the mutual rule, blocks, voice messages); scripts/ (tests of the scripts, reports.test.mjs included, and the environment guards)
 │   ├── environments.json   # ตารางของ staging และ production (Worker, URL, bucket, ไฟล์ vars, phrase ยืนยัน)
@@ -109,7 +109,7 @@ backend กำหนดไว้ 2 environment: **staging** (ทดลอง, de
 cd backend
 npm install
 cp .dev.vars.example .dev.vars.staging   # ใส่ DATABASE_URL (ของ staging), JWT_SIGNING_SECRET, APPLE_CLIENT_ID, DEV_LOGIN_SECRET สำหรับ npm run dev / db:migrate / deploy (APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY ใช้ตอนลบบัญชีเท่านั้น ไม่ใส่ก็รันได้)
-npm run db:migrate -- --env staging      # รัน migration ใน backend/sql/ (001–027 ยกเว้น 004 ที่ล้างข้อมูล รันเองเมื่อจำเป็น) และบันทึกใน schema_migrations
+npm run db:migrate -- --env staging      # รัน migration ใน backend/sql/ (001–028 ยกเว้น 004 ที่ล้างข้อมูล รันเองเมื่อจำเป็น) และบันทึกใน schema_migrations
 ```
 
 หรือรัน SQL ใน Neon SQL Editor ตามไฟล์ใน `backend/sql/` ทีละไฟล์
