@@ -234,22 +234,24 @@ describe("photo_urls in the feed statements", () => {
   });
 
   it("insertFeedVideoWritesThePhotoListInBothStatementsAndNothingForAClip", async () => {
+    // The fake never parses SQL, so the slot of `photo_urls` is pinned twice: in the column list, and by the position of
+    // the bound value. The values are bound in this order: stream URL 0, owner 1, author name 2, caption 3, latitude 4,
+    // longitude 5, owner 6, audio 7, photo list 8, then the upload key 9 when there is one.
     for (const uploadKey of [null, KEY]) {
+      const columnListEnd =
+        uploadKey === null ? /audio_assessment, photo_urls \) VALUES/ : /audio_assessment, photo_urls, upload_key \)/;
       resetFakeNeon();
       respondWith(() => [row({ photo_urls: [U1, U2] })]);
       const item = await insertFeedVideo(DB, U1, 1, 2, OWNER, "", null, uploadKey, [U1, U2]);
-      assert.match(flat(queries[0].text), /INSERT INTO feed_videos \([^)]*photo_urls[^)]*\)/);
+      assert.match(flat(queries[0].text), columnListEnd);
       assert.match(flat(queries[0].text), /RETURNING [^]*photo_urls/);
-      assert.ok(queries[0].values.includes(JSON.stringify([U1, U2])), "the list is one JSON text value");
+      assert.equal(queries[0].values[8], JSON.stringify([U1, U2]), "the list is one JSON text value, in the photo_urls slot");
       assert.deepEqual(item.photoURLs, [U1, U2]);
 
       resetFakeNeon();
       respondWith(() => [row({ stream_url: CLIP_URL })]);
       const clip = await insertFeedVideo(DB, CLIP_URL, 1, 2, OWNER, "", null, uploadKey);
-      assert.ok(
-        !queries[0].values.some((value) => typeof value === "string" && value.startsWith("[")),
-        "a clip writes no list: the column gets SQL NULL",
-      );
+      assert.equal(queries[0].values[8], null, "a clip binds a real SQL NULL");
       assert.equal(clip.photoURLs, null);
     }
   });
