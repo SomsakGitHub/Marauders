@@ -375,6 +375,11 @@ const addPhotoPost = (config) => (db) => {
 test("remove of a photo post tries every one of its photos, each alone, then the row", async () => {
   const w = world("staging", { mutate: addPhotoPost(ENVIRONMENTS.staging) });
   await removeReported({ sql: w.sql, config: w.config, number: "8", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log });
+  // The fake returns `photo_urls` whether or not the statement asks for it, so the SELECT's own text is pinned: one without
+  // `v.photo_urls` would see only the first photo (it is also `stream_url`) in production.
+  const select = w.statements.find(({ text }) => text.startsWith("SELECT r.id, r.target_video_id"));
+  assert.ok(select, "remove reads the report with its SELECT");
+  assert.match(select.text, /v\.photo_urls/);
   assert.deepEqual(w.deletions.map((entry) => entry.key), [1, 2, 3].map((n) => `photos/${PHOTO_POST}/0${n}.jpg`));
   assert.ok(!w.db.clips.some((clip) => clip.id === PHOTO_POST));
 });

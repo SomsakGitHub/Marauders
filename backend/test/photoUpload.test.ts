@@ -97,10 +97,14 @@ describe("parsePhotoFiles", () => {
   });
 
   it("refusesWhatDoesNotStartWithTheJpegSignatureWhateverItDeclares", async () => {
-    const png = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0)], "p.png", { type: "image/png" });
+    const png = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0)], "p.png", { type: "image/jpeg" });
     const lie = new File([new TextEncoder().encode("hello")], "p.jpg", { type: "image/jpeg" });
     const tooShort = new File([Uint8Array.of(0xff, 0xd8)], "p.jpg", { type: "image/jpeg" });
-    for (const bad of [png, lie, tooShort]) {
+    // The signature is FF D8 FF and every one of the three bytes is read: each of these has the other two right.
+    const wrongFirstByte = new File([Uint8Array.of(0x00, 0xd8, 0xff, 0x00)], "p.jpg", { type: "image/jpeg" });
+    const wrongSecondByte = new File([Uint8Array.of(0xff, 0x00, 0xff, 0x00)], "p.jpg", { type: "image/jpeg" });
+    const wrongThirdByte = new File([Uint8Array.of(0xff, 0xd8, 0x00, 0x00)], "p.jpg", { type: "image/jpeg" });
+    for (const bad of [png, lie, tooShort, wrongFirstByte, wrongSecondByte, wrongThirdByte]) {
       assert.equal(await refusal([jpeg(), bad]), "photo must be a JPEG");
     }
   });
@@ -125,6 +129,7 @@ describe("the media key of a photo", () => {
       `photos/${FOLDER.toUpperCase()}/01.jpg`,
       `photos/${FOLDER}.jpg`,
       `photos/${FOLDER}/01.jpg/more`,
+      `x/photos/${FOLDER}/01.jpg`,
       "photos//01.jpg",
       "photos/not-a-uuid/01.jpg",
       `chat-audio/${FOLDER}.m4a`,
@@ -350,6 +355,8 @@ describe("POST /v1/videos with photos", () => {
       assert.deepEqual(put.options, {
         httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=31536000, immutable" },
       });
+      // The key the upload makes must be one the media route serves, or the photo would be stored and never shown.
+      assert.doesNotThrow(() => assertMediaObjectKey(put.key), put.key);
     }
     const urls = puts.map((put) => media(put.key));
     const insert = recorded(/INSERT INTO feed_videos/)[0];
@@ -378,7 +385,7 @@ describe("POST /v1/videos with photos", () => {
   });
 
   it("whatIsNotAValidPostIsRefusedWithNothingStored", async () => {
-    const png = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0)], "p.png", { type: "image/png" });
+    const png = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0)], "p.png", { type: "image/jpeg" });
     const clip = new File([new Uint8Array(16)], "clip.mov", { type: "video/quicktime" });
     const cases: Array<[string, () => Part[], string]> = [
       ["eleven photos", () => photos(11), "at most 10 photos"],
@@ -438,6 +445,10 @@ describe("POST /v1/videos with photos", () => {
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: "storage write failed" });
     assert.equal(bucket.objects.size, 0, "photos 1 and 2 are gone");
+    // The third put threw before the bucket recorded it, and the fourth photo was never tried: two were written, and they
+    // go in one call, in order, as after a failed insert.
+    assert.equal(putsOf(bucket).length, 2);
+    assert.deepEqual(deletesOf(bucket), [putsOf(bucket).map((put) => put.key)], "one call with the two keys that were written");
     assert.equal(recorded(/INSERT INTO feed_videos/).length, 0);
   });
 
@@ -580,14 +591,16 @@ describe("DELETE /v1/videos/:id", () => {
   it("aWrongValueInTheColumnNeverBreaksTheDeleteAndOnlyStringEntriesAreUsed", async () => {
     // The row is already gone when its photos are read, so a value the database should never hold must not stop the
     // files from being removed: a value that is not a list adds no key, and a list adds the keys of its string entries.
-    const [first, second] = photoKeys(FOLDER, 2);
+    const [first, second, third] = photoKeys(FOLDER, 3);
     const cases: Array<[unknown, string | string[]]> = [
       [null, first],
       [{}, first],
       ["x", first],
       [7, first],
       [[], first],
-      [[media(first), 7, null, {}, [media(second)], media(second)], [first, second]],
+      // A list inside the list is not a URL, and `third` appears nowhere else: a reader that flattened the nested list would
+      // delete it.
+      [[media(first), 7, null, {}, [media(third)], media(second)], [first, second]],
     ];
     for (const [value, deleted] of cases) {
       resetFakeNeon();
@@ -596,6 +609,7 @@ describe("DELETE /v1/videos/:id", () => {
       const res = await worker.fetch(await deleteRequest(POST_ID), env);
       assert.equal(res.status, 200, JSON.stringify(value));
       assert.deepEqual(deletesOf(bucket), [deleted], JSON.stringify(value));
+      assert.ok(!deletesOf(bucket).flat().includes(third), `${JSON.stringify(value)}: the key inside a nested list is not deleted`);
     }
   });
 });

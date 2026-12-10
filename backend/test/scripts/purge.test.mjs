@@ -114,7 +114,17 @@ test("a photo post is purged with every one of its photos", async () => {
   const { input, deletions } = fixture("staging", {
     extraRows: [{ id: "4", stream_url: photo(1), photo_urls: [photo(1), photo(2), photo(3)] }],
   });
-  const result = await purgeVideos(input);
+  // The fixture's fake answers every SELECT with the same rows, whatever columns the statement names, so the text of the
+  // SELECT that picks the rows is read here: one without `photo_urls` would leave every photo after the first in the bucket.
+  const selects = [];
+  const sql = (strings, ...values) => {
+    const text = strings.join("?").replace(/\s+/g, " ").trim();
+    if (/^SELECT/i.test(text)) selects.push(text);
+    return input.sql(strings, ...values);
+  };
+  const result = await purgeVideos({ ...input, sql });
+  assert.equal(selects.length, 1, "one SELECT picks the rows to delete");
+  assert.match(selects[0], /photo_urls/);
   assert.deepEqual(deletions.slice(-3).map((entry) => entry.key), [1, 2, 3].map((n) => `photos/${folder}/0${n}.jpg`));
   assert.equal(result.keys, 202 + 3);
 });

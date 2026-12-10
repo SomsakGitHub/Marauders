@@ -52,8 +52,8 @@ export function mediaKeyFromStreamUrl(streamUrl) {
 
 /**
  * Every object a feed row can own: the MP4, or an HLS master playlist plus up to 200 segments (201 deletes), or every
- * photo of a photo post. `photoUrls` is the row's `photo_urls`: NULL for a clip (and missing from a row read before
- * migration 028), otherwise the photos in display order. A photo post's `stream_url` is its first photo, so that key is
+ * photo of a photo post. `photoUrls` is the row's `photo_urls`: NULL for a clip (and undefined when a caller passes only
+ * the stream URL), otherwise the photos in display order. A photo post's `stream_url` is its first photo, so that key is
  * listed once. A URL outside `/v1/media/` owns no object, whether it is the stream URL or a photo.
  */
 export function keysToDeleteForRow(streamUrl, photoUrls) {
