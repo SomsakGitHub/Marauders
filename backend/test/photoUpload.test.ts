@@ -165,3 +165,92 @@ describe("GET /v1/media/photos/…", () => {
     assert.deepEqual(bucket.calls, []);
   });
 });
+
+/** The columns a stored post's card is read from, as the database would return them. */
+function row(overrides: Record<string, unknown> = {}) {
+  return {
+    id: POST_ID,
+    stream_url: U1,
+    latitude: 13.75,
+    longitude: 100.5,
+    country: "TH",
+    author_name: "@alice",
+    avatar_url: null,
+    caption: "",
+    audio_assessment: null,
+    like_count: 0,
+    comment_count: 0,
+    ...overrides,
+  };
+}
+
+describe("photo_urls in the feed statements", () => {
+  beforeEach(() => resetFakeNeon());
+
+  it("everyListStatementSelectsPhotoUrlsAndAnswersThemAsPhotoURLs", async () => {
+    const answer = [row({ photo_urls: [U1, U2] }), row({ id: WINNER_ID, stream_url: CLIP_URL })];
+    for (const run of [
+      () => listFeedVideos(DB, 20, null),
+      () => listFeedVideos(DB, 20, CURSOR),
+      () => listUserFeedVideos(DB, OWNER, 20),
+    ]) {
+      resetFakeNeon();
+      respondWith(() => answer);
+      const items = await run();
+      assert.match(flat(queries[0].text), /v\.audio_assessment, v\.photo_urls, u\.country/);
+      assert.deepEqual(items.map((item) => item.photoURLs), [[U1, U2], null]);
+    }
+  });
+
+  it("findFeedVideoByUploadKeySelectsPhotoUrls", async () => {
+    respondWith(() => [row({ photo_urls: [U1, U2] })]);
+    const item = await findFeedVideoByUploadKey(DB, OWNER, KEY);
+    assert.match(flat(queries[0].text), /v\.audio_assessment, v\.photo_urls FROM feed_videos v/);
+    assert.deepEqual(item?.photoURLs, [U1, U2]);
+    assert.equal(item?.postedByViewer, true);
+  });
+
+  it("aRowWithoutTheColumnANullAndAWrongShapeAreAClip", async () => {
+    for (const value of [undefined, null, {}, "x", 7, []]) {
+      resetFakeNeon();
+      respondWith(() => [row({ photo_urls: value })]);
+      const [item] = await listFeedVideos(DB, 20, null);
+      assert.equal(item.photoURLs, null, JSON.stringify(value));
+    }
+  });
+
+  it("aPhotoUrlThatIsNotHttpsFailsTheRowLikeABadStreamUrl", async () => {
+    respondWith(() => [row({ photo_urls: [U1, "http://api.test/x.jpg"] })]);
+    await assert.rejects(listFeedVideos(DB, 20, null), FeedValidationError);
+  });
+
+  it("aPhotoUrlEntryThatIsNotAStringFailsTheRow", async () => {
+    // A list of URLs would pass a bare regex test (it is coerced to text), and null would throw a TypeError instead.
+    for (const entry of [7, null, {}, [U1], [U1, U2]]) {
+      resetFakeNeon();
+      respondWith(() => [row({ photo_urls: [U1, entry] })]);
+      await assert.rejects(listFeedVideos(DB, 20, null), FeedValidationError, JSON.stringify(entry));
+    }
+  });
+
+  it("insertFeedVideoWritesThePhotoListInBothStatementsAndNothingForAClip", async () => {
+    for (const uploadKey of [null, KEY]) {
+      resetFakeNeon();
+      respondWith(() => [row({ photo_urls: [U1, U2] })]);
+      const item = await insertFeedVideo(DB, U1, 1, 2, OWNER, "", null, uploadKey, [U1, U2]);
+      assert.match(flat(queries[0].text), /INSERT INTO feed_videos \([^)]*photo_urls[^)]*\)/);
+      assert.match(flat(queries[0].text), /RETURNING [^]*photo_urls/);
+      assert.ok(queries[0].values.includes(JSON.stringify([U1, U2])), "the list is one JSON text value");
+      assert.deepEqual(item.photoURLs, [U1, U2]);
+
+      resetFakeNeon();
+      respondWith(() => [row({ stream_url: CLIP_URL })]);
+      const clip = await insertFeedVideo(DB, CLIP_URL, 1, 2, OWNER, "", null, uploadKey);
+      assert.ok(
+        !queries[0].values.some((value) => typeof value === "string" && value.startsWith("[")),
+        "a clip writes no list: the column gets SQL NULL",
+      );
+      assert.equal(clip.photoURLs, null);
+    }
+  });
+});
