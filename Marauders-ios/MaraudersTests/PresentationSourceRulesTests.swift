@@ -139,4 +139,22 @@ struct PresentationSourceRulesTests {
             "these counts swap their digits, add .contentTransition(.numericText(value:)): lines \(offenders.map { $0 + 1 })"
         )
     }
+
+    /// The like is a lightning bolt, not a heart (docs/adr/019-like-bolt.md). The rail's button, the icon its Large
+    /// Content Viewer shows and the double tap's burst each name a bolt symbol and none names a heart one; no render
+    /// sees the last two.
+    @Test func theLikeIsABoltInEveryPlaceThatDrawsIt() throws {
+        let drawn = [
+            "FeedClipActionRail.swift": ["\"bolt.fill\""],
+            "FeedHeartBurstLayer.swift": ["\"bolt.fill\""],
+            "FeedLikeHeart.swift": ["\"bolt\"", "\"bolt.fill\""],
+        ]
+        let files = try presentationFiles()
+        for (name, symbols) in drawn.sorted(by: { $0.key < $1.key }) {
+            let file = try #require(files.first { $0.lastPathComponent == name }, "no \(name)")
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for symbol in symbols { #expect(text.contains(symbol), "\(name) does not name \(symbol)") }
+            #expect(!text.contains("\"heart"), "\(name) still names a heart symbol")
+        }
+    }
 }

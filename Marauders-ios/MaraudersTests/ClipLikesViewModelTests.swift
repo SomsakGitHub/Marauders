@@ -445,7 +445,7 @@ struct ClipLikesViewModelTests {
         #expect(repository.calls.isEmpty)
     }
 
-    /// A run of hearts on a clip the viewer has just liked sends the one like, not one per heart.
+    /// A run of double taps on a clip the viewer has just liked sends the one like, not one per double tap.
     @Test func moreDoubleTapsAfterALikeSendNothingMore() async {
         let (viewModel, repository) = makeSUT([.success(ClipLikeState(liked: true, count: 4))])
         let request = Gate()
@@ -464,7 +464,7 @@ struct ClipLikesViewModelTests {
         #expect(viewModel.state(for: clip) == ClipLikeState(liked: true, count: 4))
     }
 
-    /// The viewer took the like back with the heart and double-tapped before the Worker answered: the clip ends liked.
+    /// The viewer took the like back with the bolt and double-tapped before the Worker answered: the clip ends liked.
     @Test func aDoubleTapWhileAnUnlikeIsOutLikesTheClipAgain() async {
         let (viewModel, repository) = makeSUT([
             .success(ClipLikeState(liked: false, count: 4)),

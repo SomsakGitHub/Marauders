@@ -6,11 +6,11 @@
 import SwiftUI
 
 /// The app's look is one champagne gold on black (docs/adr/016-luxury-theme.md), with a little of Instagram's
-/// vocabulary in it: a story ring around an avatar and an outline heart (docs/adr/017-luxury-with-instagram.md). Its
-/// colours are here, so changing the brand is a change of this file, of the `AccentColor` asset (`BrandPaletteTests`
-/// holds the two together) and of the app icon.
+/// vocabulary in it: a story ring around an avatar and a like that is an outline until it is liked
+/// (docs/adr/017-luxury-with-instagram.md). Its colours are here, so changing the brand is a change of this file, of
+/// the `AccentColor` asset (`BrandPaletteTests` holds the two together) and of the app icon.
 extension Color {
-    /// The accent: the fill of a gold button and of the viewer's chat bubbles, the liked heart, the "+" on an author's
+    /// The accent: the fill of a gold button and of the viewer's chat bubbles, the liked bolt, the "+" on an author's
     /// avatar and the ring around an avatar. 10:1 on black. A label on it is `onBrandGold`: white is 2.1:1.
     static let brandGold = Color(red: 208 / 255, green: 176 / 255, blue: 113 / 255)
 

@@ -5,15 +5,16 @@
 
 import SwiftUI
 
-/// A big heart a double tap leaves on the clip.
+/// A big bolt a double tap leaves on the clip. The types here keep the names they had when the icon was a heart
+/// (docs/adr/019-like-bolt.md).
 struct FeedHeartBurst: Identifiable, Equatable {
-    /// How long a heart takes to pop in, rise and fade; the feed drops it after that.
+    /// How long a bolt takes to pop in, rise and fade; the feed drops it after that.
     static let duration: TimeInterval = 1
 
     let id = UUID()
     /// Where the finger was, in the feed's own coordinates.
     let location: CGPoint
-    /// A slight tilt either way, so a run of hearts does not stand in a straight row.
+    /// A slight tilt either way, so a run of bolts does not stand in a straight row.
     let tilt: Angle
 
     init(location: CGPoint, tilt: Angle = .degrees(.random(in: -25...25))) {
@@ -22,8 +23,8 @@ struct FeedHeartBurst: Identifiable, Equatable {
     }
 }
 
-/// The hearts double taps leave on the clip, as on TikTok: each pops in where the finger was, tilted a little, then
-/// floats up and fades. Touches pass through to the feed, and VoiceOver skips it: the rail's heart says the same.
+/// The bolts double taps leave on the clip, as on TikTok: each pops in where the finger was, tilted a little, then
+/// floats up and fades. Touches pass through to the feed, and VoiceOver skips it: the rail's bolt says the same.
 struct FeedHeartBurstLayer: View {
     let bursts: [FeedHeartBurst]
 
@@ -52,15 +53,15 @@ private struct FeedHeartBurstView: View {
     }
 
     var body: some View {
-        // With Reduce Motion the heart only fades in and out.
+        // With Reduce Motion the bolt only fades in and out.
         let still = reduceMotion
-        Image(systemName: "heart.fill")
+        Image(systemName: "bolt.fill")
             .font(.system(size: 100))
             .foregroundStyle(Color.brandGold.gradient)
             .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
             .rotationEffect(tilt)
-            .keyframeAnimator(initialValue: Frame(), trigger: isShown) { heart, frame in
-                heart
+            .keyframeAnimator(initialValue: Frame(), trigger: isShown) { bolt, frame in
+                bolt
                     .scaleEffect(still ? 1 : frame.scale)
                     .offset(y: still ? 0 : frame.rise)
                     .opacity(frame.opacity)

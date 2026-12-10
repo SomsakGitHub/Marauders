@@ -154,7 +154,7 @@ final class VerticalFeedPagingView: UIView {
 extension VerticalFeedPagingView: UIScrollViewDelegate {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         // A swipe starts the taps afresh: a tap still waiting for a second one does not pause the clip being swiped
-        // away from, and hearts do not run on into the next clip.
+        // away from, and bolts do not run on into the next clip.
         waitingTap?.cancel()
         waitingTap = nil
         taps = FeedTapSequence()

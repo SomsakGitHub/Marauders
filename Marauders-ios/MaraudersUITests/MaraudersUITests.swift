@@ -812,6 +812,11 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(like.label, "Like")
         XCTAssertEqual(like.value as? String, "0")
+        // The floor is the heart's button (27 × 42.3 pt) less a point, so a narrower icon cannot shrink the tap target
+        // unnoticed. The bolt's button measures 27 × 55 pt at `.title`; at `.title2` it was 21.3 pt wide and this
+        // failed, which is why the icon is `.title` (docs/adr/019-like-bolt.md).
+        XCTAssertGreaterThanOrEqual(like.frame.width, 26, "the like button is \(like.frame.size)")
+        XCTAssertGreaterThanOrEqual(like.frame.height, 41, "the like button is \(like.frame.size)")
 
         like.tap()
         XCTAssertTrue(waitUntilLabel(like, is: "Unlike"), app.debugDescription)
@@ -854,8 +859,8 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(waitUntilLabel(like, is: "Unlike"), app.debugDescription)
     }
 
-    /// The Worker rejects the session on the like itself: the viewer is signed out, the heart is empty again, and the
-    /// next tap is a guest's.
+    /// The Worker rejects the session on the like itself: the viewer is signed out, the bolt is an outline again, and
+    /// the next tap is a guest's.
     @MainActor
     func testARejectedSessionOnALikeSignsTheViewerOutAndTakesTheLikeBack() throws {
         let app = launchApp(extraArguments: ["UITEST_REJECTED_SESSION"])
@@ -869,7 +874,7 @@ final class MaraudersUITests: XCTestCase {
             app.descendants(matching: .any)["upload.signInRequired"].waitForExistence(timeout: 15), app.debugDescription
         )
 
-        // The feed has reloaded for the guest: the heart is empty and a tap asks to sign in.
+        // The feed has reloaded for the guest: the bolt is an outline and a tap asks to sign in.
         app.tabBars.buttons["Feed"].tap()
         XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(waitUntilLabel(like, is: "Like"), app.debugDescription)

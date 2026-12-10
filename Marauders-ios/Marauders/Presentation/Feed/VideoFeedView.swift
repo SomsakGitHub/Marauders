@@ -80,9 +80,9 @@ struct VideoFeedView: View {
     /// The clip last logged as playing, so a stall, a loop or a pause on the same clip does not log it again.
     @State private var lastLoggedPlayingClipID: UUID?
     @State private var playerEngine: FeedPlayerEngine
-    /// The hearts double taps have left on the clip that are still fading.
+    /// The bolts double taps have left on the clip that are still fading.
     @State private var heartBursts: [FeedHeartBurst] = []
-    /// Goes up each time the viewer likes a clip here: the rail's heart bounces and the phone gives a light tap.
+    /// Goes up each time the viewer likes a clip here: the rail's bolt bounces and the phone gives a light tap.
     @State private var likePops = 0
 
     init(
@@ -396,7 +396,7 @@ struct VideoFeedView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
                 }
 
-                // Laid out like the pager, over the whole screen, so a heart lands where the finger was.
+                // Laid out like the pager, over the whole screen, so a bolt lands where the finger was.
                 FeedHeartBurstLayer(bursts: heartBursts)
                     .ignoresSafeArea()
             }
@@ -479,8 +479,8 @@ struct VideoFeedView: View {
         likes.toggle(clip)
     }
 
-    /// A double tap on the clip likes it, as on TikTok, with a big heart where the finger was. It never takes a like
-    /// back, and every further quick tap adds another heart.
+    /// A double tap on the clip likes it, as on TikTok, with a big bolt where the finger was. It never takes a like
+    /// back, and every further quick tap adds another bolt.
     private func likeByDoubleTap(at point: CGPoint, using likes: ClipLikesViewModel) {
         guard let clip = currentVideo else { return }
         guard isSignedIn else { askGuestToSignIn(); return }

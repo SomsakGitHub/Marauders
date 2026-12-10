@@ -29,7 +29,7 @@ struct FeedClipActionRail: View {
     /// What the viewer sees on the like button. Without it, or without `onToggleLike`, the rail has no like button.
     var like: ClipLikeState? = nil
     var onToggleLike: (() -> Void)? = nil
-    /// Goes up each time the viewer likes the clip, from the heart or a double tap: the heart bounces then.
+    /// Goes up each time the viewer likes the clip, from the bolt or a double tap: the bolt bounces then.
     var likePops = 0
     /// Whether the viewer follows the clip's author. Without it, or without `onFollowAuthor`, the avatar has no "+": the
     /// clip is the viewer's own, or the feed comes from a Worker that predates follows.
@@ -116,7 +116,7 @@ struct FeedClipActionRail: View {
             if let like, let onToggleLike {
                 Button(action: onToggleLike) {
                     VStack(spacing: 4) {
-                        // An outline in white until the viewer likes the clip, then a filled gold heart.
+                        // An outline in white until the viewer likes the clip, then a filled gold bolt.
                         FeedLikeHeart(liked: like.liked)
                             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                             .symbolEffect(.bounce, value: likePops)
@@ -137,7 +137,7 @@ struct FeedClipActionRail: View {
                     Label {
                         like.liked ? Text("Unlike") : Text("Like")
                     } icon: {
-                        Image(systemName: "heart.fill")
+                        Image(systemName: "bolt.fill")
                     }
                 }
             }
