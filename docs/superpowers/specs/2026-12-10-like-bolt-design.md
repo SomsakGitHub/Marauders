@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10  
 **Size:** a small change (three symbol names, one source rule, one re-measured test, docs).  
-**Status:** approved by the owner on 2026-12-10 ("อนุมัติ") and built in the working tree the same day, **not committed**. The size step this design left to the builder's look is `.title`, one step above the heart's `.title2`, and the 27 pt minimum width the plan expected is not in the code: see [ADR-019](../../adr/019-like-bolt.md). The try-out below was made in a scratch copy of the tree.
+**Status:** approved by the owner on 2026-12-10 ("อนุมัติ"), built the same day and committed as `45f2df8`. The size step this design left to the builder's look is `.title`, one step above the heart's `.title2`, and the 27 pt minimum width the plan expected is not in the code: see [ADR-019](../../adr/019-like-bolt.md). The try-out below was made in a scratch copy of the tree.
 
 ## Intent
 
