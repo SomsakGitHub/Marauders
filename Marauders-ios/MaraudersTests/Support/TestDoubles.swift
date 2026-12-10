@@ -125,10 +125,13 @@ final class StubUserProfileRepository: UserProfileRepository, @unchecked Sendabl
     var publicResult: Result<PublicUserProfile, Error>?
     var updateHandleResult: Result<String, Error>?
     var updateAvatarResult: Result<URL, Error>?
+    /// What a "ready for sex" change answers; without one the answer is the status that was asked for.
+    var setReadyForSexResult: Result<Bool, Error>?
     private(set) var fetchCount = 0
     private(set) var deletedIDs: [UUID] = []
     private(set) var requestedHandles: [String] = []
     private(set) var updatedHandles: [String] = []
+    private(set) var requestedReadiness: [Bool] = []
     private(set) var updatedAvatars: [(imageData: Data, mimeType: String)] = []
 
     init(result: Result<UserProfile, Error>) {
@@ -167,6 +170,14 @@ final class StubUserProfileRepository: UserProfileRepository, @unchecked Sendabl
     func deleteClip(id: UUID) async throws {
         deletedIDs.append(id)
         try deleteResult.get()
+    }
+
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool {
+        requestedReadiness.append(isReady)
+        if let setReadyForSexResult {
+            return try setReadyForSexResult.get()
+        }
+        return isReady
     }
 }
 

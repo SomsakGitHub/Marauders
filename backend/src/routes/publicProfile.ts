@@ -55,6 +55,7 @@ export async function handlePublicProfileGet(
       handle: account.handle,
       country: account.country,
       avatarURL: account.avatarURL,
+      readyForSex: account.readyForSex,
       videoCount: account.videoCount,
       followerCount: account.followerCount,
       followingCount: account.followingCount,

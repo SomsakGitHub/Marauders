@@ -11,4 +11,6 @@ protocol UserProfileRepository: Sendable {
     func updateHandle(_ handle: String) async throws -> String
     func updateAvatar(imageData: Data, mimeType: String) async throws -> URL
     func deleteClip(id: UUID) async throws
+    /// Turns the signed-in user's "ready for sex" status on or off and returns the status as the server has it afterwards.
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool
 }

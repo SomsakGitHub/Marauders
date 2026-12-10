@@ -363,6 +363,134 @@ struct UserProfileAPIClientTests {
             _ = try await client.updateHandle("bad handle")
         }
     }
+
+    // MARK: - Ready for sex
+
+    private func scripted(_ payload: String, statusCode: Int = 200) -> RecordingTransport {
+        RecordingTransport([.success(HTTPClientResponse(data: Data(payload.utf8), statusCode: statusCode))])
+    }
+
+    @Test func fetchProfileDecodesReadyForSex() async throws {
+        let payload = #"{"handle":"@me","readyForSex":true,"videoCount":0,"videos":[]}"#
+
+        let profile = try await UserProfileAPIClient(
+            client: scripted(payload), authorization: Self.authorization
+        ).fetchProfile()
+
+        #expect(profile.readyForSex)
+    }
+
+    /// A Worker that predates the status sends no key, and a user who never turned it on gets false: both are off.
+    @Test func aProfileWithoutTheStatusIsOff() async throws {
+        for payload in [
+            #"{"handle":"@me","videoCount":0,"videos":[]}"#,
+            #"{"handle":"@me","readyForSex":false,"videoCount":0,"videos":[]}"#,
+        ] {
+            let profile = try await UserProfileAPIClient(
+                client: scripted(payload), authorization: Self.authorization
+            ).fetchProfile()
+
+            #expect(!profile.readyForSex, "\(payload)")
+        }
+    }
+
+    @Test func fetchPublicProfileDecodesReadyForSex() async throws {
+        let payload = #"{"handle":"@friend","readyForSex":true,"videoCount":0,"videos":[]}"#
+
+        let profile = try await UserProfileAPIClient(client: scripted(payload), authorization: nil)
+            .fetchPublicProfile(handle: "@friend")
+
+        #expect(profile.readyForSex)
+    }
+
+    @Test func aPublicProfileWithoutTheStatusIsOff() async throws {
+        for payload in [
+            #"{"handle":"@friend","videoCount":0,"videos":[]}"#,
+            #"{"handle":"@friend","readyForSex":false,"videoCount":0,"videos":[]}"#,
+        ] {
+            let profile = try await UserProfileAPIClient(client: scripted(payload), authorization: nil)
+                .fetchPublicProfile(handle: "@friend")
+
+            #expect(!profile.readyForSex, "\(payload)")
+        }
+    }
+
+    /// Only the status goes, so a handle changed on another device is not undone by a stale copy of it.
+    @Test func setReadyForSexSendsOnlyTheStatusAndAnswersTheSavedOne() async throws {
+        let transport = scripted(#"{"handle":"@me","readyForSex":true}"#)
+        let client = UserProfileAPIClient(client: transport, authorization: Self.authorization)
+
+        let saved = try await client.setReadyForSex(true)
+
+        #expect(saved)
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.path().hasSuffix("/v1/users/me") == true)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let sent = try sentBody(of: request)
+        #expect(sent.count == 1)
+        #expect(sent["readyForSex"] as? Bool == true)
+    }
+
+    /// Turning it off sends a false that is there, which is not the same as a key that is left out.
+    @Test func setReadyForSexSendsFalseToTurnItOff() async throws {
+        let transport = scripted(#"{"handle":"@me","readyForSex":false}"#)
+        let client = UserProfileAPIClient(client: transport, authorization: Self.authorization)
+
+        let saved = try await client.setReadyForSex(false)
+
+        #expect(!saved)
+        let sent = try sentBody(of: try #require(transport.requests.first))
+        #expect(sent.count == 1)
+        #expect(sent["readyForSex"] as? Bool == false)
+    }
+
+    @Test func setReadyForSexThrowsWhenUnauthenticated() async {
+        let transport = scripted("{}")
+        let client = UserProfileAPIClient(client: transport, authorization: nil)
+
+        await #expect(throws: UserProfileAPIError.notAuthenticated) {
+            _ = try await client.setReadyForSex(true)
+        }
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test func setReadyForSexMapsAnExpiredSession() async {
+        let client = UserProfileAPIClient(
+            client: scripted("{}", statusCode: 401), authorization: Self.authorization)
+
+        await #expect(throws: UserProfileAPIError.notAuthenticated) {
+            _ = try await client.setReadyForSex(true)
+        }
+    }
+
+    @Test func setReadyForSexMapsAnyOtherFailureToItsStatus() async {
+        for status in [400, 500] {
+            let client = UserProfileAPIClient(
+                client: scripted("{}", statusCode: status), authorization: Self.authorization)
+
+            await #expect(throws: UserProfileAPIError.serverError(status)) {
+                _ = try await client.setReadyForSex(true)
+            }
+        }
+    }
+
+    /// An answer that is not JSON, or that has no status in it, is never taken for "off".
+    @Test func setReadyForSexRejectsAnAnswerItCannotRead() async {
+        for payload in ["not json", #"{"handle":"@me"}"#] {
+            let client = UserProfileAPIClient(client: scripted(payload), authorization: Self.authorization)
+
+            await #expect(throws: UserProfileAPIError.invalidResponse) {
+                _ = try await client.setReadyForSex(true)
+            }
+        }
+    }
+
+    private func sentBody(of request: URLRequest) throws -> [String: Any] {
+        let body = try #require(request.httpBody)
+        return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
 }
 
 private struct UserProfileTestAuthorization: APIAuthorization {

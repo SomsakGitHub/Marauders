@@ -22,6 +22,9 @@ final class ProfileViewModel {
     private(set) var handleErrorMessage: String?
     private(set) var avatarErrorMessage: String?
     private(set) var isUpdatingAvatar = false
+    private(set) var readyForSexErrorMessage: String?
+    /// A save of the "ready for sex" status is out: its switch stays off until it answers.
+    private(set) var isUpdatingReadyForSex = false
 
     /// Bumped whenever the session ends, so a request that was still out then can tell its answer is stale.
     private var sessionGeneration = 0
@@ -41,17 +44,20 @@ final class ProfileViewModel {
     private let deleteClip: DeleteUserClipUseCase
     private let changeHandle: UpdateUserHandleUseCase
     private let changeAvatar: UpdateAvatarUseCase
+    private let changeReadyForSex: SetReadyForSexUseCase
 
     init(
         loadProfile: LoadUserProfileUseCase,
         deleteClip: DeleteUserClipUseCase,
         updateHandle: UpdateUserHandleUseCase,
-        updateAvatar: UpdateAvatarUseCase
+        updateAvatar: UpdateAvatarUseCase,
+        setReadyForSex: SetReadyForSexUseCase
     ) {
         self.loadProfile = loadProfile
         self.deleteClip = deleteClip
         self.changeHandle = updateHandle
         self.changeAvatar = updateAvatar
+        self.changeReadyForSex = setReadyForSex
     }
 
     var clips: [FeedVideo] {
@@ -72,6 +78,10 @@ final class ProfileViewModel {
 
     func clearAvatarError() {
         avatarErrorMessage = nil
+    }
+
+    func clearReadyForSexError() {
+        readyForSexErrorMessage = nil
     }
 
     func loadIfNeeded() async {
@@ -116,7 +126,23 @@ final class ProfileViewModel {
             videoCount: profile.videoCount,
             videos: profile.videos,
             followerCount: profile.followerCount,
-            followingCount: followingCount
+            followingCount: followingCount,
+            readyForSex: profile.readyForSex
+        )
+    }
+
+    private static func profile(_ profile: UserProfile, readyForSex: Bool) -> UserProfile {
+        UserProfile(
+            handle: profile.handle,
+            country: profile.country,
+            avatarURL: profile.avatarURL,
+            latitude: profile.latitude,
+            longitude: profile.longitude,
+            videoCount: profile.videoCount,
+            videos: profile.videos,
+            followerCount: profile.followerCount,
+            followingCount: profile.followingCount,
+            readyForSex: readyForSex
         )
     }
 
@@ -131,6 +157,8 @@ final class ProfileViewModel {
         handleErrorMessage = nil
         avatarErrorMessage = nil
         isUpdatingAvatar = false
+        readyForSexErrorMessage = nil
+        isUpdatingReadyForSex = false
     }
 
     private static func userFacingMessage(for error: Error) -> String {
@@ -158,7 +186,8 @@ final class ProfileViewModel {
                     videoCount: current.videoCount,
                     videos: current.videos,
                     followerCount: current.followerCount,
-                    followingCount: current.followingCount
+                    followingCount: current.followingCount,
+                    readyForSex: current.readyForSex
                 )
             }
             handleErrorMessage = nil
@@ -194,7 +223,8 @@ final class ProfileViewModel {
                     videoCount: current.videoCount,
                     videos: current.videos,
                     followerCount: current.followerCount,
-                    followingCount: current.followingCount
+                    followingCount: current.followingCount,
+                    readyForSex: current.readyForSex
                 )
             }
             onAvatarChanged?(url, profile?.handle ?? "")
@@ -204,6 +234,40 @@ final class ProfileViewModel {
             guard generation == sessionGeneration else { return false }
             avatarErrorMessage = Self.userFacingMessage(for: error)
             AppLog.warning("profile", "avatar update failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Turns "ready for sex" on or off; returns true on success. The profile shows the new value at once, so the switch does
+    /// not jump back while the request is out; the Worker's answer is what stays, and a failure turns it back. One save at
+    /// a time: a second is refused while one is out, because their answers could come back in the other order and the
+    /// older one would then be what is shown. Nothing is saved before the profile has loaded. The log never says which way.
+    @discardableResult
+    func setReadyForSex(_ isReady: Bool) async -> Bool {
+        guard !isUpdatingReadyForSex, let current = profile else { return false }
+        let generation = sessionGeneration
+        let before = current.readyForSex
+        isUpdatingReadyForSex = true
+        readyForSexErrorMessage = nil
+        profile = Self.profile(current, readyForSex: isReady)
+        // After a session change the flag belongs to the next session's save, which this one must not free.
+        defer { if generation == sessionGeneration { isUpdatingReadyForSex = false } }
+
+        do {
+            let saved = try await changeReadyForSex.execute(isReady)
+            guard generation == sessionGeneration else { return true }
+            if let shown = profile {
+                profile = Self.profile(shown, readyForSex: saved)
+            }
+            AppLog.info("profile", "status updated")
+            return true
+        } catch {
+            guard generation == sessionGeneration else { return false }
+            if let shown = profile {
+                profile = Self.profile(shown, readyForSex: before)
+            }
+            readyForSexErrorMessage = Self.userFacingMessage(for: error)
+            AppLog.warning("profile", "status update failed: \(error.localizedDescription)")
             return false
         }
     }
@@ -225,7 +289,8 @@ final class ProfileViewModel {
                 videoCount: max(0, current.videoCount - 1),
                 videos: current.videos.filter { $0.id != clip.id },
                 followerCount: current.followerCount,
-                followingCount: current.followingCount
+                followingCount: current.followingCount,
+                readyForSex: current.readyForSex
             )
         } catch {
             guard generation == sessionGeneration else { return }

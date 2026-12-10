@@ -172,6 +172,14 @@ struct PublicProfileScreen: View {
                     .accessibilityIdentifier("publicProfile.country")
             }
 
+            // Shown to everyone who opens the profile, guests too, and only while the account has it on.
+            if viewModel.profile?.readyForSex == true {
+                Text("Ready for sex")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.brandGold)
+                    .accessibilityIdentifier("publicProfile.readyForSex")
+            }
+
             stats
 
             if viewModel.canFollow {

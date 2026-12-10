@@ -36,4 +36,8 @@ struct DefaultUserProfileRepository: UserProfileRepository {
     func deleteClip(id: UUID) async throws {
         try await apiClient.deleteClip(id: id)
     }
+
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool {
+        try await apiClient.setReadyForSex(isReady)
+    }
 }

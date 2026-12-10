@@ -24,7 +24,8 @@ struct ProfileViewModelTests {
             loadProfile: LoadUserProfileUseCase(repository: served),
             deleteClip: DeleteUserClipUseCase(repository: served),
             updateHandle: UpdateUserHandleUseCase(repository: served),
-            updateAvatar: UpdateAvatarUseCase(repository: served, imagePreparer: imagePreparer)
+            updateAvatar: UpdateAvatarUseCase(repository: served, imagePreparer: imagePreparer),
+            setReadyForSex: SetReadyForSexUseCase(repository: served)
         )
         return (viewModel, repository)
     }
@@ -508,6 +509,194 @@ struct ProfileViewModelTests {
 
         #expect(viewModel.profile?.followingCount == 7)
     }
+
+    // MARK: - Ready for sex
+
+    /// The profile says on as soon as the switch is flipped, while the request is still out, so the switch does not jump
+    /// back and forth; what the Worker answers is what stays.
+    @Test func turningItOnShowsItAtOnceAndKeepsWhatTheWorkerAnswers() async {
+        let gate = ProfileRequestGate()
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me")), gate: gate)
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.profile?.readyForSex == false)
+
+        await gate.holdNextRequest()
+        let save = Task { await viewModel.setReadyForSex(true) }
+        await gate.waitUntilHeld()
+        #expect(viewModel.profile?.readyForSex == true)
+        #expect(viewModel.isUpdatingReadyForSex)
+
+        await gate.release()
+        #expect(await save.value)
+        #expect(repository.requestedReadiness == [true])
+        #expect(viewModel.profile?.readyForSex == true)
+        #expect(viewModel.readyForSexErrorMessage == nil)
+        #expect(!viewModel.isUpdatingReadyForSex)
+    }
+
+    @Test func turningItOffSavesFalseAndShowsIt() async {
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me", readyForSex: true)))
+        await viewModel.loadIfNeeded()
+
+        let didSave = await viewModel.setReadyForSex(false)
+
+        #expect(didSave)
+        #expect(repository.requestedReadiness == [false])
+        #expect(viewModel.profile?.readyForSex == false)
+    }
+
+    /// The Worker has the last word: what it answers is what the profile shows, even if that is not what was asked for.
+    @Test func theStatusShownIsWhatTheWorkerAnswers() async {
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me")))
+        repository.setReadyForSexResult = .success(false)
+        await viewModel.loadIfNeeded()
+
+        let didSave = await viewModel.setReadyForSex(true)
+
+        #expect(didSave)
+        #expect(viewModel.profile?.readyForSex == false)
+    }
+
+    @Test func savingItKeepsEverythingElseOnTheProfile() async {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let avatar = URL(string: "https://cdn.example.com/a.jpg")!
+        let (viewModel, _) = makeSUT(
+            result: .success(
+                UserProfile(
+                    handle: "@me", country: "TH", avatarURL: avatar, latitude: 1, longitude: 2, videoCount: 1,
+                    videos: [clip], followerCount: 4, followingCount: 2)
+            ))
+        await viewModel.loadIfNeeded()
+
+        _ = await viewModel.setReadyForSex(true)
+
+        #expect(
+            viewModel.profile
+                == UserProfile(
+                    handle: "@me", country: "TH", avatarURL: avatar, latitude: 1, longitude: 2, videoCount: 1,
+                    videos: [clip], followerCount: 4, followingCount: 2, readyForSex: true))
+    }
+
+    /// Each of these rebuilds the profile, and a rebuild that forgot the status would turn it off on the screen only.
+    @Test func aHandleAvatarClipOrFollowChangeKeepsTheStatus() async {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let (viewModel, _) = makeSUT(
+            result: .success(
+                UserProfile(
+                    handle: "@me", videoCount: 1, videos: [clip], followerCount: 4, followingCount: 2,
+                    readyForSex: true)
+            ))
+        await viewModel.loadIfNeeded()
+
+        _ = await viewModel.updateHandle("@new")
+        #expect(viewModel.profile?.readyForSex == true)
+        _ = await viewModel.updateAvatar(rawImageData: Data([0xAA]))
+        #expect(viewModel.profile?.readyForSex == true)
+        await viewModel.delete(clip)
+        #expect(viewModel.profile?.readyForSex == true)
+        viewModel.applyFollowingCount(3)
+        #expect(viewModel.profile?.readyForSex == true)
+    }
+
+    @Test func aFailedSaveTurnsItBackAndSurfacesAMessage() async {
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me")))
+        repository.setReadyForSexResult = .failure(StubError.feedFailed)
+        await viewModel.loadIfNeeded()
+
+        let didSave = await viewModel.setReadyForSex(true)
+
+        #expect(!didSave)
+        #expect(viewModel.profile?.readyForSex == false)
+        #expect(viewModel.readyForSexErrorMessage == "feed failed")
+        #expect(!viewModel.isUpdatingReadyForSex)
+
+        viewModel.clearReadyForSexError()
+        #expect(viewModel.readyForSexErrorMessage == nil)
+    }
+
+    @Test func aSecondChangeIsRefusedWhileOneIsStillOut() async {
+        let gate = ProfileRequestGate()
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me")), gate: gate)
+        await viewModel.loadIfNeeded()
+        await gate.holdNextRequest()
+        let first = Task { await viewModel.setReadyForSex(true) }
+        await gate.waitUntilHeld()
+
+        let second = await viewModel.setReadyForSex(false)
+
+        #expect(!second)
+        #expect(repository.requestedReadiness == [true])
+        #expect(viewModel.profile?.readyForSex == true)
+        await gate.release()
+        #expect(await first.value)
+        #expect(!viewModel.isUpdatingReadyForSex)
+    }
+
+    @Test func nothingIsSavedBeforeTheProfileHasLoaded() async {
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@me")))
+
+        let didSave = await viewModel.setReadyForSex(true)
+
+        #expect(!didSave)
+        #expect(repository.requestedReadiness.isEmpty)
+        #expect(viewModel.profile == nil)
+    }
+
+    @Test func resetClearsTheStatusMessageAndFreesTheSwitchWhileASaveOfTheEndedSessionIsStillOut() async {
+        let gate = ProfileRequestGate()
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@first")), gate: gate)
+        repository.setReadyForSexResult = .failure(StubError.feedFailed)
+        await viewModel.loadIfNeeded()
+        _ = await viewModel.setReadyForSex(true)
+        #expect(viewModel.readyForSexErrorMessage != nil)
+
+        viewModel.resetForSessionChange()
+        #expect(viewModel.readyForSexErrorMessage == nil)
+
+        await viewModel.loadIfNeeded()
+        await gate.holdNextRequest()
+        let save = Task { await viewModel.setReadyForSex(true) }
+        await gate.waitUntilHeld()
+        #expect(viewModel.isUpdatingReadyForSex)
+        viewModel.resetForSessionChange()
+        #expect(!viewModel.isUpdatingReadyForSex)
+
+        await gate.release()
+        _ = await save.value
+        #expect(!viewModel.isUpdatingReadyForSex)
+    }
+
+    @Test func aStatusSavedAfterTheSessionEndedLeavesTheNextProfileAlone() async {
+        let gate = ProfileRequestGate()
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@first")), gate: gate)
+        await viewModel.loadIfNeeded()
+
+        await endSessionWhileOut(viewModel, repository, gate, thenSignInAs: UserProfile(handle: "@second")) {
+            _ = await viewModel.setReadyForSex(true)
+        }
+
+        #expect(viewModel.profile?.handle == "@second")
+        #expect(viewModel.profile?.readyForSex == false)
+        #expect(!viewModel.isUpdatingReadyForSex)
+    }
+
+    /// The failed save of the first session must neither leave its message nor turn the second session's status back.
+    @Test func aStatusThatFailsAfterTheSessionEndedLeavesTheNextProfileAndNoMessageBehind() async {
+        let gate = ProfileRequestGate()
+        let (viewModel, repository) = makeSUT(result: .success(UserProfile(handle: "@first")), gate: gate)
+        repository.setReadyForSexResult = .failure(StubError.feedFailed)
+        await viewModel.loadIfNeeded()
+
+        await endSessionWhileOut(
+            viewModel, repository, gate, thenSignInAs: UserProfile(handle: "@second", readyForSex: true)
+        ) {
+            _ = await viewModel.setReadyForSex(true)
+        }
+
+        #expect(viewModel.readyForSexErrorMessage == nil)
+        #expect(viewModel.profile?.handle == "@second")
+        #expect(viewModel.profile?.readyForSex == true)
+    }
 }
 
 /// Holds the next profile request until the test lets it finish, so a test can end the session while a request is out.
@@ -561,6 +750,10 @@ private struct GatedProfileRepository: UserProfileRepository {
 
     func deleteClip(id: UUID) async throws {
         try await answered { try await base.deleteClip(id: id) }
+    }
+
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool {
+        try await answered { try await base.setReadyForSex(isReady) }
     }
 
     private func answered<T: Sendable>(_ request: () async throws -> T) async throws -> T {

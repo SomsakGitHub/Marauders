@@ -20,6 +20,8 @@ struct UserProfile: Equatable, Sendable {
     let followerCount: Int?
     /// How many accounts the user follows; nil from a Worker that predates follows.
     let followingCount: Int?
+    /// Whether the user shows "ready for sex" on their profile; off from a Worker that predates it.
+    let readyForSex: Bool
 
     init(
         handle: String = "@marauders",
@@ -30,7 +32,8 @@ struct UserProfile: Equatable, Sendable {
         videoCount: Int = 0,
         videos: [FeedVideo] = [],
         followerCount: Int? = nil,
-        followingCount: Int? = nil
+        followingCount: Int? = nil,
+        readyForSex: Bool = false
     ) {
         self.handle = handle
         self.country = country
@@ -41,5 +44,6 @@ struct UserProfile: Equatable, Sendable {
         self.videos = videos
         self.followerCount = followerCount
         self.followingCount = followingCount
+        self.readyForSex = readyForSex
     }
 }

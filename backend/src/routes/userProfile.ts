@@ -2,10 +2,10 @@ import { listUserFeedVideos } from "../db/feed";
 import {
   HandleConflictError,
   getUserProfile,
-  updateUserHandle,
+  updateUserProfile,
 } from "../db/users";
 import type { Env } from "../index";
-import { FeedValidationError, parseHandle } from "../validation";
+import { FeedValidationError, parseProfileUpdate, type ProfileUpdate } from "../validation";
 
 const PROFILE_VIDEO_LIMIT = 50;
 
@@ -37,7 +37,10 @@ export async function handleUserProfileGet(
   }
 }
 
-/** Sets the signed-in user's public @handle. */
+/**
+ * Changes what the body names of the signed-in user's profile: the public @handle and whether the profile shows "ready
+ * for sex" (each optional, at least one). Answers the two as they are afterwards.
+ */
 export async function handleUserProfileUpdate(
   request: Request,
   env: Env,
@@ -54,22 +57,18 @@ export async function handleUserProfileUpdate(
     return jsonError(400, "invalid json body");
   }
 
-  let handle: string;
+  let update: ProfileUpdate;
   try {
-    const raw = typeof body === "object" && body !== null
-      ? (body as { handle?: unknown }).handle
-      : undefined;
-    handle = parseHandle(raw);
+    update = parseProfileUpdate(body);
   } catch (error) {
     if (error instanceof FeedValidationError) {
       return jsonError(error.status, error.message);
     }
-    return jsonError(400, "invalid handle");
+    return jsonError(400, "invalid request body");
   }
 
   try {
-    const updated = await updateUserHandle(env.DATABASE_URL, userId, handle);
-    return jsonResponse({ handle: updated });
+    return jsonResponse(await updateUserProfile(env.DATABASE_URL, userId, update));
   } catch (error) {
     if (error instanceof HandleConflictError) {
       return jsonError(409, "handle is already taken");

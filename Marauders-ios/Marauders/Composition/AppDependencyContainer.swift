@@ -263,7 +263,8 @@ final class AppDependencyContainer {
             updateAvatar: UpdateAvatarUseCase(
                 repository: resolveProfileRepository,
                 imagePreparer: DefaultAvatarImagePreparer()
-            )
+            ),
+            setReadyForSex: SetReadyForSexUseCase(repository: resolveProfileRepository)
         )
 
         if let commentRepository {

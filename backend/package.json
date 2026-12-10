@@ -8,7 +8,7 @@
     "deploy:staging": "node scripts/deploy.mjs --env staging",
     "deploy:production": "node scripts/deploy.mjs --env production",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && npm run test:scripts && npm run test:health && npm run test:feed && npm run test:dubbed-audio && npm run test:dev-auth && npm run test:comments && npm run test:likes && npm run test:follows && npm run test:auth-refresh && npm run test:upload-idempotency && npm run test:account-deletion && npm run test:moderation && npm run test:chat",
+    "test": "npm run typecheck && npm run test:scripts && npm run test:health && npm run test:feed && npm run test:dubbed-audio && npm run test:dev-auth && npm run test:comments && npm run test:likes && npm run test:follows && npm run test:auth-refresh && npm run test:upload-idempotency && npm run test:account-deletion && npm run test:moderation && npm run test:chat && npm run test:ready-for-sex",
     "db:migrate": "node scripts/migrate.mjs",
     "video:hls": "node scripts/hls-transcode-r2.mjs",
     "db:purge": "node scripts/purge-videos.mjs",
@@ -25,7 +25,8 @@
     "test:upload-idempotency": "node scripts/test-upload-idempotency.mjs",
     "test:account-deletion": "node scripts/test-account-deletion.mjs",
     "test:moderation": "node scripts/test-moderation.mjs",
-    "test:chat": "node scripts/test-chat.mjs"
+    "test:chat": "node scripts/test-chat.mjs",
+    "test:ready-for-sex": "node scripts/test-ready-for-sex.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

@@ -1116,6 +1116,16 @@
         }
       }
     },
+    "Couldn't update status" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปลี่ยนสถานะไม่สำเร็จ"
+          }
+        }
+      }
+    },
     "Couldn't use the language detection model on this iPhone. Try downloading it again in Settings › Language models. Listen to the original audio for now." : {
       "localizations" : {
         "th" : {
@@ -1392,6 +1402,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "พิมพ์ 2–120 ตัวอักษรเพื่อค้นหา"
+          }
+        }
+      }
+    },
+    "Everyone who opens your profile can see this." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทุกคนที่เปิดโปรไฟล์ของคุณเห็นสถานะนี้ได้"
           }
         }
       }
@@ -2425,6 +2445,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "อ่านเป็นภาษา%@"
+          }
+        }
+      }
+    },
+    "Ready for sex" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "พร้อมมีเพศสัมพันธ์"
           }
         }
       }

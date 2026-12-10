@@ -202,6 +202,40 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["profile.avatar"].waitForExistence(timeout: 10))
     }
 
+    /// "Ready for sex" is a switch under the country. It reads as a switch by its name, it starts off, and each tap turns
+    /// it on or off.
+    @MainActor
+    func testProfileLetsTheUserTurnReadyForSexOnAndOff() throws {
+        let app = launchApp()
+
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15))
+        profileTab.tap()
+
+        let ready = app.switches["profile.readyForSex"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(ready.label, "Ready for sex")
+        XCTAssertEqual(ready.value as? String, "0")
+
+        ready.tap()
+        XCTAssertTrue(waitUntilValue(ready, is: "1"), app.debugDescription)
+
+        ready.tap()
+        XCTAssertTrue(waitUntilValue(ready, is: "0"), app.debugDescription)
+    }
+
+    /// Another person's profile says "Ready for sex" under the country while their status is on (the stand-in turns it
+    /// on for the fixture clip's author, @traveler).
+    @MainActor
+    func testAPublicProfileShowsReadyForSexWhileItIsOn() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+
+        let status = app.staticTexts["publicProfile.readyForSex"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(status.label, "Ready for sex")
+    }
+
     @MainActor
     func testStreamingFeedForwardAndReverseSwipes() throws {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
@@ -1108,6 +1142,8 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertEqual(handle.label, "@marauders")
         XCTAssertTrue(app.descendants(matching: .any)["publicProfile.clipCount"].exists)
         XCTAssertFalse(app.buttons["publicProfile.follow"].exists, "the viewer cannot follow themself")
+        // The viewer's own status is off until they turn it on, so their profile says nothing about it.
+        XCTAssertFalse(app.staticTexts["publicProfile.readyForSex"].exists, app.debugDescription)
 
         goBack(app)
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)

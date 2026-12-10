@@ -102,6 +102,37 @@ export function parseHandle(raw: unknown): string {
   return `@${normalizedBody}`;
 }
 
+/** What a PATCH /v1/users/me changes. A key is there only when the request changes it: a missing key and false differ. */
+export type ProfileUpdate = {
+  handle?: string;
+  readyForSex?: boolean;
+};
+
+/**
+ * Reads the body of PATCH /v1/users/me: any of `handle` and `readyForSex`, and at least one of them. `readyForSex` must
+ * be a real boolean: a string, a number or null is a mistake worth a 400. The message never repeats what was sent.
+ */
+export function parseProfileUpdate(body: unknown): ProfileUpdate {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new FeedValidationError("invalid request body");
+  }
+  const record = body as Record<string, unknown>;
+  const update: ProfileUpdate = {};
+  if (record.handle !== undefined) {
+    update.handle = parseHandle(record.handle);
+  }
+  if (record.readyForSex !== undefined) {
+    if (typeof record.readyForSex !== "boolean") {
+      throw new FeedValidationError("readyForSex must be true or false");
+    }
+    update.readyForSex = record.readyForSex;
+  }
+  if (Object.keys(update).length === 0) {
+    throw new FeedValidationError("nothing to update");
+  }
+  return update;
+}
+
 /** Optional ISO 3166-1 alpha-2 filter for the feed, normalized to uppercase. */export function parseFeedCountry(raw: string | null): string | null {
   if (raw === null || raw === "") {
     return null;

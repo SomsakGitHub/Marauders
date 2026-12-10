@@ -151,6 +151,43 @@ struct UserProfileAPIClient: Sendable {
         }
     }
 
+    /// Turns the signed-in user's "ready for sex" status on or off and returns it as the Worker has it afterwards. Only the
+    /// status goes, so a handle changed on another device is not undone by an older copy of it. The log never says which
+    /// way: the value is the user's own business.
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool {
+        guard let authHeader = authorization?.bearerAuthorizationHeader() else {
+            throw UserProfileAPIError.notAuthenticated
+        }
+
+        let requestURL = try APIConfiguration.userProfileURL()
+        AppLog.info("api.profile", "PATCH \(requestURL.host ?? "?")/v1/users/me (status)")
+
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["readyForSex": isReady])
+
+        let response = try await client.data(request)
+        switch response.statusCode {
+        case 401:
+            throw UserProfileAPIError.notAuthenticated
+        case 200...299:
+            break
+        default:
+            throw UserProfileAPIError.serverError(response.statusCode)
+        }
+
+        struct UpdateResponse: Decodable { let readyForSex: Bool }
+        do {
+            return try JSONDecoder().decode(UpdateResponse.self, from: response.data).readyForSex
+        } catch {
+            throw UserProfileAPIError.invalidResponse
+        }
+    }
+
     func deleteClip(id: UUID) async throws {
         guard let authHeader = authorization?.bearerAuthorizationHeader() else {
             throw UserProfileAPIError.notAuthenticated
@@ -247,6 +284,7 @@ struct UserProfileAPIClient: Sendable {
         let videos: [FeedVideo]
         let followerCount: Int?
         let followingCount: Int?
+        let readyForSex: Bool?
 
         var profile: UserProfile {
             UserProfile(
@@ -258,7 +296,8 @@ struct UserProfileAPIClient: Sendable {
                 videoCount: videoCount,
                 videos: videos,
                 followerCount: followerCount.map { max(0, $0) },
-                followingCount: followingCount.map { max(0, $0) }
+                followingCount: followingCount.map { max(0, $0) },
+                readyForSex: readyForSex ?? false
             )
         }
     }
@@ -274,6 +313,7 @@ struct UserProfileAPIClient: Sendable {
         let followedByViewer: Bool?
         let followsViewer: Bool?
         let isViewer: Bool?
+        let readyForSex: Bool?
 
         var profile: PublicUserProfile {
             PublicUserProfile(
@@ -286,7 +326,8 @@ struct UserProfileAPIClient: Sendable {
                 followingCount: followingCount.map { max(0, $0) },
                 followedByViewer: followedByViewer,
                 followsViewer: followsViewer,
-                isViewer: isViewer
+                isViewer: isViewer,
+                readyForSex: readyForSex ?? false
             )
         }
     }

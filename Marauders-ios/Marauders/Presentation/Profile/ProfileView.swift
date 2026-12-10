@@ -94,6 +94,11 @@ struct ProfileView: View {
             } message: {
                 Text(viewModel.handleErrorMessage ?? "")
             }
+            .alert("Couldn't update status", isPresented: readyForSexErrorBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(viewModel.readyForSexErrorMessage ?? "")
+            }
         }
         .accessibilityIdentifier("profile.root")
         .task {
@@ -142,6 +147,13 @@ struct ProfileView: View {
         Binding(
             get: { viewModel.avatarErrorMessage != nil },
             set: { if !$0 { viewModel.clearAvatarError() } }
+        )
+    }
+
+    private var readyForSexErrorBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.readyForSexErrorMessage != nil },
+            set: { if !$0 { viewModel.clearReadyForSexError() } }
         )
     }
 
@@ -215,6 +227,8 @@ struct ProfileView: View {
                     .accessibilityIdentifier("profile.country")
             }
 
+            readyForSexSwitch
+
             HStack(spacing: 24) {
                 // This screen is only shown to a signed-in viewer, so the counts always open their lists.
                 if let following = viewModel.profile?.followingCount {
@@ -239,6 +253,33 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+
+    /// "Ready for sex": off until the user turns it on, and then on the profile of everyone who opens it, guests too, which
+    /// the line under the switch says. The switch shows the new value at once and waits for the Worker to answer.
+    private var readyForSexSwitch: some View {
+        VStack(spacing: 4) {
+            Toggle(isOn: readyForSexBinding) {
+                Text("Ready for sex")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(Color.brandGold)
+            .disabled(viewModel.isUpdatingReadyForSex)
+            .accessibilityIdentifier("profile.readyForSex")
+
+            Text("Everyone who opens your profile can see this.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: 280)
+    }
+
+    private var readyForSexBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.profile?.readyForSex ?? false },
+            set: { isReady in Task { await viewModel.setReadyForSex(isReady) } }
+        )
     }
 
     private var grid: some View {

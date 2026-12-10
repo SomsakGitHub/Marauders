@@ -11,6 +11,8 @@ import Foundation
 final class UITestUserProfileRepository: UserProfileRepository, @unchecked Sendable {
     private var handle = "@marauders"
     private var avatarURL: URL?
+    /// The viewer's own "ready for sex" status, off until a UI test turns it on.
+    private var readyForSex = false
     /// The follows the Follow buttons made, so a profile opened afterwards says the same.
     private let follows: UITestUserFollowRepository?
 
@@ -40,7 +42,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             videoCount: videos.count,
             videos: videos,
             followerCount: 0,
-            followingCount: follows?.followedCount ?? 0
+            followingCount: follows?.followedCount ?? 0,
+            readyForSex: readyForSex
         )
     }
 
@@ -60,7 +63,10 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             // fact: `followingCount` stays 0, and the follow lists (`UITestFollowListRepository`) and the follows
             // (`UITestUserFollowRepository`) still say nobody follows the viewer, as their own comments do.
             followsViewer: !isViewer,
-            isViewer: isViewer
+            isViewer: isViewer,
+            // The fixture clip's author (@traveler) shows the status and no other account does, so a UI test can read both
+            // states on a profile that is not the viewer's. The viewer's own profile says what the viewer chose.
+            readyForSex: isViewer ? readyForSex : UserHandle.normalized(handle) == UserHandle.normalized("@traveler")
         )
     }
 
@@ -93,5 +99,10 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
 
     func deleteClip(id: UUID) async throws {
         videos.removeAll { $0.id == id }
+    }
+
+    func setReadyForSex(_ isReady: Bool) async throws -> Bool {
+        readyForSex = isReady
+        return readyForSex
     }
 }
