@@ -49,11 +49,12 @@ const REAL_NAMES = [
   "025_chat.sql",
   "026_chat_voice.sql",
   "027_app_users_ready_for_sex.sql",
+  "028_feed_video_photo_urls.sql",
 ];
 
 // Statements per real file: 001 to 023 measured on 2026-11-19 with the inline algorithm of the old migrate.mjs,
-// 024, 025, 026 and 027 counted when they were added.
-const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8, 5, 5, 1];
+// 024, 025, 026, 027 and 028 counted when they were added.
+const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8, 5, 5, 1, 3];
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -117,7 +118,7 @@ function recordedLike(files) {
   return files.map(({ name, sha256 }) => ({ name, sha256 }));
 }
 
-test("lists the 26 real files in numeric order and never 004", async () => {
+test("lists the 27 real files in numeric order and never 004", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   assert.deepEqual(files.map((entry) => entry.name), REAL_NAMES);
   assert.deepEqual(NEVER_MIGRATED, ["004_purge_feed_videos.sql"]);
@@ -138,7 +139,7 @@ test("splits statements as the old script did", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   const statementsPerFile = files.map((entry) => statementsFromSql(entry.text));
   assert.deepEqual(statementsPerFile.map((statements) => statements.length), REAL_STATEMENT_COUNTS);
-  assert.equal(statementsPerFile.flat().length, 71);
+  assert.equal(statementsPerFile.flat().length, 74);
   for (const statement of statementsPerFile.flat()) {
     assert.ok(!statement.includes("--"), "comments are stripped");
     assert.equal(statement, statement.trim());
@@ -259,6 +260,30 @@ test("027 is the one statement that adds the ready-for-sex status, and never dro
   // Additive: nothing is dropped, deleted or changed in a row. Read from the whole file, comments included, so that
   // none of these words appears in it at all.
   assert.doesNotMatch(entry.text, /\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i);
+});
+
+test("028 adds the photo list and its check, and can run twice", async () => {
+  const files = await listMigrationFiles(SQL_DIR);
+  const entry = files.find((candidate) => candidate.name === "028_feed_video_photo_urls.sql");
+  assert.ok(entry, "028_feed_video_photo_urls.sql exists");
+  const names = files.map((candidate) => candidate.name);
+  assert.equal(names.indexOf(entry.name), names.indexOf("027_app_users_ready_for_sex.sql") + 1, "028 comes right after 027");
+
+  // NULL for a clip, otherwise a JSON array of 1 to 10 URLs. The check is a CASE so that no order of evaluation can ask for
+  // the length of a value that is not an array, and a JSON null is refused (a clip stores SQL NULL). The order is what lets
+  // the file run twice: the column is added IF NOT EXISTS, and the check is dropped IF EXISTS before it is added.
+  assert.deepEqual(statementsFromSql(entry.text), [
+    "ALTER TABLE feed_videos ADD COLUMN IF NOT EXISTS photo_urls JSONB",
+    "ALTER TABLE feed_videos DROP CONSTRAINT IF EXISTS feed_videos_photo_urls_check",
+    "ALTER TABLE feed_videos ADD CONSTRAINT feed_videos_photo_urls_check CHECK (CASE WHEN photo_urls IS NULL THEN true WHEN jsonb_typeof(photo_urls) = 'array' THEN jsonb_array_length(photo_urls) BETWEEN 1 AND 10 ELSE false END)",
+  ]);
+
+  // Additive: the one thing dropped is the file's own check, and no row is deleted or changed. Read from the whole file,
+  // comments included.
+  assert.doesNotMatch(
+    entry.text.replace("DROP CONSTRAINT IF EXISTS feed_videos_photo_urls_check", ""),
+    /\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i,
+  );
 });
 
 test("statementsFromSql drops comments, blank pieces and surrounding whitespace", () => {
