@@ -50,19 +50,33 @@ export function mediaKeyFromStreamUrl(streamUrl) {
   }
 }
 
-/** Every object a feed row can own: the MP4, or an HLS master playlist plus up to 200 segments (201 deletes). */
-export function keysToDeleteForRow(streamUrl) {
+/**
+ * Every object a feed row can own: the MP4, or an HLS master playlist plus up to 200 segments (201 deletes), or every
+ * photo of a photo post. `photoUrls` is the row's `photo_urls`: NULL for a clip (and missing from a row read before
+ * migration 028), otherwise the photos in display order. A photo post's `stream_url` is its first photo, so that key is
+ * listed once. A URL outside `/v1/media/` owns no object, whether it is the stream URL or a photo.
+ */
+export function keysToDeleteForRow(streamUrl, photoUrls) {
+  const keys = [];
+
   const key = mediaKeyFromStreamUrl(streamUrl);
-  if (!key) {
-    return [];
+  if (key) {
+    keys.push(key);
+    const hlsMatch = /^videos\/[0-9a-f-]{36}\/master\.m3u8$/iu.exec(key);
+    if (hlsMatch) {
+      const prefix = key.replace(/master\.m3u8$/u, "");
+      for (let i = 0; i < 200; i += 1) {
+        keys.push(`${prefix}seg${String(i).padStart(3, "0")}.ts`);
+      }
+    }
   }
 
-  const keys = [key];
-  const hlsMatch = /^videos\/[0-9a-f-]{36}\/master\.m3u8$/iu.exec(key);
-  if (hlsMatch) {
-    const prefix = key.replace(/master\.m3u8$/u, "");
-    for (let i = 0; i < 200; i += 1) {
-      keys.push(`${prefix}seg${String(i).padStart(3, "0")}.ts`);
+  if (Array.isArray(photoUrls)) {
+    for (const photoUrl of photoUrls) {
+      const photoKey = mediaKeyFromStreamUrl(photoUrl);
+      if (photoKey && !keys.includes(photoKey)) {
+        keys.push(photoKey);
+      }
     }
   }
   return keys;

@@ -140,7 +140,7 @@ export async function removeReported({ sql, config, number, confirm, deleteObjec
   const id = reportNumber(number);
   const [report] = await sql`
     SELECT r.id, r.target_video_id, r.target_comment_id, r.target_user_id,
-           v.stream_url, v.author_name AS clip_handle, v.caption AS clip_caption,
+           v.stream_url, v.photo_urls, v.author_name AS clip_handle, v.caption AS clip_caption,
            c.body AS comment_body, comment_author.handle AS comment_author_handle,
            person.handle AS person_handle
     FROM reports AS r
@@ -159,7 +159,7 @@ export async function removeReported({ sql, config, number, confirm, deleteObjec
   }
 
   if (kind === "clip") {
-    const keys = keysToDeleteForRow(report.stream_url);
+    const keys = keysToDeleteForRow(report.stream_url, report.photo_urls);
     log(`remove clip ${describeTarget(kind, report)}`);
     log(`r2 objects to try in ${config.bucket}: ${keys.length}`);
     await confirm(config.confirm.remove);
@@ -205,9 +205,10 @@ export async function dismissReports({ sql, number, log }) {
 
 /**
  * Ejects the account `handle`: shows it, asks for the phrase, then (1) writes its deny row, (2) deletes every object of
- * every clip, of the avatar and of every voice message of every conversation the account is part of (what the person
- * sent and what they received: the cascade of (3) removes those rows, so their `chat-audio/` objects must go first; the
- * listing is the statement of listVoiceKeysForDeletion with no LIMIT, pinned by the same test),
+ * every clip (every photo of a photo post), of the avatar and of every voice message of every conversation the account
+ * is part of (what the person sent and what they received: the cascade of (3) removes those rows, so their
+ * `chat-audio/` objects must go first; the listing is the statement of listVoiceKeysForDeletion with no LIMIT, pinned
+ * by the same test),
  * (3) deletes the clips and the account with the statement of deleteUserAndClips
  * (src/db/accountDeletion.ts; this is its copy, and test/scripts/reports.test.mjs fails when the two differ).
  * A failed object delete stops before (3), so a re-run finds the account and finishes; the deny row is written with
@@ -235,8 +236,8 @@ export async function banAccount({ sql, config, handle, confirm, deleteObject, l
     throw new UsageError(`no account ${wanted} and no ban stored under that handle — nothing was changed`);
   }
 
-  const clips = await sql`SELECT id, stream_url FROM feed_videos WHERE owner_user_id = ${account.id}::uuid ORDER BY created_at ASC`;
-  const keys = clips.flatMap((clip) => keysToDeleteForRow(clip.stream_url));
+  const clips = await sql`SELECT id, stream_url, photo_urls FROM feed_videos WHERE owner_user_id = ${account.id}::uuid ORDER BY created_at ASC`;
+  const keys = clips.flatMap((clip) => keysToDeleteForRow(clip.stream_url, clip.photo_urls));
   const avatarKey = mediaKeyFromStreamUrl(account.avatar_url ?? "");
   if (avatarKey !== null && avatarKey.startsWith("avatars/")) {
     keys.push(avatarKey);

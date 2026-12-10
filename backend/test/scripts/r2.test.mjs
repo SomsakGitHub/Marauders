@@ -75,6 +75,18 @@ test("keysToDeleteForRow: a URL outside /v1/media/ owns no object", () => {
   assert.deepEqual(keysToDeleteForRow("not a url"), []);
 });
 
+test("keysToDeleteForRow: a photo post is every photo, and the first one once", () => {
+  const url = (n) => `https://marauders-api.js6ctz7gtj.workers.dev/v1/media/photos/${UUID}/0${n}.jpg`;
+  assert.deepEqual(keysToDeleteForRow(url(1), [url(1), url(2), url(3)]), [1, 2, 3].map((n) => `photos/${UUID}/0${n}.jpg`));
+});
+
+test("keysToDeleteForRow: no list, an empty list and a photo outside /v1/media/ add nothing", () => {
+  const clip = `https://marauders-api.js6ctz7gtj.workers.dev/v1/media/videos/${UUID}.mp4`;
+  for (const photoUrls of [undefined, null, [], ["https://example.com/x.jpg"]]) {
+    assert.deepEqual(keysToDeleteForRow(clip, photoUrls), [`videos/${UUID}.mp4`]);
+  }
+});
+
 test("mediaKeyFromStreamUrl decodes the key and refuses what is not a media URL", () => {
   assert.equal(mediaKeyFromStreamUrl("https://h.example/v1/media/videos/a%20b.mp4"), "videos/a b.mp4");
   assert.equal(mediaKeyFromStreamUrl("https://h.example/v2/media/x"), null);
