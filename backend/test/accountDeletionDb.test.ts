@@ -58,7 +58,19 @@ describe("account deletion statements", () => {
       assert.match(queries[0].text, /owner_user_id = \?::uuid/);
       assert.match(queries[0].text, /LIMIT \?/);
       assert.deepEqual(queries[0].values, [USER, 16]);
-      assert.deepEqual(clips, [{ id: CLIP, streamUrl: "https://api.test/v1/media/videos/a.mp4" }]);
+      assert.deepEqual(clips, [{ id: CLIP, streamUrl: "https://api.test/v1/media/videos/a.mp4", photoUrls: [] }]);
+    });
+
+    it("reads a photo post's photo list in the same statement", async () => {
+      const folder = "https://api.test/v1/media/photos/dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+      const urls = [`${folder}/01.jpg`, `${folder}/02.jpg`];
+      respondWith(() => [{ id: CLIP, stream_url: urls[0], photo_urls: urls }]);
+
+      const clips = await listClipsForDeletion(DATABASE_URL, USER, 16);
+
+      assert.equal(queries.length, 1);
+      assert.match(queries[0].text, /SELECT id, stream_url, photo_urls\s+FROM feed_videos/);
+      assert.deepEqual(clips, [{ id: CLIP, streamUrl: urls[0], photoUrls: urls }]);
     });
 
     it("returns an empty list for a person with no clips", async () => {

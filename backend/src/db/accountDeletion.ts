@@ -1,7 +1,8 @@
 import { neon } from "@neondatabase/serverless";
 
 export type UserForDeletion = { id: string; appleSub: string; avatarUrl: string | null };
-export type ClipForDeletion = { id: string; streamUrl: string };
+/** `photoUrls` lists the photos of a photo post in display order (the first is also `streamUrl`), and is `[]` for a clip. */
+export type ClipForDeletion = { id: string; streamUrl: string; photoUrls: string[] };
 /** The audio keys the listing returned, and how many voice messages there are in all (more than `keys` when it was cut). */
 export type VoiceKeysForDeletion = { keys: string[]; total: number };
 
@@ -20,7 +21,11 @@ export async function getUserForDeletion(
   return row ? { id: row.id, appleSub: row.apple_sub, avatarUrl: row.avatar_url } : null;
 }
 
-/** At most `limit` of the person's clips (ask for one more than the cap to learn the cap was passed). */
+/**
+ * At most `limit` of the person's clips and photo posts (ask for one more than the cap to learn the cap was passed). The photo
+ * list is read leniently, only the string entries of a list and `[]` for anything else (a clip has NULL), as `deleteFeedVideo`
+ * does: a value this does not understand must not stop the files it does name from being removed.
+ */
 export async function listClipsForDeletion(
   databaseUrl: string,
   userId: string,
@@ -28,12 +33,18 @@ export async function listClipsForDeletion(
 ): Promise<ClipForDeletion[]> {
   const sql = neon(databaseUrl);
   const rows = (await sql`
-    SELECT id, stream_url
+    SELECT id, stream_url, photo_urls
     FROM feed_videos
     WHERE owner_user_id = ${userId}::uuid
     LIMIT ${limit}
-  `) as Array<{ id: string; stream_url: string }>;
-  return rows.map((row) => ({ id: row.id, streamUrl: row.stream_url }));
+  `) as Array<{ id: string; stream_url: string; photo_urls?: unknown }>;
+  return rows.map((row) => ({
+    id: row.id,
+    streamUrl: row.stream_url,
+    photoUrls: Array.isArray(row.photo_urls)
+      ? row.photo_urls.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  }));
 }
 
 /**
