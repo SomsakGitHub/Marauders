@@ -134,20 +134,32 @@ export async function listUserFeedVideos(
   return mapFeedRows(rows);
 }
 
-/** Deletes a video owned by `ownerUserId`, returning its stream URL (or null if not found/not owned). */
+/**
+ * Deletes a post owned by `ownerUserId` and returns where its files are stored: its stream URL, and the photo URLs of a
+ * photo post in display order (the first is also the stream URL), `[]` for a clip. Null if the post is not found or not
+ * owned. The photos are read leniently, only the string entries of a list, because the row is already gone and a value
+ * this does not understand must not stop the caller from removing the files it does.
+ */
 export async function deleteFeedVideo(
   databaseUrl: string,
   videoId: string,
   ownerUserId: string,
-): Promise<string | null> {
+): Promise<{ streamUrl: string; photoUrls: string[] } | null> {
   const sql = neon(databaseUrl);
   const rows = (await sql`
     DELETE FROM feed_videos
     WHERE id = ${videoId}::uuid AND owner_user_id = ${ownerUserId}::uuid
-    RETURNING stream_url
-  `) as { stream_url: string }[];
+    RETURNING stream_url, photo_urls
+  `) as { stream_url: string; photo_urls?: unknown }[];
 
-  return rows[0]?.stream_url ?? null;
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  const photoUrls = Array.isArray(row.photo_urls)
+    ? row.photo_urls.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return { streamUrl: row.stream_url, photoUrls };
 }
 
 /**

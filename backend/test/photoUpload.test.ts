@@ -529,3 +529,73 @@ describe("POST /v1/videos with photos", () => {
     assert.equal(recorded(/INSERT INTO feed_videos/).length, 0);
   });
 });
+
+async function deleteRequest(id: string): Promise<Request> {
+  return new Request(`https://api.test/v1/videos/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${await tokenFor(OWNER)}` },
+  });
+}
+function scriptDelete(answer: unknown[]): void {
+  respondWith((query) => {
+    if (/DELETE FROM feed_videos/.test(query.text)) return answer;
+    throw new Error(`unexpected statement: ${query.text}`);
+  });
+}
+
+describe("DELETE /v1/videos/:id", () => {
+  beforeEach(() => resetFakeNeon());
+
+  it("aPhotoPostTakesEveryPhotoWithItInOneBucketCall", async () => {
+    const mine = photoKeys(FOLDER, 3);
+    const neighbour = photoKeys(OTHER_FOLDER, 2);
+    scriptDelete([{ stream_url: media(mine[0]), photo_urls: mine.map(media) }]);
+    const bucket = new FakeBucket();
+    for (const key of [...mine, ...neighbour]) bucket.objects.set(key, "bytes");
+    const res = await worker.fetch(await deleteRequest(POST_ID), makeEnv(bucket).env);
+    assert.equal(res.status, 200);
+    assert.match(flat(queries[0].text), /RETURNING stream_url, photo_urls/);
+    assert.deepEqual([...bucket.objects.keys()].sort(), neighbour, "the neighbour's photos stay");
+    assert.deepEqual(deletesOf(bucket), [mine], "one call, and the first photo (also stream_url) once");
+  });
+
+  it("aClipStillDeletesItsOneKeyAsAString", async () => {
+    const clipKey = "videos/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.mp4";
+    scriptDelete([{ stream_url: media(clipKey) }]);
+    const bucket = new FakeBucket();
+    bucket.objects.set(clipKey, "bytes");
+    const res = await worker.fetch(await deleteRequest(POST_ID), makeEnv(bucket).env);
+    assert.equal(res.status, 200);
+    assert.deepEqual(deletesOf(bucket), [clipKey], "today's call, a string and not a list");
+  });
+
+  it("aPostThatIsNotTheCallersAnswers404AndTouchesNoObject", async () => {
+    scriptDelete([]);
+    const { env, bucket } = makeEnv();
+    const res = await worker.fetch(await deleteRequest(POST_ID), env);
+    assert.equal(res.status, 404);
+    assert.deepEqual(bucket.calls, []);
+  });
+
+  it("aWrongValueInTheColumnNeverBreaksTheDeleteAndOnlyStringEntriesAreUsed", async () => {
+    // The row is already gone when its photos are read, so a value the database should never hold must not stop the
+    // files from being removed: a value that is not a list adds no key, and a list adds the keys of its string entries.
+    const [first, second] = photoKeys(FOLDER, 2);
+    const cases: Array<[unknown, string | string[]]> = [
+      [null, first],
+      [{}, first],
+      ["x", first],
+      [7, first],
+      [[], first],
+      [[media(first), 7, null, {}, [media(second)], media(second)], [first, second]],
+    ];
+    for (const [value, deleted] of cases) {
+      resetFakeNeon();
+      scriptDelete([{ stream_url: media(first), photo_urls: value }]);
+      const { env, bucket } = makeEnv();
+      const res = await worker.fetch(await deleteRequest(POST_ID), env);
+      assert.equal(res.status, 200, JSON.stringify(value));
+      assert.deepEqual(deletesOf(bucket), [deleted], JSON.stringify(value));
+    }
+  });
+});

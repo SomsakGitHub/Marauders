@@ -38,21 +38,29 @@ export async function handleVideoDelete(
     return jsonError(400, "invalid request");
   }
 
-  let streamUrl: string | null;
+  let deleted: { streamUrl: string; photoUrls: string[] } | null;
   try {
-    streamUrl = await deleteFeedVideo(env.DATABASE_URL, videoId, ownerUserId);
+    deleted = await deleteFeedVideo(env.DATABASE_URL, videoId, ownerUserId);
   } catch {
     return jsonError(500, "failed to delete video");
   }
 
-  if (!streamUrl) {
+  if (!deleted) {
     return jsonError(404, "video not found");
   }
 
-  const key = objectKeyFromStreamUrl(streamUrl);
-  if (key && env.VIDEOS) {
+  // The stream URL, then every photo. A photo post's stream URL is its first photo, so the set keeps that key once.
+  const keys = [
+    ...new Set(
+      [deleted.streamUrl, ...deleted.photoUrls]
+        .map((url) => objectKeyFromStreamUrl(url))
+        .filter((key): key is string => key !== null),
+    ),
+  ];
+  if (keys.length > 0 && env.VIDEOS) {
     try {
-      await env.VIDEOS.delete(key);
+      // One call for the whole post. A clip has one key and passes it as the string it always has.
+      await env.VIDEOS.delete(keys.length === 1 ? keys[0] : keys);
     } catch (storageError) {
       console.error("r2 delete failed", storageError);
     }
