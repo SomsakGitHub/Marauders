@@ -926,6 +926,16 @@
         }
       }
     },
+    "Couldn’t load this photo" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหลดรูปนี้ไม่ได้"
+          }
+        }
+      }
+    },
     "Couldn't load this profile" : {
       "localizations" : {
         "th" : {
@@ -2295,6 +2305,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ลบบัญชีของคุณและทุกอย่างในบัญชีอย่างถาวร"
+          }
+        }
+      }
+    },
+    "Photo %lld of %lld" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปที่ %lld จาก %lld"
+          }
+        }
+      }
+    },
+    "Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปภาพ"
           }
         }
       }
