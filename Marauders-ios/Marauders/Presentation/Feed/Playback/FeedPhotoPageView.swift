@@ -30,9 +30,11 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
     /// The gap between the page dots and the bottom of the safe area.
     static let dotsBottomMargin: CGFloat = 12
 
-    /// The space the page dots take above the bottom of the safe area: their row (the page control's own fitting height,
-    /// which `FeedPhotoPageViewTests` pins) and the margin under it. A host that draws over the bottom of the slideshow,
-    /// such as the photo viewer's bar, ends above it.
+    /// The most space the page dots take above the bottom of the safe area: the margin under them and their row at the
+    /// largest text size. The row is the page control's own fitting height, which grows with the text size (about 25.7
+    /// pt at the default size, 28 pt at the largest, measured on the iOS 27.2 simulator; `FeedPhotoPageViewTests` checks
+    /// the row of the size it runs at). A host that draws over the bottom of the slideshow, such as the photo viewer's
+    /// bar, ends above it.
     static let dotsSpaceAboveSafeArea: CGFloat = dotsBottomMargin + 28
 
     /// One photo's page in the scroll view.
@@ -76,6 +78,15 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
     }
 
     private(set) var selectedIndex = 0
+
+    /// Says a result to VoiceOver without moving its focus: the failure of the photo on screen. The tests hand in a
+    /// recorder.
+    var announce: (String) -> Void = { message in
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    /// What a photo that failed to load says, on its page and to VoiceOver.
+    private static var failureText: String { String(localized: "Couldn’t load this photo") }
 
     /// The photos holding an image now.
     var loadedIndexes: Set<Int> { Set(images.keys) }
@@ -225,7 +236,7 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
 
         let dotsSize = pageControl.sizeThatFits(bounds.size)
         pageControl.frame = CGRect(
-            x: 0, y: bounds.height - safeAreaInsets.bottom - Self.dotsSpaceAboveSafeArea,
+            x: 0, y: bounds.height - safeAreaInsets.bottom - Self.dotsBottomMargin - dotsSize.height,
             width: bounds.width, height: dotsSize.height)
 
         if sizeChanged {
@@ -261,7 +272,7 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
         container.addSubview(spinner)
 
         let message = UILabel()
-        message.text = String(localized: "Couldn’t load this photo")
+        message.text = Self.failureText
         message.textColor = .white
         message.font = UIFont.preferredFont(forTextStyle: .body)
         message.adjustsFontForContentSizeCategory = true
@@ -413,6 +424,12 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
         }
         refreshPage(index)
         updateAccessibilityElements()
+        // The failure of the photo on screen is a result VoiceOver says (an announcement, so its focus stays where it
+        // is); a photo off screen, or any photo of a feed page next to the settled one, says nothing: its retry is read
+        // once it is on screen.
+        if image == nil, index == selectedIndex, isSettledPage {
+            announce(Self.failureText)
+        }
     }
 
     private func refreshPage(_ index: Int) {

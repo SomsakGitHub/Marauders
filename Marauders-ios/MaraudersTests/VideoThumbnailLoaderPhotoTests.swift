@@ -132,6 +132,20 @@ struct VideoThumbnailLoaderPhotoTests {
         #expect(source.requests.isEmpty)
     }
 
+    /// A finite size past `Int.max` used to trap in `Int(_)`: it is taken as "no limit", so the photo comes at its own
+    /// size.
+    @Test func aSizeTooLargeForAnIntDoesNotTrap() async throws {
+        let source = ScriptedPhotoData(then: Self.jpeg(width: 400, height: 300))
+        let loader = Self.loader(reading: source)
+
+        for size in [CGFloat(1e19), .greatestFiniteMagnitude] {
+            let image = try #require(await loader.photo(at: Self.photoURL, maxPixelSize: size), "\(size)")
+            let pixels = try #require(image.cgImage)
+            #expect(pixels.width == 400)
+            #expect(pixels.height == 300)
+        }
+    }
+
     @Test func aFailedFetchOrUnreadableDataGivesNilAndIsNotRemembered() async throws {
         let source = ScriptedPhotoData(
             [.failure(ScriptedPhotoData.Failure()), .success(Data("this is not a picture".utf8))],

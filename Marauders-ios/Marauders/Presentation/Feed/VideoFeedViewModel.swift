@@ -109,8 +109,11 @@ final class VideoFeedViewModel {
     /// Fill shortly after playback starts; loop transitions must not cancel the download.
     func prepareStartupCache(currentIndex: Int) {
         guard !didScheduleStartupCache, let startupCache, videos.indices.contains(currentIndex) else { return }
-        didScheduleStartupCache = true
         let candidates = Self.startupCacheCandidates(in: videos, currentIndex: currentIndex)
+        // Nothing to fill with (a photo post with only photo posts after it) keeps the one fill of the session for a
+        // later page that has a clip.
+        guard !candidates.isEmpty else { return }
+        didScheduleStartupCache = true
         startupCacheTask = Task(priority: .utility) {
             do {
                 try await Task.sleep(for: .seconds(3))

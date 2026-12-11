@@ -145,7 +145,7 @@ final class VerticalFeedPagingView: UIView {
         defer { CATransaction.commit() }
         for presentation in presentations {
             guard let host = hosts[presentation.id] else { continue }
-            guard let url = presentation.url, let index = pages.map(\.url).firstIndex(of: url) else {
+            guard let url = presentation.url, let index = pages.firstIndex(where: { $0.url == url }) else {
                 host.isHidden = true
                 continue
             }

@@ -23,6 +23,8 @@ actor VideoThumbnailLoader: FeedPhotoLoading {
     /// Only a photo asked for at this size or smaller is kept. A bigger one is a page's photo, which that page holds
     /// while it is on screen: a copy here would keep a screen-sized picture alive after the page has gone.
     private let largestCachedPhotoSize = 512
+    /// The largest long side a photo is ever asked for at, in pixels: far past any photo, so it never shrinks one.
+    private static let largestPhotoPixelSize: CGFloat = 1_048_576
 
     init(photoData: @escaping @Sendable (URL) async throws -> Data = VideoThumbnailLoader.downloadPhoto) {
         self.photoData = photoData
@@ -62,7 +64,8 @@ actor VideoThumbnailLoader: FeedPhotoLoading {
         guard url.scheme?.lowercased() == "https" else { return nil }
         // `Int(_)` traps on NaN and infinity, and there is no picture of less than one pixel.
         guard maxPixelSize.isFinite, maxPixelSize >= 1 else { return nil }
-        let pixels = Int(maxPixelSize.rounded(.down))
+        // A finite size past `Int.max` traps in `Int(_)` too; no photo comes near the cap, so it means "no limit".
+        let pixels = Int(min(maxPixelSize, Self.largestPhotoPixelSize).rounded(.down))
         let key = PhotoKey(url: url, pixels: pixels)
         if let cached = photoCache[key] { return cached }
 
@@ -114,7 +117,11 @@ actor VideoThumbnailLoader: FeedPhotoLoading {
 
     /// The default `photoData`. Only a 200 is a photo: an error page must not reach ImageIO.
     nonisolated static func downloadPhoto(_ url: URL) async throws -> Data {
-        let (data, response) = try await photoSession.data(from: url)
+        // 15 s without a byte, as the app's other reads: URLSession's own 60 s would leave a photo page on its spinner
+        // for a minute on a dead connection before the retry shows.
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let (data, response) = try await photoSession.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return data
     }

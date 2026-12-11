@@ -30,7 +30,8 @@ struct PhotoPostViewer: View {
     /// which a swipe reaches.
     private static let scrollingBarShare: CGFloat = 0.6
 
-    /// The black kept between the page dots and the bottom bar's last button.
+    /// The least black kept between the page dots and the bottom bar's last button (more at the smaller text sizes,
+    /// where the dots' row is lower).
     private static let dotsClearance: CGFloat = 16
 
     @State private var reportRoute: ReportRoute?

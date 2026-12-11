@@ -113,6 +113,38 @@ struct FeedPhotoPageViewTests {
         #expect(loader.requestCount(for: urls[1]) == 2)
     }
 
+    /// The failure of the photo on screen is said to VoiceOver once, with the text its page shows; a photo beside it,
+    /// or a feed page that is not the settled one, says nothing.
+    @Test func onlyTheFailureOfThePhotoOnScreenIsAnnounced() async {
+        let urls = Self.urls(3)
+
+        let onScreen = Self.makeView()
+        var said: [String] = []
+        onScreen.announce = { said.append($0) }
+        onScreen.isSettledPage = true
+        onScreen.configure(photoURLs: urls, loader: FakePhotoLoader(failing: [urls[0]]))
+        await onScreen.settleLoads()
+        #expect(onScreen.failedIndexes == [0])
+        #expect(said == ["Couldn’t load this photo"])
+
+        let neighbour = Self.makeView()
+        var saidForNeighbour: [String] = []
+        neighbour.announce = { saidForNeighbour.append($0) }
+        neighbour.isSettledPage = true
+        neighbour.configure(photoURLs: urls, loader: FakePhotoLoader(failing: [urls[1]]))
+        await neighbour.settleLoads()
+        #expect(neighbour.failedIndexes == [1])
+        #expect(saidForNeighbour.isEmpty)
+
+        let nextPage = Self.makeView()
+        var saidForNextPage: [String] = []
+        nextPage.announce = { saidForNextPage.append($0) }
+        nextPage.configure(photoURLs: urls, loader: FakePhotoLoader(failing: [urls[0]]))
+        await nextPage.settleLoads()
+        #expect(nextPage.failedIndexes == [0])
+        #expect(saidForNextPage.isEmpty)
+    }
+
     @Test func aLateAnswerForAPhotoThatLeftTheWindowIsIgnored() async {
         let urls = Self.urls(10)
         let loader = FakePhotoLoader()
@@ -176,16 +208,20 @@ struct FeedPhotoPageViewTests {
         #expect(element.accessibilityIdentifier == "viewer.photos")
     }
 
-    /// The photo viewer ends its bar above `dotsSpaceAboveSafeArea`: the constant must be the dots' real row plus their
-    /// margin, or the dots would move (in the feed) or slide under the bar (in the viewer).
-    @Test func theDotsSpaceIsTheirRowAndTheirMargin() {
+    /// The photo viewer ends its bar above `dotsSpaceAboveSafeArea`: the constant must be the most the dots' row and
+    /// their margin take at any text size (the row grows with it), and no more than that at the largest, or the bar
+    /// would cover the dots or end higher than it needs to.
+    ///
+    /// The row follows the text size of the device the tests run on (a trait override on the control does not change
+    /// it), so this checks that size only: 25.7 pt at the default size, 28 pt at the largest on the iOS 27.2 simulator.
+    @Test func theDotsSpaceHoldsTheirRowAndTheirMargin() {
         for pages in [2, 3, 10] {
             let control = UIPageControl()
             control.numberOfPages = pages
             let row = control.sizeThatFits(CGSize(width: 320, height: 640)).height
-            #expect(
-                FeedPhotoPageView.dotsSpaceAboveSafeArea == FeedPhotoPageView.dotsBottomMargin + row,
-                "row height \(row) for \(pages) pages")
+            let spare = FeedPhotoPageView.dotsSpaceAboveSafeArea - (FeedPhotoPageView.dotsBottomMargin + row)
+            #expect(spare >= 0, "row height \(row) for \(pages) pages")
+            #expect(spare <= 3, "row height \(row) for \(pages) pages")
         }
     }
 

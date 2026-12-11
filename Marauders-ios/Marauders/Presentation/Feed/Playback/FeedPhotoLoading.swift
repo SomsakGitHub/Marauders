@@ -11,6 +11,7 @@ import UIKit
 /// actor: an actor cannot conform to a main-actor protocol.
 nonisolated protocol FeedPhotoLoading: Sendable {
     /// The photo at `url`, reduced so that its long side is at most `maxPixelSize` pixels (a photo that is smaller is not
-    /// enlarged). Nil when it cannot be loaded: the URL is not `https`, the fetch failed, or the data is not a picture.
+    /// enlarged). Nil when it cannot be loaded: the URL is not `https`, the size is not finite or is below one pixel, the
+    /// fetch failed (a timeout or a cancellation included), or the data is not a picture.
     func photo(at url: URL, maxPixelSize: CGFloat) async -> UIImage?
 }

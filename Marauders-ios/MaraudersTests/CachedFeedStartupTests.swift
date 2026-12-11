@@ -153,6 +153,27 @@ struct CachedFeedStartupTests {
         #expect(cache.storeCount == 1)
     }
 
+    /// A page with nothing to fill the cache with does not spend the session's one fill: a later page with a clip still
+    /// fills it.
+    @Test(.timeLimit(.minutes(1)))
+    func aFillWithNothingToStoreDoesNotSpendTheOneFill() async {
+        let c0 = Self.clip(0)
+        let p1 = Self.photoPost(1)
+        let cache = MemoryStartupCache([])
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [c0, p1], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), startupCache: cache)
+        await viewModel.loadIfNeeded()
+        // The last post is a photo post: nothing after it, and nothing of its own to keep.
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [c0, p1], currentIndex: 1).isEmpty)
+
+        viewModel.prepareStartupCache(currentIndex: 1)
+        viewModel.prepareStartupCache(currentIndex: 0)
+        await cache.waitForStore()
+
+        #expect(cache.stored == [c0])
+        #expect(cache.storeCount == 1)
+    }
+
     /// The fill is asked for by the page the viewer is on, which is always inside the feed. An index that is not must
     /// still get an answer, not a crash.
     @Test func theCacheFillCandidatesOfAnIndexOutsideTheFeedAreEmpty() {
