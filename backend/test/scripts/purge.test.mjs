@@ -13,8 +13,8 @@ const ENVIRONMENTS = loadEnvironments();
 const UUID_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const UUID_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-/** One MP4 clip, one HLS clip (master + 200 segments to try) and one row that points outside our media route. */
-function fixture(name, { deleteResult = () => "deleted", confirmFails = false } = {}) {
+/** One MP4 clip, one HLS clip (master + 200 segments to try) and one row that points outside our media route, then `extraRows`. */
+function fixture(name, { deleteResult = () => "deleted", confirmFails = false, extraRows = [] } = {}) {
   const config = ENVIRONMENTS[name];
   const events = [];
   const deletions = [];
@@ -22,6 +22,7 @@ function fixture(name, { deleteResult = () => "deleted", confirmFails = false } 
     { id: "1", stream_url: `${config.url}/v1/media/videos/${UUID_A}.mp4` },
     { id: "2", stream_url: `${config.url}/v1/media/videos/${UUID_B}/master.m3u8` },
     { id: "3", stream_url: "https://elsewhere.example/clip.mp4" },
+    ...extraRows,
   ];
   const sql = async (strings) => {
     const text = strings.join("?").replace(/\s+/g, " ").trim();
@@ -104,4 +105,26 @@ test("a failed object delete leaves the rows in place and fails the run", async 
   });
   await assert.rejects(purgeVideos(input), (error) => /1 object/.test(error.message) && /left in place/.test(error.message));
   assert.ok(!events.includes("delete-rows"), "the rows are the only list of what to retry, so they stay");
+});
+
+test("a photo post is purged with every one of its photos", async () => {
+  const config = ENVIRONMENTS.staging;
+  const folder = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const photo = (n) => `${config.url}/v1/media/photos/${folder}/0${n}.jpg`;
+  const { input, deletions } = fixture("staging", {
+    extraRows: [{ id: "4", stream_url: photo(1), photo_urls: [photo(1), photo(2), photo(3)] }],
+  });
+  // The fixture's fake answers every SELECT with the same rows, whatever columns the statement names, so the text of the
+  // SELECT that picks the rows is read here: one without `photo_urls` would leave every photo after the first in the bucket.
+  const selects = [];
+  const sql = (strings, ...values) => {
+    const text = strings.join("?").replace(/\s+/g, " ").trim();
+    if (/^SELECT/i.test(text)) selects.push(text);
+    return input.sql(strings, ...values);
+  };
+  const result = await purgeVideos({ ...input, sql });
+  assert.equal(selects.length, 1, "one SELECT picks the rows to delete");
+  assert.match(selects[0], /photo_urls/);
+  assert.deepEqual(deletions.slice(-3).map((entry) => entry.key), [1, 2, 3].map((n) => `photos/${folder}/0${n}.jpg`));
+  assert.equal(result.keys, 202 + 3);
 });

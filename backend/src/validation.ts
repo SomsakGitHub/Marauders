@@ -10,6 +10,11 @@ export const FEED_LIMIT_MAX = 50;
 
 export const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
+/** A post of photos: how many, the most one photo may weigh and the most all of them may weigh together. */
+export const PHOTO_MAX_COUNT = 10;
+export const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
+export const PHOTO_POST_MAX_BYTES = 40 * 1024 * 1024;
+
 const ALLOWED_VIDEO_MIME = new Set(["video/mp4", "video/quicktime"]);
 
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
@@ -22,6 +27,9 @@ const MEDIA_HLS_OBJECT_KEY_RE =
   /^videos\/[0-9a-f-]{36}\/(master\.m3u8|seg\d{3}\.ts)$/;
 const MEDIA_AVATAR_OBJECT_KEY_RE =
   /^avatars\/[0-9a-f-]{36}\.(jpg|jpeg|png)$/;
+/** One photo of a photo post: a folder of its own (a lowercase UUID), then 01.jpg to 10.jpg in display order. */
+const MEDIA_PHOTO_OBJECT_KEY_RE =
+  /^photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(0[1-9]|10)\.jpg$/;
 /** Shared AI audio: one object per clip revision and dubbing language (see audio/cache.ts). */
 const MEDIA_DUBBED_AUDIO_KEY_RE = new RegExp(
   `^translations/[0-9a-f-]{36}/[0-9a-f]{64}-(${DUBBING_LANGUAGES.join("|")})-v1\\.m4a$`,
@@ -176,6 +184,42 @@ export function parseUploadFile(raw: MultipartField): File {
   return raw;
 }
 
+/**
+ * Checks the `photo` parts of a post of photos and returns the files as they came, in order. There are at most
+ * PHOTO_MAX_COUNT, each a file of 1 byte to PHOTO_MAX_BYTES, PHOTO_POST_MAX_BYTES in all, and each begins with the JPEG
+ * signature (FF D8 FF): the type and the name the client declares are not trusted, the bytes decide. One bad photo
+ * refuses the whole post. The count and the sizes are checked before any byte of any file is read.
+ */
+export async function parsePhotoFiles(entries: Array<string | File>): Promise<File[]> {
+  if (entries.length > PHOTO_MAX_COUNT) {
+    throw new FeedValidationError(`at most ${PHOTO_MAX_COUNT} photos`);
+  }
+
+  let totalBytes = 0;
+  const files: File[] = [];
+  for (const entry of entries) {
+    if (!(entry instanceof File)) {
+      throw new FeedValidationError("photo must be a file");
+    }
+    if (entry.size < 1 || entry.size > PHOTO_MAX_BYTES) {
+      throw new FeedValidationError("photo exceeds allowed size (max 8 MB)");
+    }
+    totalBytes += entry.size;
+    files.push(entry);
+  }
+  if (totalBytes > PHOTO_POST_MAX_BYTES) {
+    throw new FeedValidationError("photos exceed allowed size (max 40 MB in all)");
+  }
+
+  for (const file of files) {
+    const start = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+    if (start.length < 3 || start[0] !== 0xff || start[1] !== 0xd8 || start[2] !== 0xff) {
+      throw new FeedValidationError("photo must be a JPEG");
+    }
+  }
+  return files;
+}
+
 export const CAPTION_MAX_LENGTH = 500;
 
 /** Optional free-text caption for an upload, trimmed and length-checked. */
@@ -291,6 +335,7 @@ export function assertMediaObjectKey(key: string): void {
     !MEDIA_OBJECT_KEY_RE.test(key) &&
     !MEDIA_HLS_OBJECT_KEY_RE.test(key) &&
     !MEDIA_AVATAR_OBJECT_KEY_RE.test(key) &&
+    !MEDIA_PHOTO_OBJECT_KEY_RE.test(key) &&
     !MEDIA_DUBBED_AUDIO_KEY_RE.test(key)
   ) {
     throw new FeedValidationError("invalid media path");

@@ -11,12 +11,12 @@ import { keysToDeleteForRow } from "./r2.mjs";
  * `deleteObject(bucket, key)` answers `"deleted"`, `"missing"` or `"error: …"`.
  */
 export async function purgeVideos({ sql, config, confirm, deleteObject, log }) {
-  const rows = await sql`SELECT id, stream_url FROM feed_videos ORDER BY created_at ASC`;
+  const rows = await sql`SELECT id, stream_url, photo_urls FROM feed_videos ORDER BY created_at ASC`;
   log(`feed_videos rows: ${rows.length}`);
 
   const keySet = new Set();
   for (const row of rows) {
-    for (const key of keysToDeleteForRow(row.stream_url)) {
+    for (const key of keysToDeleteForRow(row.stream_url, row.photo_urls)) {
       keySet.add(key);
     }
   }

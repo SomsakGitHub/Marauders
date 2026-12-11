@@ -29,10 +29,12 @@ import { deleteDubbedAudio } from "./dubbedAudio";
  * statement on Neon; Apple's code exchange, key set and revoke; the avatar; one delete for all plain video keys; one delete
  * for all chat audio), plus 2 per clip (the listing of its dubbed audio and the delete of what it finds) and 2 more per clip
  * converted with `npm run video:hls` (its prefix listing and delete). So 11 + 2 * clips + 2 * hlsClips must not pass 50, and
- * 17 plain clips cost 45, which leaves 5 calls for retries. The tests "the cap on clips" in test/accountDeletion.test.ts
- * count these calls and fail when the cap, or what a deletion calls, goes past that budget. On 2026-11-21 production had no
- * HLS clip and one person with 16 clips, and the app's upload writes `videos/<id>.<ext>`, so only that script makes HLS
- * clips. Recompute when one appears or the plan changes (ADR-011, "Triggers to revisit").
+ * 17 plain clips cost 45, which leaves 5 calls for retries. A photo post costs the same as a plain clip: its photos (at most
+ * ten) are exact keys that ride in that one batched delete of plain video keys, which takes up to 1,000 keys, and no photo
+ * folder is ever listed. The tests "the cap on clips" in test/accountDeletion.test.ts count these calls and fail when the
+ * cap, or what a deletion calls, goes past that budget. On 2026-11-21 production had no HLS clip and one person with 16
+ * clips, and the app's upload writes `videos/<id>.<ext>`, so only that script makes HLS clips. Recompute when one appears or
+ * the plan changes (ADR-011, "Triggers to revisit").
  */
 export const MAX_CLIPS_PER_DELETION = 17;
 
@@ -203,10 +205,9 @@ async function runDeletion(
     for (const clip of clips) {
       await withAttempts(() => deleteDubbedAudio(env.VIDEOS, clip.id));
     }
-    await deleteClipObjects(
-      env.VIDEOS,
-      clips.map((clip) => clip.streamUrl),
-    );
+    // Each post's stream URL, then its photos. A photo post's stream URL is its first photo, so the set keeps that one once.
+    const urls = [...new Set(clips.flatMap((clip) => [clip.streamUrl, ...clip.photoUrls]))];
+    await deleteClipObjects(env.VIDEOS, urls);
     if (voice.keys.length > 0) {
       // One call for every key listed. A key that is already gone is not an error, so a deletion tried again repeats this safely.
       await withAttempts(() => env.VIDEOS.delete(voice.keys));

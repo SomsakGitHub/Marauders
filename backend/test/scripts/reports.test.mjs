@@ -151,6 +151,7 @@ function world(name = "staging", { deleteResult = () => "deleted", confirmFails 
         {
           ...report,
           stream_url: clip?.stream_url ?? null,
+          photo_urls: clip?.photo_urls ?? null,
           clip_handle: clip?.author_name ?? null,
           clip_caption: clip?.caption ?? null,
           comment_body: comment?.body ?? null,
@@ -206,9 +207,11 @@ function world(name = "staging", { deleteResult = () => "deleted", confirmFails 
         },
       ];
     }
-    if (text.startsWith("SELECT id, stream_url FROM feed_videos WHERE owner_user_id =")) {
+    if (text.startsWith("SELECT id, stream_url, photo_urls FROM feed_videos WHERE owner_user_id =")) {
       events.push("select-clips");
-      return db.clips.filter((row) => row.owner_user_id === values[0]).map(({ id, stream_url }) => ({ id, stream_url }));
+      return db.clips
+        .filter((row) => row.owner_user_id === values[0])
+        .map(({ id, stream_url, photo_urls }) => ({ id, stream_url, photo_urls: photo_urls ?? null }));
     }
     if (text.startsWith("SELECT m.audio_key FROM chat_messages m")) {
       events.push("select-voice");
@@ -360,6 +363,27 @@ test("remove of an HLS clip tries the playlist and its 200 segments, each alone,
   }
 });
 
+// A photo post: Alice's row whose `stream_url` is its first photo and whose `photo_urls` lists all three, and a report on it.
+const PHOTO_POST = "99999999-9999-4999-8999-999999999999";
+const photoUrlsOf = (config) => [1, 2, 3].map((n) => `${config.url}/v1/media/photos/${PHOTO_POST}/0${n}.jpg`);
+const addPhotoPost = (config) => (db) => {
+  const urls = photoUrlsOf(config);
+  db.clips.push({ id: PHOTO_POST, owner_user_id: ALICE, author_name: "@alice", caption: "", stream_url: urls[0], photo_urls: urls, created_at: at(4) });
+  db.reports.push({ id: "8", reporter_user_id: BOB, target_video_id: PHOTO_POST, target_comment_id: null, target_user_id: null, reason: "sexual", note: null, created_at: at(30), dismissed_at: null });
+};
+
+test("remove of a photo post tries every one of its photos, each alone, then the row", async () => {
+  const w = world("staging", { mutate: addPhotoPost(ENVIRONMENTS.staging) });
+  await removeReported({ sql: w.sql, config: w.config, number: "8", confirm: w.confirm, deleteObject: w.deleteObject, log: w.log });
+  // The fake returns `photo_urls` whether or not the statement asks for it, so the SELECT's own text is pinned: one without
+  // `v.photo_urls` would see only the first photo (it is also `stream_url`) in production.
+  const select = w.statements.find(({ text }) => text.startsWith("SELECT r.id, r.target_video_id"));
+  assert.ok(select, "remove reads the report with its SELECT");
+  assert.match(select.text, /v\.photo_urls/);
+  assert.deepEqual(w.deletions.map((entry) => entry.key), [1, 2, 3].map((n) => `photos/${PHOTO_POST}/0${n}.jpg`));
+  assert.ok(!w.db.clips.some((clip) => clip.id === PHOTO_POST));
+});
+
 test("a failed object delete in remove throws and the row statement never runs", async () => {
   const w = world("staging", { deleteResult: () => "error: not logged in" });
   await assert.rejects(
@@ -486,6 +510,14 @@ test("ban shows the account, asks its phrase, then writes the deny row, deletes 
   assert.ok(!w.db.users.some((user) => user.id === ALICE));
   assert.ok(!w.db.clips.some((clip) => clip.owner_user_id === ALICE));
   assert.equal(w.db.clips.length, 1, "Bob's clip stays");
+});
+
+test("ban takes every photo of the account's photo posts with the rest of its objects", async () => {
+  const w = world("staging", { mutate: addPhotoPost(ENVIRONMENTS.staging) });
+  await banAccount(banInput(w));
+  const keys = w.deletions.map((entry) => entry.key);
+  for (const n of [1, 2, 3]) assert.ok(keys.includes(`photos/${PHOTO_POST}/0${n}.jpg`), `photo ${n}`);
+  assert.equal(keys.length, 1 + 201 + 3 + 1 + 2, "the MP4, the HLS playlist and 200 segments, 3 photos, the avatar and two recordings");
 });
 
 test("ban in production asks the production phrase", async () => {

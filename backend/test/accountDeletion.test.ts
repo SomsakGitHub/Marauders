@@ -62,7 +62,7 @@ class JournalBucket extends FakeBucket {
   }
 }
 
-type Clip = { id: string; streamUrl: string };
+type Clip = { id: string; streamUrl: string; photoUrls?: string[] };
 type AppleCall = { url: string; form: URLSearchParams };
 
 /** One person's deletion request, with a fake database, bucket and Apple, and a journal of what each of them was asked. */
@@ -114,7 +114,9 @@ class Scene {
         return [];
       }
       if (/FROM feed_videos/.test(query.text)) {
-        return this.clips.slice(0, Number(query.values[1])).map((clip) => ({ id: clip.id, stream_url: clip.streamUrl }));
+        return this.clips
+          .slice(0, Number(query.values[1]))
+          .map((clip) => ({ id: clip.id, stream_url: clip.streamUrl, photo_urls: clip.photoUrls ?? null }));
       }
       if (/FROM chat_messages/.test(query.text)) {
         if (this.voiceListingFails) {
@@ -528,6 +530,26 @@ describe("handleAccountDelete", () => {
         subrequestsOf(scene) <= FREE_PLAN_SUBREQUESTS - ROOM_FOR_RETRIES,
         `${subrequestsOf(scene)} calls for ${MAX_CLIPS_PER_DELETION} clips leave less than ${ROOM_FOR_RETRIES} of ${FREE_PLAN_SUBREQUESTS}`,
       );
+    });
+
+    const photoKeysOf = (index: number): string[] =>
+      Array.from({ length: 10 }, (_, n) => `photos/${uuid(6000 + index)}/${String(n + 1).padStart(2, "0")}.jpg`);
+
+    it("at the cap, photo posts of ten photos cost what plain clips cost", async () => {
+      const scene = await Scene.withAccount();
+      scene.clips = Array.from({ length: MAX_CLIPS_PER_DELETION }, (_, index) => ({
+        id: uuid(1000 + index),
+        streamUrl: media(photoKeysOf(index)[0]),
+        photoUrls: photoKeysOf(index).map(media),
+      }));
+      scene.clips.forEach((clip, index) => scene.putObjects(...photoKeysOf(index), `translations/${clip.id}/th/abc.m4a`));
+      scene.putVoiceMessages(1);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      assert.equal(subrequestsOf(scene), FIXED_CALLS + 2 * MAX_CLIPS_PER_DELETION, "170 photo keys go in the one batched delete");
+      assert.deepEqual([...scene.bucket.objects.keys()].filter((objectKey) => objectKey.startsWith("photos/")), []);
     });
 
     it("makes 2 more calls for each clip converted to HLS", async () => {
@@ -1111,6 +1133,28 @@ describe("handleAccountDelete", () => {
       const listed = scene.bucket.calls.filter((call) => call.op === "list").map((call) => (call.arg as { prefix: string }).prefix);
       assert.ok(listed.every((prefix) => prefix.startsWith("translations/")), `only dubbed audio is listed: ${listed}`);
       assert.equal(scene.deleteStatements(), 1);
+    });
+
+    it("removes every photo of a photo post by the exact keys its row lists, and leaves the neighbour's photos", async () => {
+      const scene = await Scene.create();
+      const mine = [1, 2, 3].map((n) => `photos/${uuid(401)}/0${n}.jpg`);
+      const neighbour = `photos/${uuid(402)}/01.jpg`;
+      scene.clips = [{ id: uuid(101), streamUrl: media(mine[0]), photoUrls: mine.map(media) }];
+      scene.putObjects(...mine, neighbour);
+
+      const response = await scene.call();
+
+      assert.equal(response.status, 204);
+      assert.deepEqual([...scene.bucket.objects.keys()], [neighbour]);
+      const deleteCalls = scene.bucket.calls.filter((call) => call.op === "delete");
+      assert.equal(deleteCalls.length, 1, "one batched delete");
+      assert.deepEqual(
+        [...(deleteCalls[0].arg as string[])].sort(),
+        [...mine].sort(),
+        "every photo, and the first one (also the stream URL) once",
+      );
+      const listed = scene.bucket.calls.filter((call) => call.op === "list").map((call) => (call.arg as { prefix: string }).prefix);
+      assert.deepEqual(listed, [`translations/${uuid(101)}/`], "only dubbed audio is listed, never a photo folder");
     });
   });
 
