@@ -176,6 +176,19 @@ struct FeedPhotoPageViewTests {
         #expect(element.accessibilityIdentifier == "viewer.photos")
     }
 
+    /// The photo viewer ends its bar above `dotsSpaceAboveSafeArea`: the constant must be the dots' real row plus their
+    /// margin, or the dots would move (in the feed) or slide under the bar (in the viewer).
+    @Test func theDotsSpaceIsTheirRowAndTheirMargin() {
+        for pages in [2, 3, 10] {
+            let control = UIPageControl()
+            control.numberOfPages = pages
+            let row = control.sizeThatFits(CGSize(width: 320, height: 640)).height
+            #expect(
+                FeedPhotoPageView.dotsSpaceAboveSafeArea == FeedPhotoPageView.dotsBottomMargin + row,
+                "row height \(row) for \(pages) pages")
+        }
+    }
+
     @Test func aSinglePhotoHasNoDots() {
         let single = Self.makeView()
         single.configure(photoURLs: Self.urls(1), loader: FakePhotoLoader())

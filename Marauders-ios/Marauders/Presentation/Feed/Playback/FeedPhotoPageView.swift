@@ -27,6 +27,14 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
     /// The long side, in pixels, past which a photo is never decoded, whatever the screen.
     private static let maxPhotoPixels: CGFloat = 2048
 
+    /// The gap between the page dots and the bottom of the safe area.
+    static let dotsBottomMargin: CGFloat = 12
+
+    /// The space the page dots take above the bottom of the safe area: their row (the page control's own fitting height,
+    /// which `FeedPhotoPageViewTests` pins) and the margin under it. A host that draws over the bottom of the slideshow,
+    /// such as the photo viewer's bar, ends above it.
+    static let dotsSpaceAboveSafeArea: CGFloat = dotsBottomMargin + 28
+
     /// One photo's page in the scroll view.
     private struct Page {
         let container: UIView
@@ -217,7 +225,7 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
 
         let dotsSize = pageControl.sizeThatFits(bounds.size)
         pageControl.frame = CGRect(
-            x: 0, y: bounds.height - safeAreaInsets.bottom - dotsSize.height - 12,
+            x: 0, y: bounds.height - safeAreaInsets.bottom - Self.dotsSpaceAboveSafeArea,
             width: bounds.width, height: dotsSize.height)
 
         if sizeChanged {

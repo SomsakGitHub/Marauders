@@ -26,6 +26,13 @@ struct PhotoPostViewer: View {
     var onRequireSignIn: (() -> Void)?
 
     /// The report sheet and the block alert of the "…".
+    /// How much of the space under the top bar the bottom bar may take when it has to scroll: the rest stays photo,
+    /// which a swipe reaches.
+    private static let scrollingBarShare: CGFloat = 0.6
+
+    /// The black kept between the page dots and the bottom bar's last button.
+    private static let dotsClearance: CGFloat = 16
+
     @State private var reportRoute: ReportRoute?
     @State private var blockRoute: BlockRoute?
     @Environment(\.videoThumbnailLoader) private var installedThumbnailLoader
@@ -43,14 +50,22 @@ struct PhotoPostViewer: View {
 
             VStack(spacing: 0) {
                 topBar
-                // As in the clip player: the bar sits at the bottom of the screen, and scrolls under the top bar when
-                // its lines need more room than is left (the largest text sizes).
+                // As in the clip player: the bar sits at the bottom of the screen, and scrolls when its lines need more
+                // room than is left (the largest text sizes). Unlike the clip player, the scrolling bar is bounded and
+                // anchored at the bottom: a scroll view takes every touch in its frame, so one that filled the space
+                // under the top bar would keep every swipe from the photos under it. The spacer above takes no touches.
                 ViewThatFits(in: .vertical) {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         bottomBar
                     }
-                    ScrollView { bottomBar }
+                    GeometryReader { proxy in
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            ScrollView { bottomBar }
+                                .frame(height: proxy.size.height * Self.scrollingBarShare)
+                        }
+                    }
                 }
             }
         }
@@ -94,6 +109,8 @@ struct PhotoPostViewer: View {
                         .foregroundStyle(.white.opacity(0.8))
                 }
             }
+            // Takes every line it needs, like the buttons below: with the bar below no longer giving way, the stack
+            // handed this one half of what was left and cut the handle ("@marau…") where it used to wrap.
             .fixedSize(horizontal: false, vertical: true)
             Spacer()
             if let onDelete {
@@ -201,9 +218,12 @@ struct PhotoPostViewer: View {
         }
         .padding(.horizontal, 20)
         // The slideshow's page dots sit just above the home indicator, where this bar's last button would end: with two
-        // or more photos (the only time there are dots) the bar ends higher, so no button covers them, whichever
-        // buttons the bar has.
-        .padding(.bottom, (clip.photoURLs?.count ?? 0) >= 2 ? 56 : 24)
+        // or more photos (the only time there are dots) the bar ends above the dots' space and a clearance, so no
+        // button covers them, whichever buttons the bar has.
+        .padding(
+            .bottom,
+            (clip.photoURLs?.count ?? 0) >= 2 ? FeedPhotoPageView.dotsSpaceAboveSafeArea + Self.dotsClearance : 24
+        )
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.0), .black.opacity(0.55)],
