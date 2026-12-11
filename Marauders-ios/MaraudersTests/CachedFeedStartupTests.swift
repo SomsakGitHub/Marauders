@@ -134,7 +134,8 @@ struct CachedFeedStartupTests {
     }
 
     /// The fill itself is handed video posts only, so a photo post does not take one of the cache's two places.
-    @Test func theFillOfAFeedWithPhotoPostsIsGivenVideoPostsOnly() async {
+    @Test(.timeLimit(.minutes(1)))
+    func theFillOfAFeedWithPhotoPostsIsGivenVideoPostsOnly() async {
         let c0 = Self.clip(0)
         let p1 = Self.photoPost(1)
         let c2 = Self.clip(2)

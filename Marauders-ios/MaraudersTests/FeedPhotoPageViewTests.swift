@@ -9,6 +9,9 @@ import UIKit
 
 @testable import Marauders
 
+// Every test here waits on loads or on the pager's waiting task: a lost answer fails after a minute instead of
+// hanging the run.
+@Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct FeedPhotoPageViewTests {
     /// The photos of one post: every one has a URL of its own.

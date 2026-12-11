@@ -1470,6 +1470,10 @@ final class MaraudersUITests: XCTestCase {
     }
 
     /// A tap on a photo does nothing (there is no video to pause); a double tap still likes the post.
+    ///
+    /// The single-tap half is a smoke check only and cannot fail on its own: the paused glyph shows only when the engine
+    /// is paused, and the engine never pauses a photo page. The unit tests `FeedPhotoPagingTests` own the tap behaviour;
+    /// the double-tap half is the real check here.
     @MainActor
     func testATapOnAPhotoDoesNotPauseAndADoubleTapLikesThePost() throws {
         let app = launchApp(extraArguments: ["UITEST_PHOTO_POST"])

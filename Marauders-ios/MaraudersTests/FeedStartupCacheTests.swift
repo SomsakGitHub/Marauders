@@ -193,7 +193,8 @@ struct FeedStartupCacheTests {
 
     /// The cache keeps clip files and a photo post has none: it is skipped before anything is fetched, and it does not
     /// use up one of the two places.
-    @Test func aPhotoPostIsNeverStored() async {
+    @Test(.timeLimit(.minutes(1)))
+    func aPhotoPostIsNeverStored() async {
         // A photo post and a clip: the clip's is the only download, and the only post saved.
         let withAClip = folder()
         defer { try? FileManager.default.removeItem(at: withAClip) }

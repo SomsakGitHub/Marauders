@@ -9,6 +9,9 @@ import UIKit
 
 @testable import Marauders
 
+// Every test here waits on loads or on the pager's waiting task: a lost answer fails after a minute instead of
+// hanging the run.
+@Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct FeedPhotoPagingTests {
     private static func clip(_ name: String) -> FeedPagerPage {
@@ -104,6 +107,8 @@ struct FeedPhotoPagingTests {
         pager.setPages([Self.photoPost("p0", count: 2), Self.clip("c1")], scrollToIndex: 0)
 
         pager.handleTap(at: CGPoint(x: 100, y: 100), time: 10)
+        // Without a waiting tap the check below would pass before anything had a chance to happen.
+        #expect(pager.waitingTap != nil)
         await pager.waitingTap?.value
         #expect(taps == 0)
 
