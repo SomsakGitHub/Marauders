@@ -312,7 +312,7 @@ struct VideoFeedView: View {
         GeometryReader { geometry in
             ZStack {
                 VerticalPagingFeedScrollView(
-                    streamURLs: videos.map(\.streamURL),
+                    pages: videos.map { FeedPagerPage(url: $0.streamURL, photoURLs: $0.photoURLs) },
                     currentPageIndex: $currentPageIndex,
                     engine: playerEngine,
                     onPageSettled: { index in
@@ -642,7 +642,7 @@ struct VideoFeedPreviewView: View {
         GeometryReader { geometry in
             ZStack {
                 VerticalPagingFeedScrollView(
-                    streamURLs: videos.map(\.streamURL),
+                    pages: videos.map { FeedPagerPage(url: $0.streamURL, photoURLs: $0.photoURLs) },
                     currentPageIndex: $currentPageIndex,
                     engine: playerEngine,
                     onPageSettled: { index in
