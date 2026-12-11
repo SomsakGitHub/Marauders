@@ -200,7 +200,10 @@ struct PhotoPostViewer: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.bottom, 24)
+        // The slideshow's page dots sit just above the home indicator, where this bar's last button would end: with two
+        // or more photos (the only time there are dots) the bar ends higher, so no button covers them, whichever
+        // buttons the bar has.
+        .padding(.bottom, (clip.photoURLs?.count ?? 0) >= 2 ? 56 : 24)
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.0), .black.opacity(0.55)],
