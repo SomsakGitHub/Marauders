@@ -39,7 +39,7 @@ struct UploadVideoView: View {
                     .accessibilityIdentifier("upload.pickVideo")
                     .disabled(viewModel.isUploading || viewModel.isPreparing)
 
-                    if viewModel.isPreparing {
+                    if viewModel.isPreparing && !viewModel.isPreparingPhotos {
                         HStack {
                             ProgressView()
                             Text("Preparing video…")
@@ -59,6 +59,9 @@ struct UploadVideoView: View {
                         }
                     }
                 }
+
+                // The video picker lets go of a video that photos replaced, so choosing that video again fires.
+                UploadPhotosSection(viewModel: viewModel, onPhotosAdded: { if pickerItem != nil { pickerItem = nil } })
 
                 if showsCaption {
                     Section("Details") {
@@ -219,7 +222,7 @@ struct UploadVideoView: View {
 
     private func loadPickerItem(_ item: PhotosPickerItem?) async {
         guard let item else {
-            viewModel.resetPickedFile()
+            viewModel.videoPickerWasCleared()
             return
         }
         AppLog.info("upload", "picker item selected — loading transferable")

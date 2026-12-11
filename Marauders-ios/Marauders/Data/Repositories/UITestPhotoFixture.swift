@@ -58,4 +58,16 @@ nonisolated enum UITestPhotoFixture {
         guard let data = image.jpegData(compressionQuality: 0.8) else { throw URLError(.cannotDecodeContentData) }
         return data
     }
+
+    /// The three photos as JPEG files of their own in the temporary folder, in order: what the photo picker would give
+    /// the upload form (`UITEST_PICKED_PHOTOS`). Throws when a photo cannot be drawn or written.
+    static func writeSourceFiles() throws -> [URL] {
+        try photoURLs.map { url in
+            let file = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appending(path: UUID().uuidString)
+                .appendingPathExtension("jpg")
+            try data(for: url).write(to: file, options: .atomic)
+            return file
+        }
+    }
 }

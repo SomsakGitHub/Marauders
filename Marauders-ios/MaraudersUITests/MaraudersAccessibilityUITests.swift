@@ -336,6 +336,30 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    /// The form holding three photos (`UITEST_PICKED_PHOTOS`): the strip, its photos and their remove buttons.
+    @MainActor
+    func testUploadWithPhotosPassesTheStableAudits() throws {
+        let app = launch(["UITEST_PICKED_PHOTOS"])
+        XCTAssertTrue(toTab(app, "Upload", root: "upload.root"), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["upload.photos"].waitForExistence(timeout: 15), app.debugDescription)
+        try audit(app)
+    }
+
+    /// At the largest text size a photo's remove button can still be tapped, and its hit area stays at least 44 pt.
+    @MainActor
+    func testTheRemoveButtonsStayReachableAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_PICKED_PHOTOS"], textSize: Self.largestText)
+        XCTAssertTrue(toTab(app, "Upload", root: "upload.root"), app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["upload.photos"].waitForExistence(timeout: 15), app.debugDescription)
+        let remove = app.descendants(matching: .any)["upload.removePhoto.1"].firstMatch
+        XCTAssertTrue(waitUntilHittable(remove), "Remove photo 1 is covered: \(app.debugDescription)")
+        XCTAssertGreaterThanOrEqual(remove.frame.width, 44, "\(remove.frame)")
+        XCTAssertGreaterThanOrEqual(remove.frame.height, 44, "\(remove.frame)")
+        try audit(app)
+    }
+
     @MainActor
     func testProfilePassesTheStableAudits() throws {
         let app = launch()

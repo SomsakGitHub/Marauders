@@ -202,8 +202,18 @@ final class AppDependencyContainer {
             prepareVideo: prepare,
             uploads: uploads,
             videoLocationReader: AVAssetVideoLocationReader(),
-            audioInspector: FastClipAudioInspector()
+            audioInspector: FastClipAudioInspector(),
+            preparePhotos: PreparePhotosForUploadUseCase(preparer: ImageIOPhotoPreparer())
         )
+        if AppRuntimeConfiguration.startsWithPickedPhotos {
+            // The UI tests' form starts with the three fixture photos, prepared by the real preparer.
+            let uploadViewModel = uploadViewModel
+            Task {
+                await uploadViewModel.addPhotos {
+                    .init(urls: (try? UITestPhotoFixture.writeSourceFiles()) ?? [], unreadableCount: 0)
+                }
+            }
+        }
         self.authViewModel = authViewModel
 
         // UI tests share one in-memory set of follows between the follow button and the profiles that report them.

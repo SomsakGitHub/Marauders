@@ -87,13 +87,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a video from your library to upload to the Marauders feed"
+            "value" : "Choose a video or photos from your library to upload to the Marauders feed"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เลือกวิดีโอจากคลังรูปภาพเพื่ออัปโหลดไปยังฟีด Marauders"
+            "value" : "เลือกวิดีโอหรือรูปภาพจากคลังรูปภาพเพื่ออัปโหลดไปยังฟีด Marauders"
           }
         }
       }

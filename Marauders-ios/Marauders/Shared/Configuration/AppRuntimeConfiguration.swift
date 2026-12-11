@@ -72,6 +72,13 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_SHOW_UPLOAD_CAPTION")
     }
 
+    /// Whether the upload form starts with three photos already chosen: the UI tests' fixture photos, prepared by the
+    /// real preparer, as if picked from the library (the system picker cannot be driven by a test). Only a UI test that
+    /// covers the photo strip launches with `UITEST_PICKED_PHOTOS`; the shipped app never starts with photos.
+    static var startsWithPickedPhotos: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_PICKED_PHOTOS")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

@@ -84,6 +84,63 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Details"].exists, app.debugDescription)
     }
 
+    /// The form offers a video and photos, as two buttons, and holds neither: no strip of photos.
+    @MainActor
+    func testTheUploadFormOffersVideoAndPhotos() throws {
+        let app = launchApp()
+        let uploadTab = app.tabBars.buttons["Upload"]
+        XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
+        uploadTab.tap()
+
+        let pickVideo = app.descendants(matching: .any)["upload.pickVideo"].firstMatch
+        let pickPhotos = app.descendants(matching: .any)["upload.pickPhotos"].firstMatch
+        XCTAssertTrue(pickVideo.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(pickPhotos.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(pickVideo.isHittable, app.debugDescription)
+        XCTAssertTrue(pickPhotos.isHittable, app.debugDescription)
+        XCTAssertTrue(pickPhotos.label.contains("Choose Photos"), pickPhotos.label)
+        XCTAssertFalse(app.descendants(matching: .any)["upload.photos"].exists, app.debugDescription)
+    }
+
+    /// `UITEST_PICKED_PHOTOS` starts the form with the three fixture photos, prepared by the real preparer (the system
+    /// picker cannot be driven by a test). Each photo is named by its place and can be removed; once none is left the
+    /// form is back to choosing. Nothing is uploaded: the test only reads whether Upload to Feed is enabled.
+    @MainActor
+    func testPickedPhotosShowInAStripAndEachCanBeRemoved() throws {
+        let app = launchApp(extraArguments: ["UITEST_PICKED_PHOTOS"])
+        let uploadTab = app.tabBars.buttons["Upload"]
+        XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
+        uploadTab.tap()
+
+        let strip = app.descendants(matching: .any)["upload.photos"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 15), app.debugDescription)
+        for number in 1...3 {
+            let photo = app.descendants(matching: .any)["upload.photo.\(number)"].firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(photo.label, "Photo \(number) of 3")
+        }
+        let pickPhotos = app.descendants(matching: .any)["upload.pickPhotos"].firstMatch
+        XCTAssertTrue(pickPhotos.label.contains("Add Photos"), pickPhotos.label)
+        let upload = app.buttons["Upload to Feed"]
+        XCTAssertTrue(upload.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilEnabled(upload), app.debugDescription)
+
+        app.descendants(matching: .any)["upload.removePhoto.2"].firstMatch.tap()
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["upload.photo.3"].firstMatch), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilLabel(app.descendants(matching: .any)["upload.photo.2"].firstMatch, is: "Photo 2 of 2"),
+            app.debugDescription)
+
+        app.descendants(matching: .any)["upload.removePhoto.2"].firstMatch.tap()
+        XCTAssertTrue(
+            waitUntilGone(app.descendants(matching: .any)["upload.photo.2"].firstMatch), app.debugDescription)
+        app.descendants(matching: .any)["upload.removePhoto.1"].firstMatch.tap()
+        XCTAssertTrue(waitUntilGone(strip), app.debugDescription)
+        XCTAssertTrue(waitUntilDisabled(upload), app.debugDescription)
+        XCTAssertTrue(pickPhotos.label.contains("Choose Photos"), pickPhotos.label)
+    }
+
     /// The other half of the test above, and what makes its absences mean something: with the switch on, the same form
     /// has the Details section and a Caption field that takes text.
     @MainActor

@@ -134,6 +134,16 @@
         }
       }
     },
+    "Add Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มรูปภาพ"
+          }
+        }
+      }
+    },
     "AI audio in %@ · Change audio" : {
       "localizations" : {
         "th" : {
@@ -572,6 +582,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เลือกจากคลังรูปภาพ"
+          }
+        }
+      }
+    },
+    "Choose Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลือกรูปภาพ"
           }
         }
       }
@@ -2439,6 +2459,16 @@
         }
       }
     },
+    "Preparing photos…" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังเตรียมรูปภาพ…"
+          }
+        }
+      }
+    },
     "Preparing the clip's audio on this iPhone…" : {
       "localizations" : {
         "th" : {
@@ -2545,6 +2575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ลบ"
+          }
+        }
+      }
+    },
+    "Remove photo %lld" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลบรูปที่ %lld"
           }
         }
       }
@@ -2946,6 +2986,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ออกจากระบบ"
+          }
+        }
+      }
+    },
+    "Some photos couldn’t be read and were left out" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บางรูปอ่านไม่ได้และถูกข้ามไป"
           }
         }
       }
@@ -3676,6 +3726,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ยังไม่ได้อ่าน"
+          }
+        }
+      }
+    },
+    "Up to 10 photos in one post" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ได้สูงสุด 10 รูปต่อโพสต์"
           }
         }
       }
