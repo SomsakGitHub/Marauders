@@ -8,9 +8,15 @@ import Foundation
 /// Fixed feed for UI tests — no network.
 struct UITestFeedRepository: FeedRepository {
     private let mode: UITestFeedMode
+    /// Whether the populated feed starts with the photo post of `UITestPhotoFixture`, by `@traveler`.
+    private let includesPhotoPost: Bool
 
-    init(mode: UITestFeedMode = .current) {
+    init(
+        mode: UITestFeedMode = .current,
+        includesPhotoPost: Bool = ProcessInfo.processInfo.arguments.contains("UITEST_PHOTO_POST")
+    ) {
         self.mode = mode
+        self.includesPhotoPost = includesPhotoPost
     }
 
     /// What `UITEST_LONG_CAPTION` gives every clip: well past three lines at any text size, under the 500 characters
@@ -50,7 +56,7 @@ struct UITestFeedRepository: FeedRepository {
                 }, hasMore: false)
         }
 
-        let items = [
+        let clips = [
             FeedVideo(
                 id: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
                 streamURL: URL(string: "https://example.com/ui-test-clip.mp4")!,
@@ -66,6 +72,7 @@ struct UITestFeedRepository: FeedRepository {
                 authorFollowedByViewer: false
             )
         ]
-        return FeedPage(items: items, hasMore: false)
+        let photoPosts = includesPhotoPost ? [UITestPhotoFixture.post(by: "@traveler")] : []
+        return FeedPage(items: photoPosts + clips, hasMore: false)
     }
 }

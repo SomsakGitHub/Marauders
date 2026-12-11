@@ -31,9 +31,21 @@ nonisolated struct FeedVideo: Identifiable, Hashable, Sendable, Codable {
     let postedByViewer: Bool?
     /// Whether the viewer who asked for the feed follows the clip's author; nil where the Worker predates follows.
     let authorFollowedByViewer: Bool?
+    /// The photos of a photo post in display order, as `https` URLs; `streamURL` is the first of them.
+    /// Nil for a clip, and from a Worker or a cached feed that predates photo posts.
+    let photoURLs: [URL]?
 
-    /// Music-only advisories keep original playback without an AI generation entry point.
-    var allowsAIAudio: Bool { audioAssessment?.content != .music }
+    /// A post of photos, shown as a slideshow, not a video. An empty list is not one: the Worker never sends it.
+    var isPhotoPost: Bool { photoURLs?.isEmpty == false }
+
+    /// Whether `streamURL` and every photo are `https`. The feed refuses a page that holds anything else.
+    var hasSecureMediaURLs: Bool {
+        ([streamURL] + (photoURLs ?? [])).allSatisfy { $0.scheme?.lowercased() == "https" }
+    }
+
+    /// Music-only advisories keep original playback without an AI generation entry point; a photo post has no audio
+    /// at all.
+    var allowsAIAudio: Bool { !isPhotoPost && audioAssessment?.content != .music }
 
     /// The base language code an older clip declares (the uploader's choice, or an upload-time guess).
     /// Nil when nothing is declared, as on every new upload: the viewer's iPhone then works the language out itself.
@@ -60,7 +72,8 @@ nonisolated struct FeedVideo: Identifiable, Hashable, Sendable, Codable {
         likedByViewer: Bool? = nil,
         commentCount: Int? = nil,
         postedByViewer: Bool? = nil,
-        authorFollowedByViewer: Bool? = nil
+        authorFollowedByViewer: Bool? = nil,
+        photoURLs: [URL]? = nil
     ) {
         self.id = id
         self.streamURL = streamURL
@@ -76,5 +89,6 @@ nonisolated struct FeedVideo: Identifiable, Hashable, Sendable, Codable {
         self.commentCount = commentCount
         self.postedByViewer = postedByViewer
         self.authorFollowedByViewer = authorFollowedByViewer
+        self.photoURLs = photoURLs
     }
 }

@@ -16,8 +16,15 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
     /// The follows the Follow buttons made, so a profile opened afterwards says the same.
     private let follows: UITestUserFollowRepository?
 
-    init(follows: UITestUserFollowRepository? = nil) {
+    /// `includesPhotoPost` puts the photo post of `UITestPhotoFixture`, by the viewer, before the clip.
+    init(
+        follows: UITestUserFollowRepository? = nil,
+        includesPhotoPost: Bool = ProcessInfo.processInfo.arguments.contains("UITEST_PHOTO_POST")
+    ) {
         self.follows = follows
+        if includesPhotoPost {
+            videos.insert(UITestPhotoFixture.post(by: "@marauders"), at: 0)
+        }
     }
 
     private var videos: [FeedVideo] = [
@@ -82,7 +89,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             authorName: handle,
             caption: clip.caption,
             postedByViewer: false,
-            authorFollowedByViewer: followedByViewer
+            authorFollowedByViewer: followedByViewer,
+            photoURLs: clip.photoURLs
         )
     }
 

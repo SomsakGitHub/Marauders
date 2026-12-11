@@ -11,13 +11,18 @@ struct FeedStartupCacheTests {
     private func clip(_ index: Int) -> FeedVideo {
         FeedVideo(streamURL: URL(string: "https://example.com/\(index).mp4")!, caption: "clip \(index)")
     }
+    private func photoPost(_ index: Int) -> FeedVideo {
+        let photos = (1...2).map { URL(string: "https://example.com/photos/\(index)/\($0).jpg")! }
+        return FeedVideo(streamURL: photos[0], caption: "photo \(index)", photoURLs: photos)
+    }
     private func cache(
         _ directory: URL, limit: Int64 = 1024, lifetime: TimeInterval = 3600,
-        body: Data = Data([1, 2, 3]), status: Int = 200
+        body: Data = Data([1, 2, 3]), status: Int = 200, downloads: DownloadCounter? = nil
     ) -> FeedStartupCache {
         FeedStartupCache(
             directory: directory,
             download: { request, _ in
+                await downloads?.record()
                 let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
                 try body.write(to: temporary)
                 let response = HTTPURLResponse(
@@ -186,6 +191,41 @@ struct FeedStartupCacheTests {
         #expect(await reopened.localURL(for: clips[2].streamURL) == nil)
     }
 
+    /// The cache keeps clip files and a photo post has none: it is skipped before anything is fetched, and it does not
+    /// use up one of the two places.
+    @Test(.timeLimit(.minutes(1)))
+    func aPhotoPostIsNeverStored() async {
+        // A photo post and a clip: the clip's is the only download, and the only post saved.
+        let withAClip = folder()
+        defer { try? FileManager.default.removeItem(at: withAClip) }
+        let clipDownloads = DownloadCounter()
+        let clipStore = cache(withAClip, downloads: clipDownloads)
+        let video = clip(1)
+        await clipStore.store([photoPost(1), video])
+        #expect(await clipDownloads.count == 1)
+        #expect(await clipStore.cachedVideos() == [video])
+
+        // A photo post alone: nothing to fetch, nothing saved.
+        let alone = folder()
+        defer { try? FileManager.default.removeItem(at: alone) }
+        let aloneDownloads = DownloadCounter()
+        let aloneStore = cache(alone, downloads: aloneDownloads)
+        await aloneStore.store([photoPost(2)])
+        #expect(await aloneDownloads.count == 0)
+        #expect(await aloneStore.cachedVideos().isEmpty)
+
+        // A photo post ahead of two clips: both clips are saved, the photo post took neither place.
+        let ahead = folder()
+        defer { try? FileManager.default.removeItem(at: ahead) }
+        let aheadDownloads = DownloadCounter()
+        let aheadStore = cache(ahead, downloads: aheadDownloads)
+        let first = clip(3)
+        let second = clip(4)
+        await aheadStore.store([photoPost(3), first, second])
+        #expect(await aheadDownloads.count == 2)
+        #expect(await aheadStore.cachedVideos() == [first, second])
+    }
+
     @Test func expiredOrMissingFilesDoNotRestore() async {
         let directory = folder()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -321,6 +361,13 @@ struct FeedStartupCacheTests {
         #expect(!FileManager.default.fileExists(atPath: directory.path), "the clip was not published after all")
         #expect(await scoped.cachedVideos().isEmpty)
     }
+}
+
+/// Counts the downloads a cache starts, so a test can tell a post the cache fetched from one it skipped.
+private actor DownloadCounter {
+    private(set) var count = 0
+
+    func record() { count += 1 }
 }
 
 /// Holds a download until the test lets it go: `waitUntilHeld()` returns once a download is waiting, `release()` lets

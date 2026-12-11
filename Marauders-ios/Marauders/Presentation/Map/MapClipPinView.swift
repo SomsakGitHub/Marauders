@@ -30,7 +30,7 @@ struct MapClipPinView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Clip on map")
         .task(id: clip.streamURL) {
-            thumbnail = await thumbnails.thumbnail(for: clip.streamURL)
+            thumbnail = await thumbnails.thumbnail(of: clip)
         }
     }
 
@@ -47,7 +47,7 @@ struct MapClipPinView: View {
                 endPoint: .bottomTrailing
             )
             .overlay {
-                Image(systemName: "play.fill")
+                Image(systemName: clip.isPhotoPost ? "photo" : "play.fill")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white.opacity(0.9))
             }

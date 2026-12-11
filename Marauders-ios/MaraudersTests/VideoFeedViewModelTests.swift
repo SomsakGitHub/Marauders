@@ -135,6 +135,32 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.videos[0].audioAssessment == advisory)
     }
 
+    /// Renaming rebuilds the viewer's own posts: a photo post must stay one, or the feed would load its first photo as a clip.
+    @Test func renameAndAvatarChangeKeepThePhotos() async {
+        let photos = [
+            URL(string: "https://example.com/photos/a/01.jpg")!,
+            URL(string: "https://example.com/photos/a/02.jpg")!,
+        ]
+        let mine = FeedVideo(streamURL: photos[0], authorName: "@old", photoURLs: photos)
+        let repo = MockFeedRepository(result: .success(FeedPage(items: [mine], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        await viewModel.reload()
+
+        viewModel.replaceAuthorName(from: "@old", to: "@new")
+        #expect(viewModel.videos[0].authorName == "@new")
+        #expect(viewModel.videos[0].photoURLs == photos)
+        #expect(viewModel.videos[0].isPhotoPost)
+        #expect(viewModel.videos[0].streamURL == photos[0])
+        #expect(viewModel.videos[0].id == mine.id)
+
+        viewModel.applyAuthorAvatar(url: URL(string: "https://example.com/a.jpg"), for: "@new")
+        #expect(viewModel.videos[0].authorAvatarURL == URL(string: "https://example.com/a.jpg"))
+        #expect(viewModel.videos[0].photoURLs == photos)
+        #expect(viewModel.videos[0].isPhotoPost)
+        #expect(viewModel.videos[0].streamURL == photos[0])
+        #expect(viewModel.videos[0].id == mine.id)
+    }
+
     /// Renaming rebuilds the viewer's clips: they must stay the viewer's own, or the avatar would offer to follow them.
     @Test func renameAndAvatarChangeKeepWhatTheAuthorIsToTheViewer() async {
         let mine = FeedVideo(

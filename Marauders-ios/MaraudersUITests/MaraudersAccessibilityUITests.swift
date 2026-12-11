@@ -253,9 +253,43 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["feed.like"].waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    // MARK: - The photo viewer at the largest text size
+
+    /// The viewer's own photo post (`UITEST_PHOTO_POST`), opened from the profile grid: Close can be tapped and the
+    /// handle is drawn whole on the screen. The own profile gives the handle as a text (no `clip.author` button: that
+    /// is another person's post), so it is found by its words.
+    @MainActor
+    func testThePhotoViewerKeepsItsButtonsReachableAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_PHOTO_POST"], textSize: Self.largestText)
+        XCTAssertTrue(toPhotoViewer(app), app.debugDescription)
+        let close = app.buttons["clip.closeVideo"]
+        XCTAssertTrue(waitUntilHittable(close), "Close is covered: \(app.debugDescription)")
+        // The profile under the viewer has the same handle; the viewer's is the one that is not covered.
+        let handles = app.staticTexts.matching(NSPredicate(format: "label == %@", "@marauders"))
+        let author = try XCTUnwrap(handles.allElementsBoundByIndex.first { $0.isHittable }, app.debugDescription)
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(screen.contains(author.frame), "the handle is cut off: \(author.frame) on \(screen)")
+    }
+
     // MARK: - Apple's audit of the main screens
 
     // One test per screen, so a failure names the screen that has it.
+
+    @MainActor
+    func testTheFeedWithAPhotoPostPassesTheStableAudits() throws {
+        let app = launch(["UITEST_PHOTO_POST"])
+        XCTAssertTrue(
+            app.descendants(matching: .any)["feed.photos"].waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(toFeed(app), app.debugDescription)
+        try audit(app)
+    }
+
+    @MainActor
+    func testThePhotoViewerPassesTheStableAudits() throws {
+        let app = launch(["UITEST_PHOTO_POST"])
+        XCTAssertTrue(toPhotoViewer(app), app.debugDescription)
+        try audit(app)
+    }
 
     @MainActor
     func testTheFeedPassesTheStableAudits() throws {
@@ -875,6 +909,22 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         guard button.waitForExistence(timeout: 25) else { return false }
         button.tap()
         return app.descendants(matching: .any)[root].waitForExistence(timeout: 15)
+    }
+
+    /// The Profile tab, then the first post of the grid: the photo post under `UITEST_PHOTO_POST`, in the photo viewer.
+    /// At the largest text size the header fills the screen and the grid is built only as it comes into view: swipes
+    /// up until the post can be tapped.
+    @MainActor
+    private func toPhotoViewer(_ app: XCUIApplication) -> Bool {
+        guard toTab(app, "Profile", root: "profile.root") else { return false }
+        let post = app.buttons.matching(identifier: "profile.clip").firstMatch
+        _ = post.waitForExistence(timeout: 10)
+        for _ in 0..<5 where !(post.exists && post.isHittable) {
+            app.swipeUp()
+        }
+        guard post.exists, post.isHittable else { return false }
+        post.tap()
+        return app.descendants(matching: .any)["viewer.photos"].waitForExistence(timeout: 15)
     }
 
     /// A guest is asked to sign in when they like a clip.

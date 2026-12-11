@@ -66,6 +66,11 @@ struct VideoFeedView: View {
     private var listening: ListeningLanguageStore {
         installedValue(installedListening, forKey: "\\.listeningLanguageStore") { .standalone() }
     }
+    /// Loads the photos of a photo post for the pager: the same loader as the map's pins and the profile's grids.
+    @Environment(\.videoThumbnailLoader) private var installedThumbnailLoader
+    private var photoLoader: VideoThumbnailLoader {
+        installedValue(installedThumbnailLoader, forKey: "\\.videoThumbnailLoader") { VideoThumbnailLoader() }
+    }
     @State private var resumeAfterComments = false
     /// The report sheet and the block alert for a clip: each keeps the clip stopped while it is up.
     @State private var reportRoute: ReportRoute?
@@ -312,7 +317,7 @@ struct VideoFeedView: View {
         GeometryReader { geometry in
             ZStack {
                 VerticalPagingFeedScrollView(
-                    streamURLs: videos.map(\.streamURL),
+                    pages: videos.map { FeedPagerPage(url: $0.streamURL, photoURLs: $0.photoURLs) },
                     currentPageIndex: $currentPageIndex,
                     engine: playerEngine,
                     onPageSettled: { index in
@@ -324,7 +329,8 @@ struct VideoFeedView: View {
                     },
                     onDoubleTap: likesViewModel.map { likes in
                         { point in likeByDoubleTap(at: point, using: likes) }
-                    }
+                    },
+                    photos: photoLoader
                 )
                 .ignoresSafeArea()
 
@@ -461,8 +467,7 @@ struct VideoFeedView: View {
     }
 
     private func warmInitialVideos() {
-        let urls = viewModel.videos.prefix(3).map(\.streamURL)
-        playerEngine.warmURLs(urls)
+        playerEngine.warmURLs(FeedPlaybackTarget.warmableURLs(in: viewModel.videos))
     }
 
     private func resumeAfterAudioChoiceIfNeeded() {
@@ -617,18 +622,19 @@ struct VideoFeedView: View {
             playerEngine.pause()
             return
         }
-        let index = min(max(pageIndex, 0), videos.count - 1)
-        let current = videos[index]
-
-        var neighbors: [URL] = []
-        if index + 1 < videos.count {
-            neighbors.append(videos[index + 1].streamURL)
+        // The engine is asked for a clip only when the page is one, and is told only video posts as neighbours: a photo
+        // URL is never loaded as a clip.
+        switch FeedPlaybackTarget.target(in: videos, at: pageIndex) {
+        case .clip(let url, let neighbors):
+            playerEngine.warmURLs(neighbors)
+            playerEngine.settle(on: url, prefetchNeighbors: neighbors)
+        case .photos(let neighbors):
+            playerEngine.warmURLs(neighbors)
+            playerEngine.showPhoto(prefetchNeighbors: neighbors)
+        case nil:
+            // Only an empty feed has no target, and the check above has dealt with it.
+            playerEngine.pause()
         }
-        if index > 0 {
-            neighbors.append(videos[index - 1].streamURL)
-        }
-        playerEngine.warmURLs(neighbors)
-        playerEngine.settle(on: current.streamURL, prefetchNeighbors: neighbors)
     }
 }
 
@@ -642,7 +648,7 @@ struct VideoFeedPreviewView: View {
         GeometryReader { geometry in
             ZStack {
                 VerticalPagingFeedScrollView(
-                    streamURLs: videos.map(\.streamURL),
+                    pages: videos.map { FeedPagerPage(url: $0.streamURL, photoURLs: $0.photoURLs) },
                     currentPageIndex: $currentPageIndex,
                     engine: playerEngine,
                     onPageSettled: { index in

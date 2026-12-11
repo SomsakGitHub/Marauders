@@ -38,10 +38,18 @@ struct ClipPlayerView: View {
     /// on-device services when it is created, which a `@State` initial value cannot read from the environment. So
     /// this view reads the factory and hands the view model down.
     var body: some View {
-        ClipPlayerContent(
-            clip: clip, userCoordinate: userCoordinate, onClose: onClose, onOpenInFeed: onOpenInFeed,
-            onOpenAuthor: onOpenAuthor, onDelete: onDelete, requestDubbingTarget: requestDubbingTarget,
-            isSignedIn: isSignedIn, onHidden: onHidden, onRequireSignIn: onRequireSignIn, dubbing: makeDubbing())
+        // A photo post has no video and no audio: it opens in the photo viewer, so no dubbing view model is made for it.
+        if clip.isPhotoPost {
+            PhotoPostViewer(
+                clip: clip, userCoordinate: userCoordinate, onClose: onClose, onOpenInFeed: onOpenInFeed,
+                onOpenAuthor: onOpenAuthor, onDelete: onDelete, isSignedIn: isSignedIn, onHidden: onHidden,
+                onRequireSignIn: onRequireSignIn)
+        } else {
+            ClipPlayerContent(
+                clip: clip, userCoordinate: userCoordinate, onClose: onClose, onOpenInFeed: onOpenInFeed,
+                onOpenAuthor: onOpenAuthor, onDelete: onDelete, requestDubbingTarget: requestDubbingTarget,
+                isSignedIn: isSignedIn, onHidden: onHidden, onRequireSignIn: onRequireSignIn, dubbing: makeDubbing())
+        }
     }
 
     /// The view model the factory `AppRootView` installed builds. A Debug build stops without one, so a window or

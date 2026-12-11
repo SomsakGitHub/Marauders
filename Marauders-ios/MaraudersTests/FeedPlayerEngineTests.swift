@@ -182,6 +182,94 @@ struct FeedPlayerEngineTests {
                 ]) == next)
         #expect(FeedPlayerEngine.preloadTarget(currentURL: next, neighbors: [next]) == nil)
     }
+
+    // A photo post is not a clip: on its page the engine stands down. It shows no spinner, no paused glyph and no
+    // failure, and a clip the viewer swiped away from must not start, or show its late spinner, behind the photos.
+
+    @Test func aPhotoPageLeavesTheEngineIdle() {
+        let engine = FeedPlayerEngine()
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+        #expect(engine.phase == .buffering)
+
+        engine.showPhoto(prefetchNeighbors: [])
+
+        #expect(engine.phase == .idle)
+        #expect(engine.showsBufferingIndicator == false)
+        #expect(engine.isShowingPhoto)
+        #expect(!engine.mayPlayVisible, "a clip whose load finishes late must not start behind the photo")
+    }
+
+    @Test func aPauseOnAPhotoPageIsNotAPausedClip() {
+        let engine = FeedPlayerEngine()
+        engine.showPhoto(prefetchNeighbors: [])
+
+        engine.pause()
+        #expect(engine.phase == .idle)
+
+        engine.pause(byUser: true)
+        #expect(engine.phase == .idle, "the paused glyph reads .paused")
+    }
+
+    @Test func retryOnAPhotoPageDoesNothing() {
+        let engine = FeedPlayerEngine()
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+        engine.showPhoto(prefetchNeighbors: [])
+
+        engine.retry()
+
+        #expect(engine.phase == .idle)
+    }
+
+    @Test func aClipAfterAPhotoPageBuffersAgain() {
+        let engine = FeedPlayerEngine()
+        engine.showPhoto(prefetchNeighbors: [])
+
+        engine.play(url: URL(string: "https://example.com/video.mp4")!)
+
+        #expect(engine.phase == .buffering)
+        #expect(!engine.isShowingPhoto)
+        #expect(engine.mayPlayVisible)
+
+        let insecure = FeedPlayerEngine()
+        insecure.showPhoto(prefetchNeighbors: [])
+        insecure.play(url: URL(string: "http://example.com/video.mp4")!)
+
+        #expect(insecure.phase == .failed("URL is not secure"), "the photo flag is cleared before the https guard")
+    }
+
+    @Test func theNeighboursOfAPhotoPageArePreparedAsAnyOther() {
+        let engine = FeedPlayerEngine()
+        let a = URL(string: "https://example.com/a.mp4")!
+        let b = URL(string: "https://example.com/b.mp4")!
+
+        engine.showPhoto(prefetchNeighbors: [a, b, URL(string: "http://example.com/c.mp4")!])
+
+        #expect(Set(engine.presentations.compactMap(\.url)) == [a, b])
+    }
+
+    @Test func theClipThatWasShowingIsAMereNeighbourOnAPhotoPage() {
+        let engine = FeedPlayerEngine()
+        let a = URL(string: "https://example.com/a.mp4")!
+        engine.play(url: a)
+
+        // The clip the viewer left is now a neighbour, held in the visible slot.
+        engine.showPhoto(prefetchNeighbors: [a])
+
+        #expect(engine.phase == .idle)
+        #expect(engine.showsBufferingIndicator == false)
+    }
+
+    @Test func resumeAndReleasingTheHoldOnAPhotoPageLeaveItIdle() {
+        let engine = FeedPlayerEngine()
+        engine.showPhoto(prefetchNeighbors: [])
+
+        engine.resume()
+        engine.setHeld(true)
+        engine.setHeld(false)
+
+        #expect(engine.phase == .idle)
+        #expect(engine.showsBufferingIndicator == false)
+    }
 }
 
 /// A media cache that holds no files and writes down which clips the engine asked it about. A class, not an actor:

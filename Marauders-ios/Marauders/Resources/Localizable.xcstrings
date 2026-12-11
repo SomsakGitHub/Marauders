@@ -696,6 +696,16 @@
         }
       }
     },
+    "Close photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปิดรูปภาพ"
+          }
+        }
+      }
+    },
     "Close sign in" : {
       "localizations" : {
         "th" : {
@@ -922,6 +932,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "โหลดรายการนี้ไม่สำเร็จ"
+          }
+        }
+      }
+    },
+    "Couldn’t load this photo" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหลดรูปนี้ไม่ได้"
           }
         }
       }
@@ -2295,6 +2315,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ลบบัญชีของคุณและทุกอย่างในบัญชีอย่างถาวร"
+          }
+        }
+      }
+    },
+    "Photo %lld of %lld" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปที่ %lld จาก %lld"
+          }
+        }
+      }
+    },
+    "Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปภาพ"
           }
         }
       }

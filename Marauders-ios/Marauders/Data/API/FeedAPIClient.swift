@@ -161,8 +161,8 @@ struct FeedAPIClient: Sendable {
         do {
             let decoded = try JSONDecoder().decode(FeedAPIResponse.self, from: response.data)
             for item in decoded.items {
-                guard item.streamURL.scheme?.lowercased() == "https" else {
-                    AppLog.error("api.feed", "non-HTTPS stream URL in item \(item.id.uuidString)")
+                guard item.hasSecureMediaURLs else {
+                    AppLog.error("api.feed", "non-HTTPS media URL in item \(item.id.uuidString)")
                     throw FeedAPIError.invalidResponse
                 }
             }
