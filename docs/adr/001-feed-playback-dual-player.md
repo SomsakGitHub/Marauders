@@ -1,6 +1,6 @@
 # ADR-001: Vertical feed playback (UIKit paging + dual AVPlayer)
 
-**Status:** Accepted  
+**Status:** Accepted. Extended by [ADR-020](020-photo-posts.md): a photo post is a page of this pager that moves with the finger, and the engine stands down while one is showing; everything else is as decided here.  
 **Date:** 2026-10-09  
 **Scope:** `Marauders-ios` feed video playback
 

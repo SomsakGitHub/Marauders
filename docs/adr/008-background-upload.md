@@ -1,6 +1,6 @@
 # ADR-008: A background upload session, and an idempotency key for the clip
 
-**Status:** Accepted; both release gates passed on a phone on 2026-11-17 (see *Device checks*)  
+**Status:** Accepted; both release gates passed on a phone on 2026-11-17 (see *Device checks*). Extended by [ADR-020](020-photo-posts.md): the same uploader also sends a post of photos (only `start` reads the media from the request); everything else is as decided here.  
 **Date:** 2026-11-16  
 **Scope:** `POST /v1/videos` (the `Idempotency-Key` header, `feed_videos.upload_key`, migration 023), `BackgroundClipUploader`, `SystemBackgroundUploadSession`, `UploadRecordStore`, `UploadBodyStager`, `IdempotentReplayResolver`, `ClipUploading` and its use cases, the Upload tab, sign-out and sign-in
 
