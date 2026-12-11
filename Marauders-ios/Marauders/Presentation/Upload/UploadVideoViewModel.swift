@@ -16,6 +16,12 @@ final class UploadVideoViewModel {
         let canRetry: Bool
     }
 
+    /// What the photo picker gave: its items as files, in the order picked, and how many of them could not be loaded.
+    struct PhotoSources: Sendable {
+        var urls: [URL]
+        var unreadableCount: Int
+    }
+
     var uploadFileURL: URL?
     var clipLocation: ClipLocation?
     var caption = ""
@@ -25,6 +31,10 @@ final class UploadVideoViewModel {
     var isResolvingClipLocation = false
     var statusMessage: String?
     var isSuccess = false
+    /// The prepared JPEGs of a photo post, in display order. A post holds a video or photos, never both.
+    private(set) var photoFileURLs: [URL] = []
+    /// Photos are being loaded and prepared. `isPreparing` is true then too, so every control that waits on it waits.
+    private(set) var isPreparingPhotos = false
 
     var showClipLocationPrePrompt = false
     var showClipLocationDeniedAlert = false
@@ -32,12 +42,16 @@ final class UploadVideoViewModel {
     private let audioInspector: any ClipAudioInspecting
     private var preparationGeneration = 0
     private let prepareVideo: PrepareVideoForUploadUseCase
+    private let preparePhotos: PreparePhotosForUploadUseCase
     private let uploads: ClipUploadUseCases
     private let videoLocationReader: VideoLocationReading
     /// Asks iOS for time to hand the clip to the uploader if the app leaves the screen meanwhile; answers how to give
     /// it back.
     private let holdAwake: @MainActor (String) -> @MainActor () -> Void
     private var pickerStagingURL: URL?
+    /// `clipLocation` holds a position the app took from the media itself (the video's or a photo's GPS), not one the
+    /// viewer chose: it goes with that media (`dropSuggestedLocation`). Any other value of the field is a chosen one.
+    private var clipLocationIsSuggested = false
     /// Called with the clip the server stored, once, when the app is active and a viewer is signed in.
     var onUploaded: ((_ uploaded: FeedVideo) async -> Void)?
 
@@ -62,11 +76,14 @@ final class UploadVideoViewModel {
         locationManager: LocationManaging = CLLocationManager(),
         videoLocationReader: VideoLocationReading = NoopVideoLocationReader(),
         audioInspector: any ClipAudioInspecting = NoopClipAudioInspector(),
+        preparePhotos: PreparePhotosForUploadUseCase = PreparePhotosForUploadUseCase(
+            preparer: UnavailablePhotoPreparer()),
         holdAwake: @escaping @MainActor (String) -> @MainActor () -> Void = BackgroundExecution.begin
     ) {
         self.audioInspector = audioInspector
         self.holdAwake = holdAwake
         self.prepareVideo = prepareVideo
+        self.preparePhotos = preparePhotos
         self.uploads = uploads
         self.locationManager = locationManager
         self.videoLocationReader = videoLocationReader
@@ -82,9 +99,12 @@ final class UploadVideoViewModel {
         !isUploading
             && !isPreparing
             && !isResolvingClipLocation
-            && uploadFileURL != nil
+            && (uploadFileURL != nil || !photoFileURLs.isEmpty)
             && clipLocation != nil
     }
+
+    /// How many more photos the post can hold.
+    var photoRoom: Int { max(ClipUploadRequest.maxPhotos - photoFileURLs.count, 0) }
 
     /// The clip is being handed to the uploader, or is on its way to the Worker.
     var isUploading: Bool {
@@ -124,6 +144,7 @@ final class UploadVideoViewModel {
     func resetPickedFile() {
         preparationGeneration += 1
         isPreparing = false
+        isPreparingPhotos = false
         isCheckingAudio = false
         audioAssessment = nil
         discardAllStagingFiles()
@@ -131,6 +152,7 @@ final class UploadVideoViewModel {
             AppRuntimeConfiguration.isUITesting
             ? ClipLocation(latitude: 13.7563, longitude: 100.5018)
             : nil
+        clipLocationIsSuggested = false
         caption = ""
         statusMessage = nil
         isSuccess = false
@@ -140,11 +162,15 @@ final class UploadVideoViewModel {
         preparationGeneration += 1
         let current = preparationGeneration
         discardAllStagingFiles()
+        // The new video replaces what the old media suggested; its own position, if any, is taken below.
+        dropSuggestedLocation()
         pickerStagingURL = sourceURL
         audioAssessment = nil
         statusMessage = nil
         isSuccess = false
         isPreparing = true
+        // Photos still being prepared are given up: their call finds the generation moved and leaves the flags alone.
+        isPreparingPhotos = false
         isCheckingAudio = false
         defer { if current == preparationGeneration { isPreparing = false; isCheckingAudio = false } }
         AppLog.info("upload", "prepare export from picker file")
@@ -152,7 +178,10 @@ final class UploadVideoViewModel {
         if failedUpload != nil { await uploads.discard.execute() }
         let suggestedLocation = await videoLocationReader.location(fromVideoAt: sourceURL)
         guard current == preparationGeneration, !Task.isCancelled else { return }
-        if let suggestedLocation { clipLocation = suggestedLocation }
+        if let suggestedLocation {
+            clipLocation = suggestedLocation
+            clipLocationIsSuggested = true
+        }
         do {
             let mp4URL = try await prepareVideo.execute(sourceURL: sourceURL)
             guard current == preparationGeneration, !Task.isCancelled else {
@@ -191,8 +220,85 @@ final class UploadVideoViewModel {
         }
     }
 
+    /// Adds the photos `sources` loads after the ones held, up to `ClipUploadRequest.maxPhotos` in all, in the order
+    /// picked. Any pick first gives up a failed upload's record and its copy (as `prepare` does) and a video still
+    /// being prepared. Photos that are read replace a chosen video; when none is held before, a location the media
+    /// suggested goes too, and a photo's position fills the empty field. A pick in which nothing can be read leaves a
+    /// chosen video, the photos held and the location as they were, and sets only the status line. The picked files
+    /// are deleted once read, kept or not.
+    func addPhotos(sources: @MainActor () async -> PhotoSources) async {
+        guard !isUploading else {
+            AppLog.warning("upload", "photos picked while an upload is running")
+            return
+        }
+        preparationGeneration += 1
+        let current = preparationGeneration
+        // A video still being prepared is given up: its call finds the generation moved, leaves the flags alone and
+        // can no longer finish, so its picked file goes now.
+        if isPreparing && !isPreparingPhotos { discardVideoFiles() }
+        isPreparing = true
+        isPreparingPhotos = true
+        isCheckingAudio = false
+        statusMessage = nil
+        isSuccess = false
+        defer { if current == preparationGeneration { isPreparing = false; isPreparingPhotos = false } }
+        AppLog.info("upload", "prepare picked photos")
+        // A failed upload still holds its record and its copy of the post: choosing photos gives both up.
+        if failedUpload != nil { await uploads.discard.execute() }
+        let picked = await sources()
+        guard current == preparationGeneration, !Task.isCancelled else {
+            picked.urls.forEach(TemporaryFileCleanup.deleteIfTemporary)
+            return
+        }
+        let room = photoRoom
+        let kept = Array(picked.urls.prefix(room))
+        picked.urls.dropFirst(room).forEach(TemporaryFileCleanup.deleteIfTemporary)
+        let outcome = await preparePhotos.execute(sourceURLs: kept)
+        kept.forEach(TemporaryFileCleanup.deleteIfTemporary)
+        guard current == preparationGeneration, !Task.isCancelled else {
+            outcome.photos.forEach { TemporaryFileCleanup.deleteIfTemporary($0.fileURL) }
+            return
+        }
+        if !outcome.photos.isEmpty {
+            // With no photo held, a suggestion came from the video these photos replace, from a clip already handed
+            // over, or from photos taken out since: it goes. Held photos keep theirs (the first with a position wins).
+            if photoFileURLs.isEmpty { dropSuggestedLocation() }
+            discardVideoFiles()
+            audioAssessment = nil
+            photoFileURLs += outcome.photos.map(\.fileURL)
+            if clipLocation == nil, let suggested = outcome.photos.lazy.compactMap(\.location).first {
+                clipLocation = suggested
+                clipLocationIsSuggested = true
+            }
+        }
+        let unreadableCount = picked.unreadableCount + outcome.unreadableCount
+        if unreadableCount > 0 {
+            statusMessage = String(localized: "Some photos couldn’t be read and were left out")
+            AppLog.warning("upload", "photos left out unreadable=\(unreadableCount)")
+        }
+        AppLog.info("upload", "photos ready count=\(photoFileURLs.count)")
+    }
+
+    /// Takes the photo at `index` out of the post and deletes its file. Ignored while photos or a video are being
+    /// prepared, while uploading, and for an index the strip does not hold.
+    func removePhoto(at index: Int) {
+        guard photoFileURLs.indices.contains(index), !isPreparing, !isUploading else { return }
+        TemporaryFileCleanup.deleteIfTemporary(photoFileURLs.remove(at: index))
+        // Only the last photo takes a suggested position with it. Positions are not kept per photo, so removing one
+        // of several keeps the suggestion even when the removed photo made it (a known limit).
+        if photoFileURLs.isEmpty { dropSuggestedLocation() }
+    }
+
+    /// The video picker let go of its item. That starts the form over, unless the post is made of photos: the picker
+    /// lets go when photos replace its video, and that must not wipe them.
+    func videoPickerWasCleared() {
+        guard photoFileURLs.isEmpty, !isPreparingPhotos else { return }
+        resetPickedFile()
+    }
+
     func applyClipLocation(_ location: ClipLocation) {
         clipLocation = location
+        clipLocationIsSuggested = false
         statusMessage = nil
         AppLog.info("upload", "clip location chosen manually")
     }
@@ -200,6 +306,7 @@ final class UploadVideoViewModel {
     func setClipLocationFromCurrentPositionTapped() {
         if AppRuntimeConfiguration.isUITesting {
             clipLocation = ClipLocation(latitude: 13.7563, longitude: 100.5018)
+            clipLocationIsSuggested = false
             return
         }
 
@@ -232,7 +339,8 @@ final class UploadVideoViewModel {
             AppLog.warning("upload", "upload requested while an upload is running")
             return
         }
-        guard let uploadFileURL else {
+        let photoFiles = photoFileURLs
+        guard uploadFileURL != nil || !photoFiles.isEmpty else {
             AppLog.warning("upload", "upload tapped but no file")
             return
         }
@@ -254,8 +362,9 @@ final class UploadVideoViewModel {
 
         AppLog.info("upload", "upload started")
 
-        do {
-            try await uploads.start.execute(
+        // Held photos make a photo post; otherwise there is a video, which the guard above made sure of.
+        let request =
+            if let uploadFileURL, photoFiles.isEmpty {
                 ClipUploadRequest(
                     fileURL: uploadFileURL,
                     mimeType: "video/mp4",
@@ -263,7 +372,11 @@ final class UploadVideoViewModel {
                     caption: caption,
                     audioAssessment: audioAssessment
                 )
-            )
+            } else {
+                ClipUploadRequest(photoFiles: photoFiles, clipLocation: clipLocation, caption: caption)
+            }
+        do {
+            try await uploads.start.execute(request)
         } catch {
             statusMessage = error.localizedDescription
             isSuccess = false
@@ -272,6 +385,12 @@ final class UploadVideoViewModel {
         }
         // The button stays disabled until the uploader's first snapshot says where things stand.
         if case .idle = snapshot { snapshot = .uploading(fraction: 0) }
+        if request.photoFiles != nil {
+            // The uploader has copied the photos into its own body, so the form starts over for the next post.
+            resetPickedFile()
+            AppLog.info("upload", "photo post handed to the uploader")
+            return
+        }
         discardExportStagingFile()
         audioAssessment = nil
         caption = ""
@@ -409,8 +528,17 @@ final class UploadVideoViewModel {
             return
         }
         clipLocation = location
+        clipLocationIsSuggested = false
         statusMessage = nil
         AppLog.info("upload", "clip location set")
+    }
+
+    /// Empties the clip location when it holds a position the media suggested. A location the viewer chose is never
+    /// touched.
+    private func dropSuggestedLocation() {
+        guard clipLocationIsSuggested else { return }
+        clipLocation = nil
+        clipLocationIsSuggested = false
     }
 
     private func discardExportStagingFile() {
@@ -419,9 +547,19 @@ final class UploadVideoViewModel {
     }
 
     private func discardAllStagingFiles() {
+        discardVideoFiles()
+        discardPhotoFiles()
+    }
+
+    private func discardVideoFiles() {
         TemporaryFileCleanup.deleteIfTemporary(uploadFileURL)
         uploadFileURL = nil
         TemporaryFileCleanup.deleteIfTemporary(pickerStagingURL)
         pickerStagingURL = nil
+    }
+
+    private func discardPhotoFiles() {
+        photoFileURLs.forEach(TemporaryFileCleanup.deleteIfTemporary)
+        photoFileURLs = []
     }
 }

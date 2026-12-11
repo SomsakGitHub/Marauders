@@ -98,13 +98,17 @@ actor BackgroundClipUploader {
 
     // MARK: Start
 
-    /// Takes the clip over: stages its body and a record, submits one task and publishes `.uploading(fraction: 0)`.
-    /// Returns once the task is submitted, long before the Worker answers.
+    /// Takes the clip, or the photos, of the post over: stages its body and a record, submits one task and publishes
+    /// `.uploading(fraction: 0)`. Returns once the task is submitted, long before the Worker answers.
+    ///
+    /// The stager's `clipByteCount` is the size of the media: the clip's size, and for a post of photos their total. The
+    /// stager keeps that much free space, and its margin, on the phone.
     ///
     /// - Throws: `ClipUploadError.alreadyUploading` while another start runs or an upload is staged or on its way;
-    ///   `VideoUploadAPIError` for a clip that cannot go out or no usable token; `SessionRefreshUnavailableError`
-    ///   when an expired token could not be traded; `ClipUploadError.notEnoughSpace`; `ClipUploadError.unavailable`
-    ///   when the upload was discarded while it was starting. Nothing is left on disk after a throw.
+    ///   `VideoUploadAPIError` for a clip or photos that cannot go out or no usable token;
+    ///   `SessionRefreshUnavailableError` when an expired token could not be traded;
+    ///   `ClipUploadError.notEnoughSpace`; `ClipUploadError.unavailable` when the upload was discarded while it was
+    ///   starting. Nothing is left on disk after a throw.
     func start(_ request: ClipUploadRequest) async throws {
         guard !isStarting else { throw ClipUploadError.alreadyUploading }
         let existing = store.records()
@@ -124,7 +128,7 @@ actor BackgroundClipUploader {
         defer { isStarting = false }
         let discards = discardCount
 
-        let clipByteCount = try VideoUploadForm.validatedSize(of: request.fileURL, mimeType: request.mimeType)
+        let mediaByteCount = try VideoUploadForm.validatedSize(of: request)
 
         var token = try await usableAccessToken()
         if APIAccessTokenExpiry.isExpired(token, now: now()) {
@@ -148,10 +152,8 @@ actor BackgroundClipUploader {
         _ = try await APIConfiguration.videoUploadURL()
 
         let id = UUID()
-        let parts = VideoUploadForm.parts(
-            fileURL: request.fileURL, mimeType: request.mimeType, clipLocation: request.clipLocation,
-            caption: request.caption, audioAssessment: request.audioAssessment)
-        let staged = try await stager.stage(id: id, parts: parts, clipByteCount: clipByteCount)
+        let parts = VideoUploadForm.parts(for: request)
+        let staged = try await stager.stage(id: id, parts: parts, clipByteCount: mediaByteCount)
         guard discardCount == discards else {
             store.deleteBody(id: id)
             throw ClipUploadError.unavailable

@@ -28,6 +28,22 @@ struct UploadRecordTests {
         authorFollowedByViewer: false
     )
 
+    /// A post of two photos as the Worker answers it: `streamURL` is the first photo, and `photoURLs` holds both.
+    private static let photoPost = FeedVideo(
+        id: UUID(uuidString: "8E2D4B6A-1C3F-4A5E-8B70-9C1D2E3F4A5B")!,
+        streamURL: URL(string: "https://img.example.com/posts/8e2d/01.jpg")!,
+        latitude: 13.7563,
+        longitude: 100.5018,
+        country: "TH",
+        authorName: "somsak",
+        caption: "Sunset over Bangkok",
+        postedByViewer: true,
+        photoURLs: [
+            URL(string: "https://img.example.com/posts/8e2d/01.jpg")!,
+            URL(string: "https://img.example.com/posts/8e2d/02.jpg")!,
+        ]
+    )
+
     /// Every failure with the text and the Try again answer the table of the plan gives it. The three that carry text
     /// show it as it is: the transport's own text, or the Worker's `error`, or `Upload failed (status N)`.
     private static let failures: [(failure: UploadFailure, message: String, canRetry: Bool)] = [
@@ -80,6 +96,24 @@ struct UploadRecordTests {
 
             #expect(decoded == record, "state \(state)")
         }
+    }
+
+    /// A finished record is kept until the viewer has seen the post, so a photo post's photos have to come back from the
+    /// disk as they went, in order.
+    @Test func aFinishedRecordHoldingAPhotoPostSurvivesTheDisk() throws {
+        let record = Self.record(.finished(Self.photoPost))
+
+        let decoded = try JSONDecoder().decode(UploadRecord.self, from: JSONEncoder().encode(record))
+
+        #expect(decoded == record)
+        #expect(decoded.state == .finished(Self.photoPost))
+        guard case .finished(let video) = decoded.state else {
+            Issue.record("The record must still be finished")
+            return
+        }
+        #expect(video.photoURLs == Self.photoPost.photoURLs)
+        #expect(video.isPhotoPost)
+        #expect(decoded.snapshot == .finished(Self.photoPost))
     }
 
     @Test func aRecordHoldsNothingButItsOwnFields() throws {

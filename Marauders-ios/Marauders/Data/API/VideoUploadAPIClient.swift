@@ -15,6 +15,9 @@ nonisolated enum VideoUploadAPIError: LocalizedError, Equatable {
     case notAuthenticated
     case serverError(Int)
     case invalidResponse
+    /// The photos of a post cannot go out: none or too many, one that is not a JPEG, empty or too big, or too big
+    /// together.
+    case invalidPhotos
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +31,8 @@ nonisolated enum VideoUploadAPIError: LocalizedError, Equatable {
             return String(localized: "Upload failed (status \(code))")
         case .invalidResponse:
             return String(localized: "Invalid server response")
+        case .invalidPhotos:
+            return String(localized: "Photos must be JPEG files, at most 10, 8 MB each and 40 MB in all")
         }
     }
 }

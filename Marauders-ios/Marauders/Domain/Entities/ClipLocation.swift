@@ -5,7 +5,7 @@
 
 import Foundation
 
-struct ClipLocation: Sendable, Equatable {
+nonisolated struct ClipLocation: Sendable, Equatable {
     let latitude: Double
     let longitude: Double
 

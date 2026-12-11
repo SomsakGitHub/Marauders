@@ -134,6 +134,16 @@
         }
       }
     },
+    "Add Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มรูปภาพ"
+          }
+        }
+      }
+    },
     "AI audio in %@ · Change audio" : {
       "localizations" : {
         "th" : {
@@ -572,6 +582,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เลือกจากคลังรูปภาพ"
+          }
+        }
+      }
+    },
+    "Choose Photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลือกรูปภาพ"
           }
         }
       }
@@ -2339,6 +2359,16 @@
         }
       }
     },
+    "Photos must be JPEG files, at most 10, 8 MB each and 40 MB in all" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปต้องเป็นไฟล์ JPEG ไม่เกิน 10 รูป รูปละไม่เกิน 8 MB และรวมกันไม่เกิน 40 MB"
+          }
+        }
+      }
+    },
     "Play" : {
       "localizations" : {
         "th" : {
@@ -2425,6 +2455,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "กำลังเตรียมบน iPhone เครื่องนี้…"
+          }
+        }
+      }
+    },
+    "Preparing photos…" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังเตรียมรูปภาพ…"
           }
         }
       }
@@ -2535,6 +2575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ลบ"
+          }
+        }
+      }
+    },
+    "Remove photo %lld" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลบรูปที่ %lld"
           }
         }
       }
@@ -2936,6 +2986,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ออกจากระบบ"
+          }
+        }
+      }
+    },
+    "Some photos couldn’t be read and were left out" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บางรูปอ่านไม่ได้และถูกข้ามไป"
           }
         }
       }
@@ -3666,6 +3726,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ยังไม่ได้อ่าน"
+          }
+        }
+      }
+    },
+    "Up to 10 photos in one post" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ได้สูงสุด 10 รูปต่อโพสต์"
           }
         }
       }

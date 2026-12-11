@@ -27,9 +27,16 @@ nonisolated final class UploaderKit: @unchecked Sendable {
         TestAccessToken.make(subject: subject, expiresIn: -60)
     }
 
-    /// The body of the Worker's answer to an upload that stored the clip `id`.
-    static func answer(id: UUID = UUID(), streamURL: String = "https://cdn.example.com/v/new.mp4") -> Data {
-        let payload: [String: Any] = ["item": ["id": id.uuidString, "streamURL": streamURL]]
+    /// The body of the Worker's answer to an upload that stored the clip `id`. The answer to a photo post also holds
+    /// its `photoURLs`, in order, when a test gives them.
+    static func answer(
+        id: UUID = UUID(), streamURL: String = "https://cdn.example.com/v/new.mp4", photoURLs: [String]? = nil
+    ) -> Data {
+        var item: [String: Any] = ["id": id.uuidString, "streamURL": streamURL]
+        if let photoURLs {
+            item["photoURLs"] = photoURLs
+        }
+        let payload: [String: Any] = ["item": item]
         return try! JSONSerialization.data(withJSONObject: payload)
     }
 
@@ -107,6 +114,22 @@ nonisolated final class UploaderKit: @unchecked Sendable {
         return ClipUploadRequest(
             fileURL: clip, mimeType: mimeType, clipLocation: ClipLocation(latitude: 13.7563, longitude: 100.5018)!,
             caption: "Sunset over Bangkok", audioAssessment: nil)
+    }
+
+    /// A request for `count` fresh photos of `byteCount` bytes each in the kit's folder (never in the store's
+    /// directory). Photo number `k`, counted from 1, begins `FF D8 FF`, then the byte `k`, then filler: a test finds
+    /// each photo in a body by those four bytes.
+    @MainActor
+    func photoRequest(count: Int = 3, byteCount: Int = 1_000) throws -> ClipUploadRequest {
+        let photos = try (0..<count).map { index -> URL in
+            let photo = folder.appending(path: "photo-\(index + 1)-\(UUID().uuidString).jpg")
+            let header = Data([0xFF, 0xD8, 0xFF, UInt8(truncatingIfNeeded: index + 1)])
+            try (header + Data(repeating: 0xAB, count: max(byteCount - header.count, 0))).write(to: photo)
+            return photo
+        }
+        return ClipUploadRequest(
+            photoFiles: photos, clipLocation: ClipLocation(latitude: 13.7563, longitude: 100.5018)!,
+            caption: "Sunset over Bangkok")
     }
 
     /// Saves a record of `user-1` in `state` straight into the store, with a body file of its own unless `withBody` is
