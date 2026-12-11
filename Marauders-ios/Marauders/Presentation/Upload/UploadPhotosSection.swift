@@ -18,6 +18,9 @@ struct UploadPhotosSection: View {
     @State private var items: [PhotosPickerItem] = []
 
     var body: some View {
+        // Read here, not in the label: the label is a Sendable closure, which must not read the view model, and may
+        // capture only a Sendable value (a Bool; a LocalizedStringKey is not Sendable).
+        let holdsPhotos = !viewModel.photoFileURLs.isEmpty
         Section {
             PhotosPicker(
                 selection: $items,
@@ -27,10 +30,7 @@ struct UploadPhotosSection: View {
                 matching: .images,
                 photoLibrary: .shared()
             ) {
-                Label(
-                    viewModel.photoFileURLs.isEmpty ? "Choose Photos" : "Add Photos",
-                    systemImage: "photo.on.rectangle"
-                )
+                Label(holdsPhotos ? "Add Photos" : "Choose Photos", systemImage: "photo.on.rectangle")
             }
             .accessibilityIdentifier("upload.pickPhotos")
             .disabled(viewModel.isUploading || viewModel.isPreparing || viewModel.photoRoom == 0)

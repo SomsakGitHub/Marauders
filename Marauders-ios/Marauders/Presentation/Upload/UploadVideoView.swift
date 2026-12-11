@@ -232,6 +232,12 @@ struct UploadVideoView: View {
                 AppLog.error("upload", "loadTransferable returned nil")
                 return
             }
+            // Photos or another video picked while this one loaded replaced it: preparing it now would discard them.
+            guard pickerItem == item else {
+                TemporaryFileCleanup.deleteIfTemporary(video.url)
+                AppLog.info("upload", "picked video dropped: the picker moved on while it loaded")
+                return
+            }
             await viewModel.prepare(sourceURL: video.url)
         } catch {
             viewModel.statusMessage = error.localizedDescription
