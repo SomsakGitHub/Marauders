@@ -110,8 +110,7 @@ final class VideoFeedViewModel {
     func prepareStartupCache(currentIndex: Int) {
         guard !didScheduleStartupCache, let startupCache, videos.indices.contains(currentIndex) else { return }
         didScheduleStartupCache = true
-        let upcoming = Array(videos.dropFirst(currentIndex + 1).prefix(2))
-        let candidates = upcoming.isEmpty ? [videos[currentIndex]] : upcoming
+        let candidates = Self.startupCacheCandidates(in: videos, currentIndex: currentIndex)
         startupCacheTask = Task(priority: .utility) {
             do {
                 try await Task.sleep(for: .seconds(3))
@@ -119,6 +118,17 @@ final class VideoFeedViewModel {
                 await startupCache.store(candidates)
             } catch {}
         }
+    }
+
+    /// The posts the startup cache is filled with: the next two video posts after `currentIndex`, or, when there are
+    /// none, the current post if it is a video post. The cache keeps clip files and a photo post has none, so a photo
+    /// post is never one of them.
+    static func startupCacheCandidates(in videos: [FeedVideo], currentIndex: Int) -> [FeedVideo] {
+        guard videos.indices.contains(currentIndex) else { return [] }
+        let upcoming = videos.dropFirst(currentIndex + 1).filter { !$0.isPhotoPost }.prefix(2)
+        if !upcoming.isEmpty { return Array(upcoming) }
+        let current = videos[currentIndex]
+        return current.isPhotoPost ? [] : [current]
     }
 
     private func refreshAfterCachedStart(_ cached: [FeedVideo], generation: Int) async {

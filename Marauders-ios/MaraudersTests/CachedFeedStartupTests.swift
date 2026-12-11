@@ -104,4 +104,62 @@ struct CachedFeedStartupTests {
         #expect(cache.storeCount == 1)
     }
 
+    private static func clip(_ n: Int) -> FeedVideo {
+        FeedVideo(streamURL: URL(string: "https://example.com/clips/\(n).mp4")!)
+    }
+
+    private static func photoPost(_ n: Int) -> FeedVideo {
+        let photos = (1...2).map { URL(string: "https://example.com/photos/\(n)/\($0).jpg")! }
+        return FeedVideo(streamURL: photos[0], photoURLs: photos)
+    }
+
+    /// The cache keeps clip files, and a photo post has none: it is never one of the posts the fill is given.
+    @Test func theCacheFillPicksVideoPostsOnly() {
+        let c0 = Self.clip(0)
+        let p0 = Self.photoPost(0)
+        let p1 = Self.photoPost(1)
+        let c2 = Self.clip(2)
+        let p2 = Self.photoPost(2)
+        let c3 = Self.clip(3)
+        let c4 = Self.clip(4)
+
+        // The next two video posts after the current one, the photo posts between them skipped.
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [c0, p1, p2, c3, c4], currentIndex: 0) == [c3, c4])
+        // Nothing after it: the current post, when it is a video post.
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [c0, p1], currentIndex: 0) == [c0])
+        // Nothing after it and it is a photo post itself: nothing to fill with.
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [p0, p1], currentIndex: 0).isEmpty)
+        // On a photo post, with a clip after it.
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [c0, p1, c2], currentIndex: 1) == [c2])
+    }
+
+    /// The fill itself is handed video posts only, so a photo post does not take one of the cache's two places.
+    @Test func theFillOfAFeedWithPhotoPostsIsGivenVideoPostsOnly() async {
+        let c0 = Self.clip(0)
+        let p1 = Self.photoPost(1)
+        let c2 = Self.clip(2)
+        let p3 = Self.photoPost(3)
+        let c4 = Self.clip(4)
+        let cache = MemoryStartupCache([])
+        let repository = RecordingFeedRepository(
+            result: .success(FeedPage(items: [c0, p1, c2, p3, c4], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), startupCache: cache)
+        await viewModel.loadIfNeeded()
+
+        viewModel.prepareStartupCache(currentIndex: 0)
+        await cache.waitForStore()
+
+        #expect(cache.stored == [c2, c4])
+        #expect(cache.storeCount == 1)
+    }
+
+    /// The fill is asked for by the page the viewer is on, which is always inside the feed. An index that is not must
+    /// still get an answer, not a crash.
+    @Test func theCacheFillCandidatesOfAnIndexOutsideTheFeedAreEmpty() {
+        let feed = [Self.clip(0), Self.photoPost(1), Self.clip(2)]
+
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: feed, currentIndex: 3).isEmpty)
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: feed, currentIndex: -1).isEmpty)
+        #expect(VideoFeedViewModel.startupCacheCandidates(in: [], currentIndex: 0).isEmpty)
+    }
 }

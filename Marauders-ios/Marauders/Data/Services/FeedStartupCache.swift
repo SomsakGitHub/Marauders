@@ -107,8 +107,10 @@ actor FeedStartupCache: FeedStartupCaching, FeedMediaCaching {
         defer { isStoring = false; pruneFiles() }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            // A photo post has no clip file to keep, and it must not use up one of the two places.
+            let clips = videos.filter { !$0.isPhotoPost }.prefix(2)
             var saved: [Entry] = []
-            for video in videos.prefix(2) {
+            for video in clips {
                 try Task.checkCancellation()
                 guard video.streamURL.scheme?.lowercased() == "https" else { continue }
                 if let existing = entries().first(where: {
