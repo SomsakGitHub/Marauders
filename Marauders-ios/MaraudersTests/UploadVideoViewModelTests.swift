@@ -157,6 +157,28 @@ struct UploadVideoViewModelTests {
         #expect(viewModel.clipLocation == manual)
     }
 
+    @Test func aSecondVideoWithNoMetadataDropsTheFirstVideosSuggestedLocation() async throws {
+        let first = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let second = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let firstMP4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        let secondMP4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        defer { try? FileManager.default.removeItem(at: secondMP4) }
+        let exporter = RecordingVideoExporter(result: .success(firstMP4))
+        let viewModel = makeViewModel(
+            exporter: exporter,
+            videoLocationReader: VideoLocationsByURL(locations: [first: Self.bangkok])
+        )
+        await viewModel.prepare(sourceURL: first)
+        try #require(viewModel.clipLocation == Self.bangkok)
+
+        exporter.result = .success(secondMP4)
+        await viewModel.prepare(sourceURL: second)
+
+        #expect(viewModel.uploadFileURL == secondMP4)
+        #expect(viewModel.clipLocation == nil)
+        #expect(!viewModel.canUpload)
+    }
+
     @Test func uploadWithoutFileIsIgnored() async {
         let uploader = FakeClipUploader()
         let viewModel = makeViewModel(uploader: uploader)
@@ -304,4 +326,10 @@ struct UploadVideoViewModelTests {
         #expect(viewModel.isResolvingClipLocation == false)
         #expect(viewModel.statusMessage == nil)
     }
+}
+
+/// Gives each video the location the test set for its file, and none to any other.
+private struct VideoLocationsByURL: VideoLocationReading {
+    let locations: [URL: ClipLocation]
+    func location(fromVideoAt url: URL) async -> ClipLocation? { locations[url] }
 }

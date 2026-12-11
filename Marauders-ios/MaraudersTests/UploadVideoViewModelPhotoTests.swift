@@ -10,8 +10,9 @@ import Testing
 @testable import Marauders
 
 /// Prepares every source as a new one-byte `<uuid>.jpg` in its folder, so no two sources ever share a prepared file,
-/// with the position the test gave for the source's name (its file name up to the first `-`). A source whose name starts with `bad` cannot be read. With a
-/// gate, each call writes its file and then waits there until the test opens it.
+/// with the position the test gave for the source's name (its file name up to the first `-`). A source whose name
+/// starts with `bad` cannot be read. With a gate, each call writes its file and then waits there until the test
+/// opens it.
 nonisolated private final class StubPhotoPreparer: PhotoPreparing, @unchecked Sendable {
     private let lock = NSLock()
     private let folder: URL
@@ -242,6 +243,7 @@ struct UploadVideoViewModelPhotoTests {
         let preparer = StubPhotoPreparer(folder: folder)
         let model = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
         let picked = try sources(["a", "b"])
+        #expect(picked.allSatisfy(exists))
 
         await model.addPhotos(sources: {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -312,6 +314,184 @@ struct UploadVideoViewModelPhotoTests {
         #expect(chosen.clipLocation == Self.bangkok)
     }
 
+    // MARK: - A suggested location goes with the media it came from
+
+    /// A model whose video export gives `mp4` and whose location reader gives each video the position in `positions`.
+    private func videoAndPhotoModel(
+        mp4: URL, positions: [URL: ClipLocation] = [:], preparer: StubPhotoPreparer
+    ) -> UploadVideoViewModel {
+        makeViewModel(
+            exporter: RecordingVideoExporter(result: .success(mp4)),
+            videoLocationReader: VideoPositionsByURL(positions: positions),
+            audioInspector: ImmediateInspector(result: .init(signal: .detected)),
+            preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingTheLastPhotoTakesItsSuggestedLocationWithIt() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+        let model = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        await add(try sources(["p1"]), to: model)
+        try #require(model.clipLocation == Self.sydney)
+
+        model.removePhoto(at: 0)
+        #expect(model.clipLocation == nil)
+
+        // A screenshot picked next is not pinned at the removed photo's position.
+        await add(try sources(["none"]), to: model)
+        #expect(model.photoFileURLs.count == 1)
+        #expect(model.clipLocation == nil)
+        #expect(!model.canUpload)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func removingOneOfTwoPhotosKeepsTheSuggestedLocation() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+        let model = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        await add(try sources(["p1", "none"]), to: model)
+        try #require(model.clipLocation == Self.sydney)
+
+        model.removePhoto(at: 1)
+
+        #expect(model.photoFileURLs.count == 1)
+        #expect(model.clipLocation == Self.sydney)
+        #expect(model.canUpload)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aLocationTheViewerChoseStaysWhenTheLastPhotoGoes() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+
+        // Chosen before the photos: the photo's position never took the field.
+        let before = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        before.applyClipLocation(Self.bangkok)
+        await add(try sources(["p1"]), to: before)
+        before.removePhoto(at: 0)
+        #expect(before.clipLocation == Self.bangkok)
+
+        // Chosen after the photo suggested one: the viewer's choice replaces the suggestion and stays.
+        let after = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        await add(try sources(["p1"]), to: after)
+        try #require(after.clipLocation == Self.sydney)
+        after.applyClipLocation(Self.bangkok)
+        after.removePhoto(at: 0)
+        #expect(after.clipLocation == Self.bangkok)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func photosReplacingAVideoThatSuggestedAPositionTakeThePhotosPosition() async throws {
+        defer { removeFolder() }
+        let video = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let mp4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+        let model = videoAndPhotoModel(mp4: mp4, positions: [video: Self.bangkok], preparer: preparer)
+        await model.prepare(sourceURL: video)
+        try #require(model.uploadFileURL == mp4)
+        try #require(model.clipLocation == Self.bangkok)
+
+        await add(try sources(["p1"]), to: model)
+
+        #expect(model.uploadFileURL == nil)
+        #expect(model.clipLocation == Self.sydney)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func photosWithNoPositionReplacingAVideoThatSuggestedOneLeaveTheFieldEmpty() async throws {
+        defer { removeFolder() }
+        let video = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let mp4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        let preparer = StubPhotoPreparer(folder: folder)
+        let model = videoAndPhotoModel(mp4: mp4, positions: [video: Self.bangkok], preparer: preparer)
+        await model.prepare(sourceURL: video)
+        try #require(model.clipLocation == Self.bangkok)
+
+        await add(try sources(["none1", "none2"]), to: model)
+
+        #expect(model.photoFileURLs.count == 2)
+        #expect(model.clipLocation == nil)
+        #expect(!model.canUpload)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aChosenLocationSurvivesPhotosReplacingAVideo() async throws {
+        defer { removeFolder() }
+        let video = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let mp4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+        let model = videoAndPhotoModel(mp4: mp4, preparer: preparer)
+        model.applyClipLocation(Self.lima)
+        await model.prepare(sourceURL: video)
+        try #require(model.uploadFileURL == mp4)
+
+        await add(try sources(["p1"]), to: model)
+
+        #expect(model.uploadFileURL == nil)
+        #expect(model.clipLocation == Self.lima)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aVideoAfterPhotosThatSuggestedAPositionKeepsOnlyItsOwn() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney])
+
+        // A video with no position: the photos' suggestion goes with the photos.
+        let plainVideo = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let plainMP4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        defer { try? FileManager.default.removeItem(at: plainMP4) }
+        let plain = videoAndPhotoModel(mp4: plainMP4, preparer: preparer)
+        await add(try sources(["p1"]), to: plain)
+        try #require(plain.clipLocation == Self.sydney)
+        await plain.prepare(sourceURL: plainVideo)
+        #expect(plain.uploadFileURL == plainMP4)
+        #expect(plain.photoFileURLs.isEmpty)
+        #expect(plain.clipLocation == nil)
+        #expect(!plain.canUpload)
+
+        // A video with a position: the video's.
+        let placedVideo = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
+        let placedMP4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
+        defer { try? FileManager.default.removeItem(at: placedMP4) }
+        let placed = videoAndPhotoModel(
+            mp4: placedMP4, positions: [placedVideo: Self.bangkok], preparer: preparer)
+        await add(try sources(["p1"]), to: placed)
+        try #require(placed.clipLocation == Self.sydney)
+        await placed.prepare(sourceURL: placedVideo)
+        #expect(placed.uploadFileURL == placedMP4)
+        #expect(placed.clipLocation == Self.bangkok)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func photosAddedToHeldPhotosDoNotReplaceTheFirstSuggestion() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney, "p2": Self.lima])
+        let model = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        await add(try sources(["p1"]), to: model)
+        try #require(model.clipLocation == Self.sydney)
+
+        await add(try sources(["p2"]), to: model)
+
+        #expect(model.photoFileURLs.count == 2)
+        #expect(model.clipLocation == Self.sydney)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func afterEveryPhotoIsRemovedNewPhotosFillTheField() async throws {
+        defer { removeFolder() }
+        let preparer = StubPhotoPreparer(folder: folder, positions: ["p1": Self.sydney, "p2": Self.lima])
+        let model = makeViewModel(preparePhotos: PreparePhotosForUploadUseCase(preparer: preparer))
+        await add(try sources(["p1", "none"]), to: model)
+        try #require(model.clipLocation == Self.sydney)
+        model.removePhoto(at: 1)
+        model.removePhoto(at: 0)
+
+        await add(try sources(["p2"]), to: model)
+
+        #expect(model.clipLocation == Self.lima)
+    }
+
     // MARK: - Switching kinds
 
     @Test(.timeLimit(.minutes(1)))
@@ -337,6 +517,7 @@ struct UploadVideoViewModelPhotoTests {
         #expect(model.photoFileURLs.count == 2)
         #expect(model.canUpload)
         let photos = model.photoFileURLs
+        #expect(photos.allSatisfy(exists))
 
         let secondVideo = try TestFixtureFiles.temporaryVideoFile(byteCount: 4, extension: "mov")
         let secondMP4 = try TestFixtureFiles.temporaryVideoFile(byteCount: 8)
@@ -407,6 +588,25 @@ struct UploadVideoViewModelPhotoTests {
         #expect(!photos.contains(where: exists))
         #expect(model.clipLocation == nil)
         #expect(model.isUploading)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func thePhotosAreDeletedOnlyAfterTheUploaderTookThem() async throws {
+        defer { removeFolder() }
+        let uploader = FakeClipUploader()
+        let model = makeViewModel(
+            uploader: uploader,
+            preparePhotos: PreparePhotosForUploadUseCase(preparer: StubPhotoPreparer(folder: folder)))
+        model.applyClipLocation(Self.bangkok)
+        await add(try sources(["a", "b"]), to: model)
+        let photos = model.photoFileURLs
+        try #require(photos.count == 2 && photos.allSatisfy(exists))
+
+        await model.upload()
+
+        // Every photo was still on disk when `start` was called, and is gone once it returned.
+        #expect(uploader.photoFilesExistedAtStart == [true])
+        #expect(!photos.contains(where: exists))
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -601,4 +801,10 @@ struct UploadVideoViewModelPhotoTests {
 private struct ImmediateInspector: ClipAudioInspecting {
     let result: ClipAudioAssessment
     func inspect(fileURL: URL) async -> ClipAudioAssessment { result }
+}
+
+/// Gives each video the position the test set for its file, and none to any other.
+private struct VideoPositionsByURL: VideoLocationReading {
+    let positions: [URL: ClipLocation]
+    func location(fromVideoAt url: URL) async -> ClipLocation? { positions[url] }
 }

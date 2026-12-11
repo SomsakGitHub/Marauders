@@ -24,6 +24,7 @@ nonisolated final class FakeClipUploader: ClipUploading, @unchecked Sendable {
         var onDiscard: (@Sendable () -> Void)?
         var onReconcile: (@Sendable () async -> Void)?
         var started: [ClipUploadRequest] = []
+        var photoFilesExistedAtStart: [Bool] = []
         var retries = 0
         var discards = 0
         var reconciles = 0
@@ -71,6 +72,9 @@ nonisolated final class FakeClipUploader: ClipUploading, @unchecked Sendable {
 
     /// Every request `start` was given, in order, whether or not it was refused.
     var started: [ClipUploadRequest] { lock.withLock { state.started } }
+    /// For each request in `started`: whether every one of its `photoFiles` was on disk the moment `start` was called
+    /// (true for a clip, which has none).
+    var photoFilesExistedAtStart: [Bool] { lock.withLock { state.photoFilesExistedAtStart } }
     var retries: Int { lock.withLock { state.retries } }
     var discards: Int { lock.withLock { state.discards } }
     var reconciles: Int { lock.withLock { state.reconciles } }
@@ -84,8 +88,10 @@ nonisolated final class FakeClipUploader: ClipUploading, @unchecked Sendable {
     }
 
     func start(_ request: ClipUploadRequest) async throws {
+        let photosExist = (request.photoFiles ?? []).allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
         let gate = lock.withLock {
             state.started.append(request)
+            state.photoFilesExistedAtStart.append(photosExist)
             return state.startGate
         }
         await gate?.wait()

@@ -49,6 +49,9 @@ final class UploadVideoViewModel {
     /// it back.
     private let holdAwake: @MainActor (String) -> @MainActor () -> Void
     private var pickerStagingURL: URL?
+    /// `clipLocation` holds a position the app took from the media itself (the video's or a photo's GPS), not one the
+    /// viewer chose: it goes with that media (`dropSuggestedLocation`). Any other value of the field is a chosen one.
+    private var clipLocationIsSuggested = false
     /// Called with the clip the server stored, once, when the app is active and a viewer is signed in.
     var onUploaded: ((_ uploaded: FeedVideo) async -> Void)?
 
@@ -149,6 +152,7 @@ final class UploadVideoViewModel {
             AppRuntimeConfiguration.isUITesting
             ? ClipLocation(latitude: 13.7563, longitude: 100.5018)
             : nil
+        clipLocationIsSuggested = false
         caption = ""
         statusMessage = nil
         isSuccess = false
@@ -158,6 +162,8 @@ final class UploadVideoViewModel {
         preparationGeneration += 1
         let current = preparationGeneration
         discardAllStagingFiles()
+        // The new video replaces what the old media suggested; its own position, if any, is taken below.
+        dropSuggestedLocation()
         pickerStagingURL = sourceURL
         audioAssessment = nil
         statusMessage = nil
@@ -172,7 +178,10 @@ final class UploadVideoViewModel {
         if failedUpload != nil { await uploads.discard.execute() }
         let suggestedLocation = await videoLocationReader.location(fromVideoAt: sourceURL)
         guard current == preparationGeneration, !Task.isCancelled else { return }
-        if let suggestedLocation { clipLocation = suggestedLocation }
+        if let suggestedLocation {
+            clipLocation = suggestedLocation
+            clipLocationIsSuggested = true
+        }
         do {
             let mp4URL = try await prepareVideo.execute(sourceURL: sourceURL)
             guard current == preparationGeneration, !Task.isCancelled else {
@@ -212,8 +221,11 @@ final class UploadVideoViewModel {
     }
 
     /// Adds the photos `sources` loads after the ones held, up to `ClipUploadRequest.maxPhotos` in all, in the order
-    /// picked. Photos that are added replace a chosen video; a pick in which nothing can be read changes nothing but
-    /// the status line. The picked files are deleted once read, kept or not.
+    /// picked. Any pick first gives up a failed upload's record and its copy (as `prepare` does) and a video still
+    /// being prepared. Photos that are read replace a chosen video; when none is held before, a location the media
+    /// suggested goes too, and a photo's position fills the empty field. A pick in which nothing can be read leaves a
+    /// chosen video, the photos held and the location as they were, and sets only the status line. The picked files
+    /// are deleted once read, kept or not.
     func addPhotos(sources: @MainActor () async -> PhotoSources) async {
         guard !isUploading else {
             AppLog.warning("upload", "photos picked while an upload is running")
@@ -248,11 +260,15 @@ final class UploadVideoViewModel {
             return
         }
         if !outcome.photos.isEmpty {
+            // With no photo held, a suggestion came from the video these photos replace, from a clip already handed
+            // over, or from photos taken out since: it goes. Held photos keep theirs (the first with a position wins).
+            if photoFileURLs.isEmpty { dropSuggestedLocation() }
             discardVideoFiles()
             audioAssessment = nil
             photoFileURLs += outcome.photos.map(\.fileURL)
             if clipLocation == nil, let suggested = outcome.photos.lazy.compactMap(\.location).first {
                 clipLocation = suggested
+                clipLocationIsSuggested = true
             }
         }
         let unreadableCount = picked.unreadableCount + outcome.unreadableCount
@@ -268,6 +284,9 @@ final class UploadVideoViewModel {
     func removePhoto(at index: Int) {
         guard photoFileURLs.indices.contains(index), !isPreparing, !isUploading else { return }
         TemporaryFileCleanup.deleteIfTemporary(photoFileURLs.remove(at: index))
+        // Only the last photo takes a suggested position with it. Positions are not kept per photo, so removing one
+        // of several keeps the suggestion even when the removed photo made it (a known limit).
+        if photoFileURLs.isEmpty { dropSuggestedLocation() }
     }
 
     /// The video picker let go of its item. That starts the form over, unless the post is made of photos: the picker
@@ -279,6 +298,7 @@ final class UploadVideoViewModel {
 
     func applyClipLocation(_ location: ClipLocation) {
         clipLocation = location
+        clipLocationIsSuggested = false
         statusMessage = nil
         AppLog.info("upload", "clip location chosen manually")
     }
@@ -286,6 +306,7 @@ final class UploadVideoViewModel {
     func setClipLocationFromCurrentPositionTapped() {
         if AppRuntimeConfiguration.isUITesting {
             clipLocation = ClipLocation(latitude: 13.7563, longitude: 100.5018)
+            clipLocationIsSuggested = false
             return
         }
 
@@ -507,8 +528,17 @@ final class UploadVideoViewModel {
             return
         }
         clipLocation = location
+        clipLocationIsSuggested = false
         statusMessage = nil
         AppLog.info("upload", "clip location set")
+    }
+
+    /// Empties the clip location when it holds a position the media suggested. A location the viewer chose is never
+    /// touched.
+    private func dropSuggestedLocation() {
+        guard clipLocationIsSuggested else { return }
+        clipLocation = nil
+        clipLocationIsSuggested = false
     }
 
     private func discardExportStagingFile() {
