@@ -42,8 +42,13 @@ final class FeedPlayerEngine {
     /// goes, but it does not start. It would be heard before it is seen.
     private(set) var isHeld = false
 
-    /// Whether the clip on screen may start now: playback is on, the viewer has not paused it, and nothing holds it back.
-    var mayPlayVisible: Bool { playbackEnabled && !pausedByUser && !isHeld }
+    /// True while the settled page is a photo post. The engine stands down: it plays nothing, and shows neither a
+    /// spinner, nor the paused glyph, nor a failure (`phase` stays `.idle`). The next `settle` ends it.
+    private(set) var isShowingPhoto = false
+
+    /// Whether the clip on screen may start now: playback is on, the viewer has not paused it, nothing holds it back,
+    /// and the page on screen is a clip, not a photo post.
+    var mayPlayVisible: Bool { playbackEnabled && !pausedByUser && !isHeld && !isShowingPhoto }
 
     /// Holds the clip on screen back, or lets it start. Ending the hold starts a clip that is already loaded, and one
     /// that is still loading starts as soon as it is.
@@ -69,6 +74,8 @@ final class FeedPlayerEngine {
     }
 
     func settle(on url: URL, prefetchNeighbors: [URL]) {
+        // Cleared before the https guard, so an insecure clip after a photo page still shows its failure.
+        isShowingPhoto = false
         guard url.scheme?.lowercased() == "https" else {
             failPlayback(message: String(localized: "URL is not secure"))
             return
@@ -111,6 +118,20 @@ final class FeedPlayerEngine {
 
     func play(url: URL) { settle(on: url, prefetchNeighbors: []) }
 
+    /// The settled page is a photo post. The clip that was showing is paused and forgotten as the current one (it may
+    /// stay in its slot as a neighbour), and the video neighbours are prepared as on any other page.
+    func showPhoto(prefetchNeighbors: [URL]) {
+        isShowingPhoto = true
+        visibleSlot.player.pause()
+        currentURL = nil
+        pausedByUser = false
+        playbackEnabled = true
+        neighbors = Self.previewTargets(currentURL: nil, neighbors: prefetchNeighbors)
+        phase = .idle
+        hideBufferingIndicator()
+        prepareNeighbors()
+    }
+
     func togglePlayPause() {
         if visibleSlot.player.timeControlStatus == .playing { pause(byUser: true) } else { resume() }
     }
@@ -122,7 +143,8 @@ final class FeedPlayerEngine {
             slot.cancelPreview()
         }
         if byUser { pausedByUser = true }
-        phase = .paused
+        // A photo page has no clip to pause, so it shows no paused glyph.
+        phase = isShowingPhoto ? .idle : .paused
         hideBufferingIndicator()
     }
 
@@ -194,7 +216,8 @@ final class FeedPlayerEngine {
         let slot = slots[index]
         let requestID = slot.beginRequest(url: url)
         presentations[index] = FeedPlayerPresentation(id: index, url: url, layer: slot.layer)
-        if index == visibleSlotIndex {
+        // On a photo page the visible slot may hold a neighbour; its load shows no spinner.
+        if index == visibleSlotIndex, !isShowingPhoto {
             phase = .buffering
             scheduleBufferingIndicatorIfNeeded()
         }
@@ -239,7 +262,7 @@ final class FeedPlayerEngine {
     }
 
     fileprivate func updatePhaseFromVisiblePlayer() {
-        guard playbackEnabled, !pausedByUser, visibleSlot.loadedURL == currentURL else { return }
+        guard playbackEnabled, !pausedByUser, !isShowingPhoto, visibleSlot.loadedURL == currentURL else { return }
         let player = visibleSlot.player
         guard player.currentItem?.status != .failed else { return }
         if player.currentItem?.status == .readyToPlay, !didMeasureFirstReady, let start = firstPlaybackStarted {
@@ -258,7 +281,12 @@ final class FeedPlayerEngine {
             scheduleBufferingIndicatorIfNeeded()
         }
     }
-    private func failPlayback(message: String) { phase = .failed(message); hideBufferingIndicator() }
+    /// A clip that fails late, after the viewer swiped to a photo post, shows no failure behind the photos.
+    private func failPlayback(message: String) {
+        guard !isShowingPhoto else { return }
+        phase = .failed(message)
+        hideBufferingIndicator()
+    }
     private func scheduleBufferingIndicatorIfNeeded() {
         guard bufferingIndicatorTask == nil else { return }
         bufferingIndicatorTask = Task { [weak self] in
