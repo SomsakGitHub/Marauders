@@ -2339,6 +2339,16 @@
         }
       }
     },
+    "Photos must be JPEG files, at most 10, 8 MB each and 40 MB in all" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รูปต้องเป็นไฟล์ JPEG ไม่เกิน 10 รูป รูปละไม่เกิน 8 MB และรวมกันไม่เกิน 40 MB"
+          }
+        }
+      }
+    },
     "Play" : {
       "localizations" : {
         "th" : {

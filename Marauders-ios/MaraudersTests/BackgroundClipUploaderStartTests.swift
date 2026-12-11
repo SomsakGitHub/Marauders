@@ -467,7 +467,7 @@ struct BackgroundClipUploaderStartTests {
         }
 
         let oversize = try await kit.request(byteCount: 1)
-        let handle = try FileHandle(forWritingTo: oversize.fileURL)
+        let handle = try FileHandle(forWritingTo: #require(oversize.fileURL))
         try handle.truncate(atOffset: UInt64(VideoUploadForm.maxUploadBytes + 1))
         try handle.close()
         await #expect(throws: VideoUploadAPIError.fileTooLarge) {
