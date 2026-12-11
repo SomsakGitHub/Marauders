@@ -1404,6 +1404,146 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
     }
 
+    // MARK: - Photo posts
+
+    // `UITEST_PHOTO_POST` puts the fixture's photo post (three drawn photos, `UITestPhotoFixture`) on top of the feed,
+    // with the usual clip under it, and first in the viewer's own profile grid. The clip cannot be played
+    // (`example.com` serves no video), so its failure card is what the engine would wrongly show over a photo.
+
+    /// The photo post opens on its first photo and a swipe left moves through the rest, stopping at the last. The clip
+    /// under it loads, and fails, in the background meanwhile: neither its failure card nor the paused glyph may show
+    /// on the photo page, so they are looked for after every step and once more after a wait long enough for that
+    /// failure to have arrived.
+    @MainActor
+    func testAPhotoPostShowsItsFirstPhotoAndSwipesThroughTheRest() throws {
+        let app = launchApp(extraArguments: ["UITEST_PHOTO_POST"])
+        let photos = app.descendants(matching: .any)["feed.photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(photos.label, "Photos")
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 1 of 3"), app.debugDescription)
+        assertNothingOfTheClipOnThePhotoPage(app)
+
+        photos.swipeLeft()
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 2 of 3"), app.debugDescription)
+        assertNothingOfTheClipOnThePhotoPage(app)
+
+        photos.swipeLeft()
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 3 of 3"), app.debugDescription)
+        assertNothingOfTheClipOnThePhotoPage(app)
+
+        photos.swipeLeft()
+        XCTAssertFalse(waitUntilValue(photos, is: "Photo 4 of 3", timeout: 2), "the slideshow went past its last photo")
+        XCTAssertEqual(photos.value as? String, "Photo 3 of 3")
+        assertNothingOfTheClipOnThePhotoPage(app)
+
+        pause(Self.clipFailureWait)
+        XCTAssertEqual(photos.value as? String, "Photo 3 of 3")
+        assertNothingOfTheClipOnThePhotoPage(app)
+    }
+
+    /// Review Focus 1 and 2 of the photo-posts plan. The swipe up starts over the photo page, so it is also the check
+    /// that a vertical swipe on a photo pages the feed past the slideshow's own horizontal scroll view. The clip's
+    /// failure card shows on the clip's page and only there: back on the photo it is gone, and it stays gone.
+    @MainActor
+    func testAClipsFailureDoesNotFollowTheViewerBackToThePhotoPost() throws {
+        let app = launchApp(extraArguments: ["UITEST_PHOTO_POST"])
+        let photos = app.descendants(matching: .any)["feed.photos"]
+        let playAgain = app.buttons["Play Again"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilHittable(photos), app.debugDescription)
+        photos.swipeLeft()
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 2 of 3"), app.debugDescription)
+        let shownPhoto = photos.value as? String
+
+        app.otherElements["feed.root"].swipeUp()
+        XCTAssertTrue(playAgain.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(photos.isHittable, "the photo page is still on screen: \(app.debugDescription)")
+
+        app.otherElements["feed.root"].swipeDown()
+        XCTAssertTrue(waitUntilHittable(photos), app.debugDescription)
+        XCTAssertEqual(photos.value as? String, shownPhoto, "the photo page lost its selected photo")
+        XCTAssertTrue(waitUntilGone(playAgain, timeout: 5), "the clip's failure followed the viewer back")
+        // A late answer of the clip must not bring it back either.
+        pause(Self.clipFailureWait)
+        assertNothingOfTheClipOnThePhotoPage(app)
+        XCTAssertTrue(photos.isHittable, app.debugDescription)
+    }
+
+    /// A tap on a photo does nothing (there is no video to pause); a double tap still likes the post.
+    @MainActor
+    func testATapOnAPhotoDoesNotPauseAndADoubleTapLikesThePost() throws {
+        let app = launchApp(extraArguments: ["UITEST_PHOTO_POST"])
+        let photos = app.descendants(matching: .any)["feed.photos"]
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(like.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(like.label, "Like")
+
+        clipArea(app).tap()
+        pause(1)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["feed.pausedIndicator"].exists,
+            "a tap on a photo paused something: \(app.debugDescription)")
+
+        clipArea(app).doubleTap()
+        XCTAssertTrue(waitUntilLabel(like, is: "Unlike"), app.debugDescription)
+        XCTAssertEqual(like.value as? String, "1")
+        XCTAssertFalse(app.descendants(matching: .any)["feed.pausedIndicator"].exists, app.debugDescription)
+    }
+
+    /// The viewer's own photo post, first in the profile grid, opens in the photo viewer with the player's bars.
+    @MainActor
+    func testTheProfileGridOpensAPhotoPostInTheViewer() throws {
+        let app = launchApp(extraArguments: ["UITEST_PHOTO_POST"])
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15))
+        profileTab.tap()
+        let post = app.buttons.matching(identifier: "profile.clip").firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 15), app.debugDescription)
+        post.tap()
+
+        let photos = app.descendants(matching: .any)["viewer.photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(photos.label, "Photos")
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 1 of 3"), app.debugDescription)
+        photos.swipeLeft()
+        XCTAssertTrue(waitUntilValue(photos, is: "Photo 2 of 3"), app.debugDescription)
+
+        // The viewer's own profile opens the player with no author action, so the handle is a text, not the
+        // `clip.author` button another person's post has (the clip player does the same). The profile under the viewer
+        // has the same handle; the viewer's is the one that is not covered.
+        let handles = app.staticTexts.matching(NSPredicate(format: "label == %@", "@marauders"))
+        XCTAssertTrue(handles.allElementsBoundByIndex.contains { $0.isHittable }, app.debugDescription)
+        XCTAssertTrue(app.buttons["clip.delete"].exists, app.debugDescription)
+        let close = app.buttons["clip.closeVideo"]
+        XCTAssertTrue(close.exists, app.debugDescription)
+        XCTAssertEqual(close.label, "Close photos")
+
+        close.tap()
+        XCTAssertTrue(waitUntilGone(photos), app.debugDescription)
+    }
+
+    /// Long enough for the fixture clip's failure to have reached the screen: it shows within a few seconds of the clip
+    /// becoming the one on screen.
+    private static let clipFailureWait: TimeInterval = 10
+
+    /// The clip under the photo post shows neither its failure card, nor a spinner, nor its paused glyph on the photo
+    /// page. The photo page's own spinner turns up only while a photo loads, and the fixture's photos are drawn at once.
+    @MainActor
+    private func assertNothingOfTheClipOnThePhotoPage(
+        _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertFalse(
+            app.buttons["Play Again"].exists, "the clip's failure shows on the photo page: \(app.debugDescription)",
+            file: file, line: line)
+        XCTAssertFalse(
+            app.activityIndicators.firstMatch.exists, "a spinner shows on the photo page: \(app.debugDescription)",
+            file: file, line: line)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["feed.pausedIndicator"].exists,
+            "the paused glyph shows on the photo page: \(app.debugDescription)", file: file, line: line)
+    }
+
     // MARK: - Report and block
 
     /// The banner that tells the viewer what a report or a block did. It can exist in two hosts at once (the feed under

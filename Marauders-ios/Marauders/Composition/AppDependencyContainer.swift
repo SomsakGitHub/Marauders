@@ -101,7 +101,11 @@ final class AppDependencyContainer {
         listeningLanguagePicker = ListeningLanguagePickerViewModel(store: listeningLanguageStore)
         languageDetectionConsent = LanguageDetectionConsent()
         dubbedAudioReportMemory = DubbedAudioReportMemory.forApp(defaults: viewerDefaults)
-        videoThumbnailLoader = VideoThumbnailLoader()
+        // The UI tests draw the photos of their photo post (`UITEST_PHOTO_POST`) instead of downloading them.
+        let photoData: @Sendable (URL) async throws -> Data =
+            AppRuntimeConfiguration.isUITesting
+            ? { @Sendable url in try UITestPhotoFixture.data(for: url) } : VideoThumbnailLoader.downloadPhoto
+        videoThumbnailLoader = VideoThumbnailLoader(photoData: photoData)
         languageModelsViewModel = LanguageModelsViewModel(
             manager: AppleLanguageModelManager(), listening: listeningLanguageStore)
         let sessionStore: AuthSessionStore
