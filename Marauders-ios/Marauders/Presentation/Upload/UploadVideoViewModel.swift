@@ -16,6 +16,12 @@ final class UploadVideoViewModel {
         let canRetry: Bool
     }
 
+    /// What the photo picker gave: its items as files, in the order picked, and how many of them could not be loaded.
+    struct PhotoSources: Sendable {
+        var urls: [URL]
+        var unreadableCount: Int
+    }
+
     var uploadFileURL: URL?
     var clipLocation: ClipLocation?
     var caption = ""
@@ -25,6 +31,10 @@ final class UploadVideoViewModel {
     var isResolvingClipLocation = false
     var statusMessage: String?
     var isSuccess = false
+    /// The prepared JPEGs of a photo post, in display order. A post holds a video or photos, never both.
+    private(set) var photoFileURLs: [URL] = []
+    /// Photos are being loaded and prepared. `isPreparing` is true then too, so every control that waits on it waits.
+    private(set) var isPreparingPhotos = false
 
     var showClipLocationPrePrompt = false
     var showClipLocationDeniedAlert = false
@@ -32,6 +42,7 @@ final class UploadVideoViewModel {
     private let audioInspector: any ClipAudioInspecting
     private var preparationGeneration = 0
     private let prepareVideo: PrepareVideoForUploadUseCase
+    private let preparePhotos: PreparePhotosForUploadUseCase
     private let uploads: ClipUploadUseCases
     private let videoLocationReader: VideoLocationReading
     /// Asks iOS for time to hand the clip to the uploader if the app leaves the screen meanwhile; answers how to give
@@ -62,11 +73,14 @@ final class UploadVideoViewModel {
         locationManager: LocationManaging = CLLocationManager(),
         videoLocationReader: VideoLocationReading = NoopVideoLocationReader(),
         audioInspector: any ClipAudioInspecting = NoopClipAudioInspector(),
+        preparePhotos: PreparePhotosForUploadUseCase = PreparePhotosForUploadUseCase(
+            preparer: UnavailablePhotoPreparer()),
         holdAwake: @escaping @MainActor (String) -> @MainActor () -> Void = BackgroundExecution.begin
     ) {
         self.audioInspector = audioInspector
         self.holdAwake = holdAwake
         self.prepareVideo = prepareVideo
+        self.preparePhotos = preparePhotos
         self.uploads = uploads
         self.locationManager = locationManager
         self.videoLocationReader = videoLocationReader
@@ -82,9 +96,12 @@ final class UploadVideoViewModel {
         !isUploading
             && !isPreparing
             && !isResolvingClipLocation
-            && uploadFileURL != nil
+            && (uploadFileURL != nil || !photoFileURLs.isEmpty)
             && clipLocation != nil
     }
+
+    /// How many more photos the post can hold.
+    var photoRoom: Int { max(ClipUploadRequest.maxPhotos - photoFileURLs.count, 0) }
 
     /// The clip is being handed to the uploader, or is on its way to the Worker.
     var isUploading: Bool {
@@ -124,6 +141,7 @@ final class UploadVideoViewModel {
     func resetPickedFile() {
         preparationGeneration += 1
         isPreparing = false
+        isPreparingPhotos = false
         isCheckingAudio = false
         audioAssessment = nil
         discardAllStagingFiles()
@@ -145,6 +163,8 @@ final class UploadVideoViewModel {
         statusMessage = nil
         isSuccess = false
         isPreparing = true
+        // Photos still being prepared are given up: their call finds the generation moved and leaves the flags alone.
+        isPreparingPhotos = false
         isCheckingAudio = false
         defer { if current == preparationGeneration { isPreparing = false; isCheckingAudio = false } }
         AppLog.info("upload", "prepare export from picker file")
@@ -191,6 +211,72 @@ final class UploadVideoViewModel {
         }
     }
 
+    /// Adds the photos `sources` loads after the ones held, up to `ClipUploadRequest.maxPhotos` in all, in the order
+    /// picked. Photos that are added replace a chosen video; a pick in which nothing can be read changes nothing but
+    /// the status line. The picked files are deleted once read, kept or not.
+    func addPhotos(sources: @MainActor () async -> PhotoSources) async {
+        guard !isUploading else {
+            AppLog.warning("upload", "photos picked while an upload is running")
+            return
+        }
+        preparationGeneration += 1
+        let current = preparationGeneration
+        // A video still being prepared is given up: its call finds the generation moved, leaves the flags alone and
+        // can no longer finish, so its picked file goes now.
+        if isPreparing && !isPreparingPhotos { discardVideoFiles() }
+        isPreparing = true
+        isPreparingPhotos = true
+        isCheckingAudio = false
+        statusMessage = nil
+        isSuccess = false
+        defer { if current == preparationGeneration { isPreparing = false; isPreparingPhotos = false } }
+        AppLog.info("upload", "prepare picked photos")
+        // A failed upload still holds its record and its copy of the post: choosing photos gives both up.
+        if failedUpload != nil { await uploads.discard.execute() }
+        let picked = await sources()
+        guard current == preparationGeneration, !Task.isCancelled else {
+            picked.urls.forEach(TemporaryFileCleanup.deleteIfTemporary)
+            return
+        }
+        let room = photoRoom
+        let kept = Array(picked.urls.prefix(room))
+        picked.urls.dropFirst(room).forEach(TemporaryFileCleanup.deleteIfTemporary)
+        let outcome = await preparePhotos.execute(sourceURLs: kept)
+        kept.forEach(TemporaryFileCleanup.deleteIfTemporary)
+        guard current == preparationGeneration, !Task.isCancelled else {
+            outcome.photos.forEach { TemporaryFileCleanup.deleteIfTemporary($0.fileURL) }
+            return
+        }
+        if !outcome.photos.isEmpty {
+            discardVideoFiles()
+            audioAssessment = nil
+            photoFileURLs += outcome.photos.map(\.fileURL)
+            if clipLocation == nil, let suggested = outcome.photos.lazy.compactMap(\.location).first {
+                clipLocation = suggested
+            }
+        }
+        let unreadableCount = picked.unreadableCount + outcome.unreadableCount
+        if unreadableCount > 0 {
+            statusMessage = String(localized: "Some photos couldn’t be read and were left out")
+            AppLog.warning("upload", "photos left out unreadable=\(unreadableCount)")
+        }
+        AppLog.info("upload", "photos ready count=\(photoFileURLs.count)")
+    }
+
+    /// Takes the photo at `index` out of the post and deletes its file. Ignored while photos or a video are being
+    /// prepared, while uploading, and for an index the strip does not hold.
+    func removePhoto(at index: Int) {
+        guard photoFileURLs.indices.contains(index), !isPreparing, !isUploading else { return }
+        TemporaryFileCleanup.deleteIfTemporary(photoFileURLs.remove(at: index))
+    }
+
+    /// The video picker let go of its item. That starts the form over, unless the post is made of photos: the picker
+    /// lets go when photos replace its video, and that must not wipe them.
+    func videoPickerWasCleared() {
+        guard photoFileURLs.isEmpty, !isPreparingPhotos else { return }
+        resetPickedFile()
+    }
+
     func applyClipLocation(_ location: ClipLocation) {
         clipLocation = location
         statusMessage = nil
@@ -232,7 +318,8 @@ final class UploadVideoViewModel {
             AppLog.warning("upload", "upload requested while an upload is running")
             return
         }
-        guard let uploadFileURL else {
+        let photoFiles = photoFileURLs
+        guard uploadFileURL != nil || !photoFiles.isEmpty else {
             AppLog.warning("upload", "upload tapped but no file")
             return
         }
@@ -254,8 +341,9 @@ final class UploadVideoViewModel {
 
         AppLog.info("upload", "upload started")
 
-        do {
-            try await uploads.start.execute(
+        // Held photos make a photo post; otherwise there is a video, which the guard above made sure of.
+        let request =
+            if let uploadFileURL, photoFiles.isEmpty {
                 ClipUploadRequest(
                     fileURL: uploadFileURL,
                     mimeType: "video/mp4",
@@ -263,7 +351,11 @@ final class UploadVideoViewModel {
                     caption: caption,
                     audioAssessment: audioAssessment
                 )
-            )
+            } else {
+                ClipUploadRequest(photoFiles: photoFiles, clipLocation: clipLocation, caption: caption)
+            }
+        do {
+            try await uploads.start.execute(request)
         } catch {
             statusMessage = error.localizedDescription
             isSuccess = false
@@ -272,6 +364,12 @@ final class UploadVideoViewModel {
         }
         // The button stays disabled until the uploader's first snapshot says where things stand.
         if case .idle = snapshot { snapshot = .uploading(fraction: 0) }
+        if request.photoFiles != nil {
+            // The uploader has copied the photos into its own body, so the form starts over for the next post.
+            resetPickedFile()
+            AppLog.info("upload", "photo post handed to the uploader")
+            return
+        }
         discardExportStagingFile()
         audioAssessment = nil
         caption = ""
@@ -419,9 +517,19 @@ final class UploadVideoViewModel {
     }
 
     private func discardAllStagingFiles() {
+        discardVideoFiles()
+        discardPhotoFiles()
+    }
+
+    private func discardVideoFiles() {
         TemporaryFileCleanup.deleteIfTemporary(uploadFileURL)
         uploadFileURL = nil
         TemporaryFileCleanup.deleteIfTemporary(pickerStagingURL)
         pickerStagingURL = nil
+    }
+
+    private func discardPhotoFiles() {
+        photoFileURLs.forEach(TemporaryFileCleanup.deleteIfTemporary)
+        photoFileURLs = []
     }
 }
