@@ -82,7 +82,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             authorName: handle,
             caption: clip.caption,
             postedByViewer: false,
-            authorFollowedByViewer: followedByViewer
+            authorFollowedByViewer: followedByViewer,
+            photoURLs: clip.photoURLs
         )
     }
 

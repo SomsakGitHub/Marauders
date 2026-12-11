@@ -230,7 +230,8 @@ final class VideoFeedViewModel {
             likedByViewer: video.likedByViewer,
             commentCount: video.commentCount,
             postedByViewer: video.postedByViewer,
-            authorFollowedByViewer: video.authorFollowedByViewer
+            authorFollowedByViewer: video.authorFollowedByViewer,
+            photoURLs: video.photoURLs
         )
     }
 
@@ -257,7 +258,8 @@ final class VideoFeedViewModel {
             likedByViewer: video.likedByViewer,
             commentCount: video.commentCount,
             postedByViewer: video.postedByViewer,
-            authorFollowedByViewer: video.authorFollowedByViewer
+            authorFollowedByViewer: video.authorFollowedByViewer,
+            photoURLs: video.photoURLs
         )
     }
 

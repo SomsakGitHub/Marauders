@@ -354,6 +354,44 @@ struct FeedAPIClientTests {
         }
     }
 
+    @Test func aPhotoPostDecodesWithItsPhotos() async throws {
+        let postID = UUID(uuidString: "44444444-4444-4444-4444-444444444444")!
+        let photos = ["https://cdn.example.com/photos/a/01.jpg", "https://cdn.example.com/photos/a/02.jpg"]
+        let body = FeedAPIClientTests.photoPostResponseJSON(id: postID, photoURLs: photos)
+        let session = StubURLSessionFactory.make { request in
+            let response = StubURLSessionFactory.httpResponse(for: request, statusCode: 200)
+            return (response, body)
+        }
+        defer { StubURLSessionFactory.reset(session) }
+
+        let client = FeedAPIClient(session: session)
+        let page = try await client.fetchFeed()
+
+        #expect(page.items.count == 1)
+        #expect(page.items.first?.id == postID)
+        #expect(page.items.first?.photoURLs?.map(\.absoluteString) == photos)
+        #expect(page.items.first?.isPhotoPost == true)
+    }
+
+    /// The stream URL of a photo post is its first photo, so a second photo is the one an old check would not see.
+    @Test func aPhotoPostWithAnInsecurePhotoIsRefusedLikeAnInsecureStream() async {
+        let body = FeedAPIClientTests.photoPostResponseJSON(
+            id: UUID(),
+            photoURLs: ["https://cdn.example.com/photos/a/01.jpg", "http://insecure.example.com/photos/a/02.jpg"]
+        )
+        let session = StubURLSessionFactory.make { request in
+            let response = StubURLSessionFactory.httpResponse(for: request, statusCode: 200)
+            return (response, body)
+        }
+        defer { StubURLSessionFactory.reset(session) }
+
+        let client = FeedAPIClient(session: session)
+
+        await #expect(throws: FeedAPIError.invalidResponse) {
+            try await client.fetchFeed()
+        }
+    }
+
     // MARK: A request that nobody answers
 
     /// What a phone Run showed on 2026-11-29: the feed asked for at launch was never answered, nothing timed out, and
@@ -487,6 +525,16 @@ private extension FeedAPIClientTests {
             "items": items.map { item in
                 ["id": item.id.uuidString, "streamURL": item.streamURL]
             }
+        ]
+        return try! JSONSerialization.data(withJSONObject: payload)
+    }
+
+    /// A page with one photo post, the way the Worker answers: `streamURL` is the first photo.
+    static func photoPostResponseJSON(id: UUID, photoURLs: [String]) -> Data {
+        let payload: [String: Any] = [
+            "items": [
+                ["id": id.uuidString, "streamURL": photoURLs[0], "photoURLs": photoURLs]
+            ]
         ]
         return try! JSONSerialization.data(withJSONObject: payload)
     }
