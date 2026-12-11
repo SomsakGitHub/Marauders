@@ -696,6 +696,16 @@
         }
       }
     },
+    "Close photos" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปิดรูปภาพ"
+          }
+        }
+      }
+    },
     "Close sign in" : {
       "localizations" : {
         "th" : {
