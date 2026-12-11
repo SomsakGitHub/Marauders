@@ -94,7 +94,8 @@ struct FeedPhotoPagingTests {
         #expect(pager.photoPageViews.isEmpty)
     }
 
-    @Test func aSingleTapOnAPhotoPageDoesNothingButADoubleTapLikes() async throws {
+    /// Each wait awaits the pager's own waiting task to its end, so no real-time margin can lose a race under load.
+    @Test func aSingleTapOnAPhotoPageDoesNothingButADoubleTapLikes() async {
         let pager = Self.makePager(loader: FakePhotoLoader())
         var taps = 0
         var doubleTaps = 0
@@ -103,18 +104,20 @@ struct FeedPhotoPagingTests {
         pager.setPages([Self.photoPost("p0", count: 2), Self.clip("c1")], scrollToIndex: 0)
 
         pager.handleTap(at: CGPoint(x: 100, y: 100), time: 10)
-        try await Task.sleep(for: .seconds(FeedTapSequence.doubleTapInterval + 0.1))
+        await pager.waitingTap?.value
         #expect(taps == 0)
 
         pager.handleTap(at: CGPoint(x: 100, y: 100), time: 20)
+        let first = pager.waitingTap
+        #expect(first != nil)
         pager.handleTap(at: CGPoint(x: 100, y: 100), time: 20.1)
-        try await Task.sleep(for: .seconds(FeedTapSequence.doubleTapInterval + 0.1))
         #expect(doubleTaps == 1)
+        await first?.value
         #expect(taps == 0)
 
         pager.setPages([Self.photoPost("p0", count: 2), Self.clip("c1")], scrollToIndex: 1)
         pager.handleTap(at: CGPoint(x: 100, y: 100), time: 30)
-        try await Task.sleep(for: .seconds(FeedTapSequence.doubleTapInterval + 0.1))
+        await pager.waitingTap?.value
         #expect(taps == 1)
     }
 

@@ -56,7 +56,8 @@ final class VerticalFeedPagingView: UIView {
     /// Loads the photos of the photo pages. Without it a photo page has no photo view and stays black.
     var photoLoader: (any FeedPhotoLoading)?
     private var taps = FeedTapSequence()
-    private var waitingTap: Task<Void, Never>?
+    /// Readable so that tests await the tap's wait instead of racing its timer.
+    private(set) var waitingTap: Task<Void, Never>?
     private let scrollView = UIScrollView()
     private var pages: [FeedPagerPage] = []
     /// The photo views of the photo pages within one of the settled page, keyed by page URL, so that a page keeps its
