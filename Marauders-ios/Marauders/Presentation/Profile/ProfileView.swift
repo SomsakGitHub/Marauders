@@ -365,10 +365,7 @@ struct ProfileClipThumbnail: View {
             .clipped()
             .contentShape(Rectangle())
             .task(id: clip.streamURL) {
-                thumbnail = await thumbnails.thumbnail(
-                    for: clip.streamURL,
-                    maxPixelSize: 240
-                )
+                thumbnail = await thumbnails.thumbnail(of: clip, maxPixelSize: 240)
             }
     }
 }
