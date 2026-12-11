@@ -29,7 +29,8 @@ struct LocalPhotoThumbnailTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = try TestImageFiles.write(size: CGSize(width: 1200, height: 800), in: folder)
 
-        let image = try #require(await LocalPhotoThumbnail.image(at: source, maxPixelSize: 264))
+        let thumbnail = await LocalPhotoThumbnail.image(at: source, maxPixelSize: 264)
+        let image = try #require(thumbnail)
 
         let size = Self.pixelSize(of: image)
         #expect(abs(size.width - 264) <= 1)
@@ -42,7 +43,8 @@ struct LocalPhotoThumbnailTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = try TestImageFiles.write(size: CGSize(width: 120, height: 80), in: folder)
 
-        let image = try #require(await LocalPhotoThumbnail.image(at: source, maxPixelSize: 264))
+        let thumbnail = await LocalPhotoThumbnail.image(at: source, maxPixelSize: 264)
+        let image = try #require(thumbnail)
 
         let size = Self.pixelSize(of: image)
         #expect(size.width == 120)

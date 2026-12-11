@@ -11,6 +11,11 @@ import UniformTypeIdentifiers
 /// Makes a picked photo (JPEG, HEIC, PNG, anything ImageIO reads) ready to upload: at most `maxPixelSize` on the long
 /// side and never enlarged, upright, a JPEG, with no metadata at all. The original's GPS is read only to suggest the
 /// post's location; it is never written out.
+///
+/// The privacy guarantee is structural, not a filter: the encoder is never handed the source's property dictionary
+/// (only a quality), and the image is decoded with `kCGImageSourceCreateThumbnailFromImageAlways`, so a thumbnail the
+/// source embeds (which can carry metadata of its own) is never reused. No source metadata can reach the output;
+/// `removingMetadataSegments` only takes out what the encoder adds of its own.
 nonisolated struct ImageIOPhotoPreparer: PhotoPreparing {
     private let maxPixelSize: Int
     private let quality: Double
@@ -111,6 +116,11 @@ nonisolated struct ImageIOPhotoPreparer: PhotoPreparing {
     /// out, and every other byte copied as it is. Nil when the data cannot be walked as a JPEG (no start of image, a
     /// segment that runs past the end, anything that is not a segment marker, no start of scan): the caller must then
     /// refuse the photo rather than send bytes that were not stripped.
+    ///
+    /// Belt and braces: what it removes is the encoder's OWN stock `{Exif}` block (no source metadata ever reaches the
+    /// encoder). It is meant for ImageIO's baseline output only: it stops at the first start of scan, so the segments
+    /// between the scans of a progressive file would survive (ImageIO writes none). APP0 (JFIF) and the APP2 ICC
+    /// profile are kept on purpose: they describe how to show the pixels, not the photo.
     static func removingMetadataSegments(from data: Data) -> Data? {
         let bytes = [UInt8](data)
         guard bytes.count >= 2, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }

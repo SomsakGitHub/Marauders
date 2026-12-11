@@ -128,6 +128,141 @@ struct ImageIOPhotoPreparerTests {
         #expect(TestImageFiles.pixelSize(of: photo.fileURL) == CGSize(width: 640, height: 480))
     }
 
+    @Test(.enabled(if: ImageIOPhotoPreparerTests.heicCanBeWritten), .timeLimit(.minutes(1)))
+    func aPortraitHeicIsUprightAndAJpeg() async throws {
+        let folders = try Folders()
+        defer { folders.remove() }
+        // Stored 800×600 with red in the stored top-left; orientation 6 shows the stored top-left at the top right.
+        let source = try TestImageFiles.write(
+            size: CGSize(width: 800, height: 600), type: .heic, orientation: 6, in: folders.sources)
+        let sourceOrientation = (TestImageFiles.properties(of: source)[kCGImagePropertyOrientation] as? NSNumber)?
+            .intValue
+        try #require(sourceOrientation == 6, "the HEIC source holds its orientation, or this test could not fail")
+
+        let photo = try await ImageIOPhotoPreparer(outputDirectory: folders.output).preparedPhoto(from: source)
+
+        #expect(try Self.beginsLikeAJpeg(photo.fileURL))
+        #expect(TestImageFiles.pixelSize(of: photo.fileURL) == CGSize(width: 600, height: 800))
+        let orientation = (TestImageFiles.properties(of: photo.fileURL)[kCGImagePropertyOrientation] as? NSNumber)?
+            .intValue
+        #expect(orientation == nil || orientation == 1)
+        let topRight = try #require(TestImageFiles.pixel(of: photo.fileURL, x: 500, y: 100))
+        let topLeft = try #require(TestImageFiles.pixel(of: photo.fileURL, x: 100, y: 100))
+        #expect(topRight.red > 200 && topRight.blue < 60, "the stored top-left is shown at the top right: \(topRight)")
+        #expect(
+            topLeft.blue > 200 && topLeft.red < 60, "the top left is the blue of the stored bottom-left: \(topLeft)")
+    }
+
+    @Test(.enabled(if: ImageIOPhotoPreparerTests.heicCanBeWritten), .timeLimit(.minutes(1)))
+    func noMetadataLeavesThePhoneFromAHeic() async throws {
+        let folders = try Folders()
+        defer { folders.remove() }
+        let source = try TestImageFiles.write(
+            size: CGSize(width: 800, height: 600), type: .heic,
+            gps: (latitude: 13.7563, longitude: 100.5018, latitudeRef: "N", longitudeRef: "E"),
+            richMetadata: true, in: folders.sources)
+        // The source holds what a camera writes, or this test could not fail.
+        let sourceProperties = TestImageFiles.properties(of: source)
+        #expect(sourceProperties[kCGImagePropertyGPSDictionary] != nil)
+        let sourceExif = try #require(sourceProperties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        #expect(sourceExif[kCGImagePropertyExifLensModel] != nil)
+        let sourceTIFF = try #require(sourceProperties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        #expect(sourceTIFF[kCGImagePropertyTIFFModel] != nil)
+
+        let photo = try await ImageIOPhotoPreparer(outputDirectory: folders.output).preparedPhoto(from: source)
+
+        let properties = TestImageFiles.properties(of: photo.fileURL)
+        for key in [
+            kCGImagePropertyGPSDictionary, kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary,
+            kCGImagePropertyIPTCDictionary, kCGImagePropertyMakerAppleDictionary,
+        ] {
+            #expect(properties[key] == nil, "the output holds \(key)")
+        }
+        let bytes = try Data(contentsOf: photo.fileURL)
+        for text in [
+            "Exif", "http://ns.adobe.com/xap/1.0/", TestImageFiles.lensModel, TestImageFiles.cameraMake,
+            TestImageFiles.cameraModel, TestImageFiles.caption,
+        ] {
+            #expect(bytes.range(of: Data(text.utf8)) == nil, "the output's bytes hold \(text)")
+        }
+        #expect(photo.location == ClipLocation(latitude: 13.7563, longitude: 100.5018))
+    }
+
+    /// The markers of the segments before the start of scan, in order, the start of scan included; nil when the
+    /// bytes cannot be walked.
+    private static func markersBeforeTheScan(of data: Data) -> [UInt8]? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 2, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }
+        var markers: [UInt8] = []
+        var index = 2
+        while index + 4 <= bytes.count, bytes[index] == 0xFF {
+            let marker = bytes[index + 1]
+            markers.append(marker)
+            if marker == 0xDA { return markers }
+            index += 2 + (Int(bytes[index + 2]) << 8 | Int(bytes[index + 3]))
+        }
+        return nil
+    }
+
+    /// A Display P3 JPEG (as an iPhone camera shoots), so the encoder's output carries an ICC profile.
+    private static func writeDisplayP3Jpeg(in folder: URL) throws -> URL {
+        guard let space = CGColorSpace(name: CGColorSpace.displayP3),
+            let context = CGContext(
+                data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw TestImageFiles.WriteFailed() }
+        context.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+        guard let image = context.makeImage() else { throw TestImageFiles.WriteFailed() }
+        let url = folder.appending(path: UUID().uuidString).appendingPathExtension("jpg")
+        guard
+            let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw TestImageFiles.WriteFailed() }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw TestImageFiles.WriteFailed() }
+        return url
+    }
+
+    /// A canary on the encoder's real output: after the strip pass, every segment before the start of scan is one of
+    /// the kinds ImageIO was seen to write (2026-12-11, iOS 27.2 simulator): APP0 JFIF (E0), APP2 ICC (E2, only for a
+    /// colour space other than sRGB), DQT (DB), SOF0 (C0), DHT (C4), DRI (DD), SOS (DA). No SOF2: ImageIO writes
+    /// baseline. A future ImageIO that adds a segment of another kind turns this red, and the strip pass must then be
+    /// looked at.
+    @Test(.timeLimit(.minutes(1)))
+    func theEncodersSegmentsAfterTheStripAreOnlyTheKnownOnes() async throws {
+        let folders = try Folders()
+        defer { folders.remove() }
+        var sources = [
+            try TestImageFiles.write(
+                size: CGSize(width: 3000, height: 2000),
+                gps: (latitude: 13.7563, longitude: 100.5018, latitudeRef: "N", longitudeRef: "E"),
+                richMetadata: true, in: folders.sources),
+            try TestImageFiles.write(size: CGSize(width: 800, height: 600), orientation: 6, in: folders.sources),
+            try TestImageFiles.write(
+                size: CGSize(width: 400, height: 300), type: .png, transparentLeftHalf: true, in: folders.sources),
+        ]
+        if Self.heicCanBeWritten {
+            sources.append(
+                try TestImageFiles.write(
+                    size: CGSize(width: 640, height: 480), type: .heic, orientation: 6, richMetadata: true,
+                    in: folders.sources))
+        }
+        let displayP3 = try Self.writeDisplayP3Jpeg(in: folders.sources)
+        sources.append(displayP3)
+        let allowed: Set<UInt8> = [0xE0, 0xE2, 0xDB, 0xC0, 0xC4, 0xDD, 0xDA]
+        let preparer = ImageIOPhotoPreparer(outputDirectory: folders.output)
+
+        for source in sources {
+            let photo = try await preparer.preparedPhoto(from: source)
+            let markers = try #require(Self.markersBeforeTheScan(of: try Data(contentsOf: photo.fileURL)))
+            let names = markers.map { String(format: "%02X", $0) }
+            #expect(Set(markers).isSubset(of: allowed), "segments before the scan: \(names)")
+            #expect(markers.first == 0xE0 && markers.last == 0xDA, "\(names)")
+            // The ICC profile is allowed because it is really written: for a Display P3 photo, and only then.
+            #expect(markers.contains(0xE2) == (source == displayP3), "\(source.lastPathComponent): \(names)")
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func noMetadataLeavesThePhone() async throws {
         let folders = try Folders()
