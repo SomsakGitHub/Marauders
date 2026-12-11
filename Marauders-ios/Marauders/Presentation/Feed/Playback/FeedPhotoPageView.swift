@@ -54,8 +54,9 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
     private var images: [Int: UIImage] = [:]
     private var failed: Set<Int> = []
     private var loads: [Int: Load] = [:]
-    /// Every load started and not yet awaited by `settleLoads()`, cancelled ones included.
-    private var unsettled: [Task<Void, Never>] = []
+    /// The task of every load that has not ended yet, cancelled ones included, by its load's token. A task removes its
+    /// own entry when its answer comes back, so the page never keeps more handles than it has loads in flight.
+    private var inFlight: [UUID: Task<Void, Never>] = [:]
     private var laidOutSize: CGSize = .zero
 
     /// Whether this is the settled page of the feed: only then do the photos either side of the selected one load.
@@ -73,6 +74,9 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
 
     /// The photos showing the retry.
     var failedIndexes: Set<Int> { failed }
+
+    /// How many load tasks the page still keeps a handle to: the ones whose answer has not come back.
+    var trackedLoadCount: Int { inFlight.count }
 
     /// False for a single photo: there is nowhere to go.
     var showsDots: Bool { photoURLs.count >= 2 }
@@ -193,14 +197,11 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
         if pages.indices.contains(index) { refreshPage(index) }
     }
 
-    /// Returns when every load started so far has finished, including the ones started while it waits.
+    /// Returns when every load started so far has finished, including the ones started while it waits. It only reads
+    /// the loads in flight, so two callers may wait at once.
     func settleLoads() async {
-        while !unsettled.isEmpty {
-            let batch = unsettled
-            unsettled = []
-            for task in batch {
-                await task.value
-            }
+        while let task = inFlight.values.first {
+            await task.value
         }
     }
 
@@ -380,11 +381,13 @@ final class FeedPhotoPageView: UIView, UIScrollViewDelegate {
         let token = UUID()
         let task = Task { [weak self] in
             let image = await loader.photo(at: url, maxPixelSize: maxPixelSize)
+            // The load has ended, whether or not its answer is still wanted: forget its handle first.
+            self?.inFlight[token] = nil
             guard !Task.isCancelled else { return }
             self?.finish(index, url: url, token: token, image: image)
         }
         loads[index] = Load(url: url, token: token, task: task)
-        unsettled.append(task)
+        inFlight[token] = task
         refreshPage(index)
     }
 
