@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// A photo made ready on this iPhone for a post: a JPEG with no metadata, and the original's position, if it had one,
-/// to suggest the post's location.
+/// A photo made ready on this iPhone for a post: a JPEG with none of the original's metadata, and the original's
+/// position, if it had one, to suggest the post's location.
 nonisolated struct PreparedPhoto: Sendable, Equatable {
     /// The JPEG to upload, in a temporary folder.
     let fileURL: URL

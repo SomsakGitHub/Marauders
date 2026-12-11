@@ -9,8 +9,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Makes a picked photo (JPEG, HEIC, PNG, anything ImageIO reads) ready to upload: at most `maxPixelSize` on the long
-/// side and never enlarged, upright, a JPEG, with no metadata at all. The original's GPS is read only to suggest the
-/// post's location; it is never written out.
+/// side and never enlarged, upright, a JPEG, with none of the original's metadata. The original's GPS is read only to
+/// suggest the post's location; it is never written out.
 ///
 /// The privacy guarantee is structural, not a filter: the encoder is never handed the source's property dictionary
 /// (only a quality), and the image is decoded with `kCGImageSourceCreateThumbnailFromImageAlways`, so a thumbnail the
