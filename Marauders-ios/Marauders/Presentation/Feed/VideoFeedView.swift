@@ -32,9 +32,6 @@ struct VideoFeedView: View {
     /// Whether the rail has the More button (report the clip, block its author). Off, the feed gives the rail no way
     /// to report a clip.
     var showsMore: Bool
-    /// Whether the feed shows the clip's caption. Off, the row has the room for it and nothing in it, so the rail keeps
-    /// the right edge.
-    var showsCaption: Bool
 
     @State private var isWaitingForSignIn = false
     @State private var isChoosingAudio = false
@@ -102,8 +99,7 @@ struct VideoFeedView: View {
         likesViewModel: ClipLikesViewModel? = nil,
         followsViewModel: UserFollowsViewModel? = nil,
         showsChooseAudio: Bool = true,
-        showsMore: Bool = true,
-        showsCaption: Bool = true
+        showsMore: Bool = true
     ) {
         self.viewModel = viewModel
         self.isFeedTabSelected = isFeedTabSelected
@@ -117,7 +113,6 @@ struct VideoFeedView: View {
         self.followsViewModel = followsViewModel
         self.showsChooseAudio = showsChooseAudio
         self.showsMore = showsMore
-        self.showsCaption = showsCaption
         // The player plays from the media cache the feed's view model carries, which a `@State` initial value cannot
         // reach on its own. It starts held when the splash is already over the feed.
         let engine = FeedPlayerEngine(mediaCache: viewModel.mediaCache)
@@ -351,11 +346,9 @@ struct VideoFeedView: View {
                 if let video = currentVideo {
                     // One row, so the caption can never run under the rail.
                     HStack(alignment: .bottom, spacing: 12) {
-                        FeedClipCaptionOverlay(
-                            clip: video, maxOpenHeight: geometry.size.height * 0.4, showsCaption: showsCaption
-                        )
-                        // A new clip starts with its caption closed.
-                        .id(video.id)
+                        FeedClipCaptionOverlay(clip: video, maxOpenHeight: geometry.size.height * 0.4)
+                            // A new clip starts with its caption closed.
+                            .id(video.id)
 
                         FeedClipActionRail(
                             clip: video,

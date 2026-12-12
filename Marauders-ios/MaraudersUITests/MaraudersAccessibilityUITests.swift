@@ -9,8 +9,7 @@ import XCTest
 ///
 /// The feed's caption and the action rail share one row, so the caption must stay clear of the rail at every text
 /// size, and a caption that is cut offers "more". The tests find the caption and the rail by their identifiers and
-/// compare frames, so a different wording or a different size breaks nothing. The shipped app hides the caption, so a
-/// test that needs it launches with `UITEST_SHOW_CAPTION`.
+/// compare frames, so a different wording or a different size breaks nothing.
 ///
 /// The audit tests run `performAccessibilityAudit` for the three kinds that answer the same way every time: an
 /// element without a name (`sufficientElementDescription`), without the right role (`trait`), or with a hit area that
@@ -28,38 +27,19 @@ final class MaraudersAccessibilityUITests: XCTestCase {
 
     // MARK: - The caption and the rail
 
-    /// The caption is hidden for now: unless a test asks for it with `UITEST_SHOW_CAPTION`, the feed draws no caption
-    /// and no "more", and the rail still keeps the right edge, as in the shipped app. The clip has a long caption, so
-    /// its absence says the switch is off, not that there was nothing to show.
-    @MainActor
-    func testTheFeedHasNoCaptionUnlessATestAsksForIt() throws {
-        let app = launch(["UITEST_LONG_CAPTION"])
-        let feed = app.otherElements["feed.root"]
-        let like = app.buttons["feed.like"]
-        // The like button is the probe that the clip is on screen, so a missing caption is not a feed still loading.
-        XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertFalse(app.staticTexts["feed.caption"].waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertFalse(app.buttons["feed.captionToggle"].exists, app.debugDescription)
-
-        XCTAssertGreaterThan(like.frame.midX, feed.frame.midX, "the rail slid to the left")
-        let railRight = railButtons(app).map { $0.frame.maxX }.max() ?? 0
-        XCTAssertGreaterThan(railRight, feed.frame.maxX - 40, "the rail is not on the right edge")
-    }
-
     @MainActor
     func testALongCaptionStaysLeftOfTheRail() throws {
-        assertTheCaptionIsClearOfTheRail(launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"]))
+        assertTheCaptionIsClearOfTheRail(launch(["UITEST_LONG_CAPTION"]))
     }
 
     @MainActor
     func testALongCaptionStaysLeftOfTheRailAtTheLargestTextSize() throws {
-        assertTheCaptionIsClearOfTheRail(
-            launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"], textSize: Self.largestText))
+        assertTheCaptionIsClearOfTheRail(launch(["UITEST_LONG_CAPTION"], textSize: Self.largestText))
     }
 
     @MainActor
     func testMoreOpensTheWholeCaptionAndLessClosesIt() throws {
-        let app = launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"])
+        let app = launch(["UITEST_LONG_CAPTION"])
         let feed = app.otherElements["feed.root"]
         let caption = app.staticTexts["feed.caption"]
         let toggle = app.buttons["feed.captionToggle"]
@@ -83,7 +63,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// default size the caption fits and does not scroll, which the test above covers.)
     @MainActor
     func testAnOpenedCaptionStaysInTheLowerPartAndScrollsAtTheLargestTextSize() throws {
-        let app = launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"], textSize: Self.largestText)
+        let app = launch(["UITEST_LONG_CAPTION"], textSize: Self.largestText)
         let feed = app.otherElements["feed.root"]
         let caption = app.staticTexts["feed.caption"]
         let toggle = app.buttons["feed.captionToggle"]
@@ -117,7 +97,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// A caption that fits has nothing hidden, so it offers nothing to open.
     @MainActor
     func testAShortCaptionHasNoMoreButton() throws {
-        let app = launch(["UITEST_SHOW_CAPTION"])
+        let app = launch()
         XCTAssertTrue(app.staticTexts["feed.caption"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(app.buttons["feed.captionToggle"].waitForExistence(timeout: 2), app.debugDescription)
     }
@@ -125,7 +105,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// Captions are optional: without one the rail still sits on the right edge, not on the left of an empty row.
     @MainActor
     func testAClipWithoutACaptionKeepsTheRailOnTheRight() throws {
-        let app = launch(["UITEST_NO_CAPTION", "UITEST_SHOW_CAPTION"])
+        let app = launch(["UITEST_NO_CAPTION"])
         let feed = app.otherElements["feed.root"]
         let like = app.buttons["feed.like"]
         XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
@@ -139,7 +119,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// The next clip starts with its caption closed, whatever state the last one was left in.
     @MainActor
     func testAnOpenCaptionClosesWhenTheClipChanges() throws {
-        let app = launch(["UITEST_STREAMING_FEED", "UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"])
+        let app = launch(["UITEST_STREAMING_FEED", "UITEST_LONG_CAPTION"])
         let toggle = app.buttons["feed.captionToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 20), app.debugDescription)
         toggle.tap()
@@ -154,7 +134,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// The caption ignores touches, so a double tap on it still likes the clip, as on the rest of the clip.
     @MainActor
     func testADoubleTapOverACollapsedCaptionStillLikesTheClip() throws {
-        let app = launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"])
+        let app = launch(["UITEST_LONG_CAPTION"])
         let like = app.buttons["feed.like"]
         let caption = app.staticTexts["feed.caption"]
         XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
@@ -212,14 +192,13 @@ final class MaraudersAccessibilityUITests: XCTestCase {
 
     // MARK: - The clip player at the largest text size
 
-    /// The map's player ends in the distance and its buttons: "Play in Feed" sits under "Open in Google Maps". The
-    /// shipped bar has no caption (it is hidden for now) and fits at the largest text size, which would leave its
-    /// scrolling fallback untested, so the test turns the caption back on (`UITEST_SHOW_PLAYER_CAPTION`) and asks for
-    /// the long one (`UITEST_LONG_CAPTION`; the fixture's own is short). Then the bar needs more than the screen has, so
-    /// it scrolls under the top bar instead of running off the bottom, and the top bar, with Close, stays where it is.
+    /// The map's player shows the clip's whole caption, and under it the distance and its buttons: "Play in Feed" sits
+    /// under "Open in Google Maps". With a long caption at the largest text size the bar needs more than the screen
+    /// has, so it scrolls under the top bar instead of running off the bottom, and the top bar, with Close, stays where
+    /// it is. The fixture's own caption is short and its bar fits, so the test asks for the long one.
     @MainActor
     func testEveryButtonOfTheMapsPlayerCanBeReachedAtTheLargestTextSize() throws {
-        let app = launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_PLAYER_CAPTION"], textSize: Self.largestText)
+        let app = launch(["UITEST_LONG_CAPTION"], textSize: Self.largestText)
         let mapTab = app.tabBars.buttons["Map"]
         XCTAssertTrue(mapTab.waitForExistence(timeout: 25), app.debugDescription)
         mapTab.tap()
@@ -301,7 +280,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// A long caption is cut and offers "more": that button needs a name, a role and a hit area of its own.
     @MainActor
     func testTheFeedWithALongCaptionPassesTheStableAudits() throws {
-        let app = launch(["UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION"])
+        let app = launch(["UITEST_LONG_CAPTION"])
         XCTAssertTrue(toFeed(app), app.debugDescription)
         XCTAssertTrue(app.buttons["feed.captionToggle"].waitForExistence(timeout: 10), app.debugDescription)
         try audit(app)

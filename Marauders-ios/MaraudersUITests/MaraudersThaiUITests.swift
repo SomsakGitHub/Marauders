@@ -81,8 +81,7 @@ final class MaraudersThaiUITests: XCTestCase {
     @MainActor
     func testTheCaptionKeepsClearOfTheRailInThaiAtTheLargestTextSize() throws {
         let app = launchInThai(extraArguments: [
-            "UITEST_LONG_CAPTION", "UITEST_SHOW_CAPTION", "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXXXL",
+            "UITEST_LONG_CAPTION", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         let caption = app.staticTexts["feed.caption"]
         let toggle = app.buttons["feed.captionToggle"]

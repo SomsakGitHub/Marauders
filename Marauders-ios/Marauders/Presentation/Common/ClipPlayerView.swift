@@ -123,12 +123,6 @@ private struct ClipPlayerContent: View {
         AppRuntimeConfiguration.showsPlayerChooseAudio
     }
 
-    /// Whether the player shows the clip's caption in its bottom bar. It is hidden for now
-    /// (`AppRuntimeConfiguration.showsPlayerCaption`).
-    private var showsCaption: Bool {
-        AppRuntimeConfiguration.showsPlayerCaption
-    }
-
     init(
         clip: FeedVideo, userCoordinate: CLLocationCoordinate2D?, onClose: @escaping () -> Void,
         onOpenInFeed: (() -> Void)?, onOpenAuthor: ((String) -> Void)?, onDelete: (() -> Void)?,
@@ -485,7 +479,7 @@ private struct ClipPlayerContent: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityIdentifier("clip.dubbingSubtitle")
             }
-            if showsCaption, let caption = clip.caption,
+            if let caption = clip.caption,
                 !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             {
                 Text(caption)

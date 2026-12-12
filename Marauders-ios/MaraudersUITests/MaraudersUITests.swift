@@ -66,24 +66,6 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["upload.pickVideo"].waitForExistence(timeout: 10))
     }
 
-    /// The upload form's caption is hidden for now (`AppRuntimeConfiguration.showsUploadCaption`): the form has no
-    /// Caption field and no Details section, which held nothing else. A launch without `UITEST_SHOW_UPLOAD_CAPTION` is
-    /// what the shipped app shows. The test that covers the field passes that argument.
-    @MainActor
-    func testTheUploadFormHasNoCaptionUnlessATestAsksForIt() throws {
-        let app = launchApp()
-        let uploadTab = app.tabBars.buttons["Upload"]
-        XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
-        uploadTab.tap()
-        // The form is up once its video button is; without this the checks below would pass on a form that never opened.
-        XCTAssertTrue(
-            app.descendants(matching: .any)["upload.pickVideo"].waitForExistence(timeout: 10), app.debugDescription)
-        // A short wait catches a field that is drawn a moment after the form.
-        XCTAssertFalse(
-            app.descendants(matching: .any)["upload.caption"].waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertFalse(app.staticTexts["Details"].exists, app.debugDescription)
-    }
-
     /// The form offers a video and photos, as two buttons, and holds neither: no strip of photos.
     @MainActor
     func testTheUploadFormOffersVideoAndPhotos() throws {
@@ -141,11 +123,10 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(pickPhotos.label.contains("Choose Photos"), pickPhotos.label)
     }
 
-    /// The other half of the test above, and what makes its absences mean something: with the switch on, the same form
-    /// has the Details section and a Caption field that takes text.
+    /// The form has the Details section and, in it, a Caption field that takes text.
     @MainActor
-    func testTheUploadFormShowsItsCaptionWhenATestAsksForIt() throws {
-        let app = launchApp(extraArguments: ["UITEST_SHOW_UPLOAD_CAPTION"])
+    func testTheUploadFormHasACaptionField() throws {
+        let app = launchApp()
         let uploadTab = app.tabBars.buttons["Upload"]
         XCTAssertTrue(uploadTab.waitForExistence(timeout: 15), app.debugDescription)
         uploadTab.tap()
@@ -487,24 +468,10 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Change listening language…"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
-    /// The full-screen player's caption is hidden for now (`AppRuntimeConfiguration.showsPlayerCaption`): its bottom bar
-    /// draws no caption text. A launch without `UITEST_SHOW_PLAYER_CAPTION` is what the shipped app shows. The tests
-    /// that cover the player's caption pass that argument.
+    /// The full-screen player's bottom bar draws the clip's caption (the fixture clip's is "UI test clip").
     @MainActor
-    func testTheClipPlayerHasNoCaptionUnlessATestAsksForIt() throws {
+    func testTheClipPlayerShowsItsCaption() throws {
         let app = launchApp()
-        openMapPlayer(app)
-        // The player is up once its bottom bar is; without this the check below would pass on a player that never opened.
-        XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
-        // The fixture clip's caption is "UI test clip". A short wait catches a caption drawn a moment after the bar.
-        XCTAssertFalse(app.staticTexts["UI test clip"].waitForExistence(timeout: 3), app.debugDescription)
-    }
-
-    /// The other half of the test above, and what makes its absence mean something: with the switch on, the same
-    /// player draws the clip's caption.
-    @MainActor
-    func testTheClipPlayerShowsItsCaptionWhenATestAsksForIt() throws {
-        let app = launchApp(extraArguments: ["UITEST_SHOW_PLAYER_CAPTION"])
         openMapPlayer(app)
         XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["UI test clip"].waitForExistence(timeout: 5), app.debugDescription)
@@ -1637,8 +1604,8 @@ final class MaraudersUITests: XCTestCase {
         waitUntilGone(app.buttons["feed.like"])
     }
 
-    /// The streaming feed's clip on screen, found by its author's avatar (`@stream<index>`). It used to be found by its
-    /// caption ("Streaming test clip <index>"), which the shipped app hides, as these tests see it.
+    /// The streaming feed's clip on screen, found by its author's avatar (`@stream<index>`), which is there whatever
+    /// the clip's caption does (the fixture's is "Streaming test clip <index>").
     @MainActor
     private func streamingClip(_ index: Int, in app: XCUIApplication) -> XCUIElement {
         app.buttons["Open @stream\(index) profile"]
