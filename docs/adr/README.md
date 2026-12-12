@@ -24,5 +24,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [018](018-liquid-glass.md) | A more modern look: Liquid Glass on what floats, rolling digits and soft haptics |
 | [019](019-like-bolt.md) | The like is a gold lightning bolt: an outline until liked, then solid gold |
 | [020](020-photo-posts.md) | Photo posts: several photos in one post, one row, one request |
+| [021](021-caption-translation.md) | Captions are translated on each viewer's iPhone, into the Listening language |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)

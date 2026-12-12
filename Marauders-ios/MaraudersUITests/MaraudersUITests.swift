@@ -477,6 +477,92 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["UI test clip"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    // MARK: - Captions in another language
+
+    /// What `UITEST_FOREIGN_CAPTION` gives the fixture clip, and what the UI-test translation engine makes of it for the
+    /// English viewer of the UI tests.
+    private static let foreignCaption = "ตลาดเช้าที่เชียงใหม่ อร่อยมากเลย"
+    private static let foreignCaptionInEnglish = "Morning market in Chiang Mai, so delicious."
+
+    /// A caption in a language the viewer does not read reaches the feed translated, with the note that says from which
+    /// language and the button that brings the original back.
+    @MainActor
+    func testAForeignCaptionShowsTranslatedInTheFeedWithItsNote() throws {
+        let app = launchApp(extraArguments: ["UITEST_FOREIGN_CAPTION"])
+        let caption = app.staticTexts["feed.caption"]
+        XCTAssertTrue(caption.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilLabel(caption, is: Self.foreignCaptionInEnglish), caption.label)
+        let note = app.staticTexts["caption.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(note.label, "Translated on this iPhone from Thai")
+        let toggle = app.buttons["caption.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(toggle.label, "Show original")
+    }
+
+    /// "Show original" swaps the caption for the words as they were written and leaves only the way back; "Show
+    /// translation" brings the translation and its note back.
+    @MainActor
+    func testShowOriginalAndShowTranslationSwapTheFeedCaption() throws {
+        let app = launchApp(extraArguments: ["UITEST_FOREIGN_CAPTION"])
+        let caption = app.staticTexts["feed.caption"]
+        let note = app.staticTexts["caption.note"]
+        let toggle = app.buttons["caption.toggle"]
+        XCTAssertTrue(caption.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilLabel(caption, is: Self.foreignCaptionInEnglish), caption.label)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(waitUntilLabel(caption, is: Self.foreignCaption), caption.label)
+        XCTAssertTrue(waitUntilLabel(toggle, is: "Show translation"), toggle.label)
+        XCTAssertTrue(waitUntilGone(note), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(waitUntilLabel(caption, is: Self.foreignCaptionInEnglish), caption.label)
+        XCTAssertTrue(waitUntilLabel(toggle, is: "Show original"), toggle.label)
+        XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// The full-screen player draws the same translated caption and note as the feed.
+    @MainActor
+    func testTheClipPlayerShowsAForeignCaptionTranslatedWithItsNote() throws {
+        let app = launchApp(extraArguments: ["UITEST_FOREIGN_CAPTION"])
+        openMapPlayer(app)
+        XCTAssertTrue(app.buttons["clip.playInFeed"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[Self.foreignCaptionInEnglish].waitForExistence(timeout: 5), app.debugDescription)
+        let note = app.staticTexts["caption.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(note.label, "Translated on this iPhone from Thai")
+        let toggle = app.buttons["caption.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(toggle.label, "Show original")
+    }
+
+    /// The choice to read the original is the clip's, not the screen's: the player opened again still shows it.
+    @MainActor
+    func testTheOriginalCaptionChosenOnThePlayerStaysChosenWhenItOpensAgain() throws {
+        let app = launchApp(extraArguments: ["UITEST_FOREIGN_CAPTION"])
+        openMapPlayer(app)
+        let toggle = app.buttons["caption.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts[Self.foreignCaption].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["clip.closeVideo"].tap()
+        XCTAssertTrue(playerClosed(app), app.debugDescription)
+        openMapPlayer(app)
+        XCTAssertTrue(app.staticTexts[Self.foreignCaption].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(app.buttons["caption.toggle"].label, "Show translation")
+    }
+
+    /// The control of the tests above: a caption the viewer reads as it is has no note, no button and no spinner.
+    @MainActor
+    func testACaptionInTheViewersLanguageHasNoNoteAndNoSpinner() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.staticTexts["feed.caption"].waitForExistence(timeout: 15), app.debugDescription)
+        for identifier in ["caption.note", "caption.toggle", "caption.translating"] {
+            XCTAssertFalse(
+                app.descendants(matching: .any)[identifier].waitForExistence(timeout: 3), "\(identifier) appeared")
+        }
+    }
+
     @MainActor
     func testAIAudioRequiresViewerChoiceAndHandlesUnavailableService() throws {
         // The player the feed opens has the audio button too, and the test goes back to the original audio with it.

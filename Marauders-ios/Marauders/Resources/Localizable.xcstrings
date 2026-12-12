@@ -1106,6 +1106,16 @@
         }
       }
     },
+    "Couldn't translate this caption." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แปลคำบรรยายนี้ไม่สำเร็จ"
+          }
+        }
+      }
+    },
     "Couldn't translate this comment." : {
       "localizations" : {
         "th" : {
@@ -2850,6 +2860,16 @@
         }
       }
     },
+    "Show original" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดูต้นฉบับ"
+          }
+        }
+      }
+    },
     "Show originals" : {
       "localizations" : {
         "th" : {
@@ -2866,6 +2886,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "แสดงคลิปจาก"
+          }
+        }
+      }
+    },
+    "Show translation" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดูคำแปล"
           }
         }
       }

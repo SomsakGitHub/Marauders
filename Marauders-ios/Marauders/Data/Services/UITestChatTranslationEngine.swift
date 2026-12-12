@@ -15,9 +15,15 @@ struct UITestChatTranslationEngine: ChatTranslationEngine {
         "Привіт! Дякую за підписку.": ("Hi! Thanks for following.", "uk"),
         // The text of the Thai voice message that `UITEST_CHAT_VOICE_SEED` adds (`UITestChatRepository`).
         "ขอบคุณที่ติดตามนะครับ ไว้เจอกัน": ("Thanks for following! See you around.", "th"),
+        // The caption that `UITEST_FOREIGN_CAPTION` gives the clips of the mock feed (`UITestFeedRepository`).
+        UITestFeedRepository.foreignCaption: ("Morning market in Chiang Mai, so delicious.", "th"),
     ]
 
     func status(from sourceCode: String, to targetCode: String) async -> ChatPairStatus {
+        .installed
+    }
+
+    func status(forText text: String, to targetCode: String) async -> ChatPairStatus {
         .installed
     }
 

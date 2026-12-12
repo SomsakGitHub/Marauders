@@ -63,6 +63,9 @@ final class AppDependencyContainer {
     /// The unread count, the outbox, the translations, the reading language and the voice services that every chat screen
     /// shares. `AppRootView` hands them to the app shell and puts the unread count in the environment.
     let chat: ChatServices
+    /// What this iPhone translated of the clips' captions, one model for the feed and the full-screen player, so a clip
+    /// translated in one is translated in the other. `AppRootView` puts it in the environment.
+    let captionTranslation: CaptionTranslationModel
     private let chatRepository: ChatRepository
     /// What the voice services of `chat` run on: the iPhone's own recorder, transcriber, player, speaker and voices
     /// outside UI tests, and the doubles inside. A test reads it to tell which.
@@ -386,6 +389,10 @@ final class AppDependencyContainer {
             AppRuntimeConfiguration.isUITesting
             ? ChatTranslationModel(engine: UITestChatTranslationEngine(), detectsThroughEngine: true)
             : ChatTranslationModel(engine: AppleChatTranslationEngine())
+        // The captions translate with the same engines, in a model of their own: their results are kept per clip.
+        let captionEngine: any ChatTranslationEngine =
+            AppRuntimeConfiguration.isUITesting ? UITestChatTranslationEngine() : AppleChatTranslationEngine()
+        captionTranslation = CaptionTranslationModel(engine: captionEngine)
         // The voice chat's one cache and one set of devices for the whole session. The outbox moves the recording of a
         // sent voice message into this cache, and the playback reads from it: two caches would send the sender's own
         // message to be downloaded again.

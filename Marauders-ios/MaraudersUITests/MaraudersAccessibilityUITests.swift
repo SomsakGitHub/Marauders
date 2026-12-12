@@ -146,6 +146,48 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertTrue(waitUntilLabel(like, is: "Unlike"), app.debugDescription)
     }
 
+    // MARK: - The translated caption and its note
+
+    /// A caption translated for the viewer stays clear of the rail, and so does the note under it. The UI-test engine
+    /// only puts "Translated: " before the Thai caption, so the label still ends in the caption's last word.
+    @MainActor
+    func testATranslatedLongCaptionStaysLeftOfTheRail() throws {
+        assertATranslatedCaptionAndItsNoteAreClearOfTheRail(launch(["UITEST_FOREIGN_CAPTION", "UITEST_LONG_CAPTION"]))
+    }
+
+    @MainActor
+    func testATranslatedLongCaptionStaysLeftOfTheRailAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_FOREIGN_CAPTION", "UITEST_LONG_CAPTION"], textSize: Self.largestText)
+        assertATranslatedCaptionAndItsNoteAreClearOfTheRail(app)
+        XCTAssertTrue(
+            waitUntilHittable(app.buttons["caption.toggle"]), "Show original is covered: \(app.debugDescription)")
+        XCTAssertFalse(railButtons(app).isEmpty, app.debugDescription)
+    }
+
+    /// A caption the viewer opened with "more" swaps to the original and back by the note's button, and stays opened.
+    @MainActor
+    func testAnOpenTranslatedCaptionSwapsToTheOriginalAndStaysOpen() throws {
+        let app = launch(["UITEST_FOREIGN_CAPTION", "UITEST_LONG_CAPTION"])
+        let caption = app.staticTexts["feed.caption"]
+        let more = app.buttons["feed.captionToggle"]
+        let swap = app.buttons["caption.toggle"]
+        XCTAssertTrue(swap.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(caption.label.hasPrefix("Translated: "), caption.label)
+
+        more.tap()
+        XCTAssertTrue(waitUntilLabel(more, is: "less"), app.debugDescription)
+        swap.tap()
+        XCTAssertTrue(waitUntilLabel(swap, is: "Show translation"), app.debugDescription)
+        XCTAssertFalse(caption.label.hasPrefix("Translated: "), caption.label)
+        XCTAssertEqual(more.label, "less", "the opened caption closed when it swapped to the original")
+
+        swap.tap()
+        XCTAssertTrue(waitUntilLabel(swap, is: "Show original"), app.debugDescription)
+        XCTAssertTrue(caption.label.hasPrefix("Translated: "), caption.label)
+        XCTAssertEqual(more.label, "less", "the opened caption closed when it swapped back")
+    }
+
     // MARK: - The rail at large text sizes
 
     /// The rail is icons with a short label, so it stops growing at the largest size that is not an accessibility size
@@ -198,7 +240,41 @@ final class MaraudersAccessibilityUITests: XCTestCase {
     /// it is. The fixture's own caption is short and its bar fits, so the test asks for the long one.
     @MainActor
     func testEveryButtonOfTheMapsPlayerCanBeReachedAtTheLargestTextSize() throws {
-        let app = launch(["UITEST_LONG_CAPTION"], textSize: Self.largestText)
+        assertEveryButtonOfTheMapsPlayerIsReachable(flags: ["UITEST_LONG_CAPTION"])
+    }
+
+    /// The same with the long caption in Thai, translated for the viewer: the note and its button join the bar, under
+    /// the whole caption, which is more than a screen tall at this size. Like the buttons below it, Show original is
+    /// reached by scrolling the bar, and it works where it is: it swaps to the original and back.
+    @MainActor
+    func testAForeignCaptionOnTheMapsPlayerKeepsEveryButtonReachableAtTheLargestTextSize() throws {
+        assertEveryButtonOfTheMapsPlayerIsReachable(flags: ["UITEST_LONG_CAPTION", "UITEST_FOREIGN_CAPTION"]) { app in
+            let swap = app.buttons["caption.toggle"]
+            XCTAssertTrue(swap.waitForExistence(timeout: 15), app.debugDescription)
+            let screen = app.windows.firstMatch.frame
+            var swipes = 0
+            while !screen.contains(swap.frame) && swipes < 5 {
+                app.swipeUp()
+                swipes += 1
+            }
+            XCTAssertTrue(screen.contains(swap.frame), "Show original is off the screen: \(swap.frame) in \(screen)")
+            XCTAssertTrue(waitUntilHittable(swap), "Show original is covered: \(app.debugDescription)")
+            swap.tap()
+            XCTAssertTrue(waitUntilLabel(swap, is: "Show translation"), app.debugDescription)
+            swap.tap()
+            XCTAssertTrue(waitUntilLabel(swap, is: "Show original"), app.debugDescription)
+            return swipes
+        }
+    }
+
+    /// Opens the map's player with `flags` at the largest text size and reaches its buttons. `beforeScrolling` runs once
+    /// Close can be tapped, before the bar is scrolled to Play in Feed; it answers how many swipes it made, and they
+    /// count as the bar's scrolling.
+    @MainActor
+    private func assertEveryButtonOfTheMapsPlayerIsReachable(
+        flags: [String], beforeScrolling: (XCUIApplication) -> Int = { _ in 0 }
+    ) {
+        let app = launch(flags, textSize: Self.largestText)
         let mapTab = app.tabBars.buttons["Map"]
         XCTAssertTrue(mapTab.waitForExistence(timeout: 25), app.debugDescription)
         mapTab.tap()
@@ -213,6 +289,7 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertTrue(playInFeed.waitForExistence(timeout: 5), app.debugDescription)
         // The player has stopped moving once its Close button can be tapped; the frames below are read after that.
         XCTAssertTrue(waitUntilHittable(close), app.debugDescription)
+        let swipesBefore = beforeScrolling(app)
 
         var swipes = 0
         while !screen.contains(playInFeed.frame) && swipes < 5 {
@@ -220,7 +297,8 @@ final class MaraudersAccessibilityUITests: XCTestCase {
             swipes += 1
         }
         // A bar that fits would pass everything below without the scrolling fallback ever being used.
-        XCTAssertGreaterThan(swipes, 0, "the bar fits without scrolling, so this test no longer reaches the fallback")
+        XCTAssertGreaterThan(
+            swipes + swipesBefore, 0, "the bar fits without scrolling, so this test no longer reaches the fallback")
         XCTAssertTrue(
             screen.contains(playInFeed.frame), "Play in Feed runs off the screen: \(playInFeed.frame) in \(screen)")
         XCTAssertTrue(screen.contains(close.frame), "Close went with the bar: \(close.frame) in \(screen)")
@@ -798,9 +876,11 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         ["feed.like", "feed.comments", "feed.avatar"].map { app.buttons[$0] }.filter { $0.exists }
     }
 
+    /// `suffix` is the last words of the caption: "The end." for the long English fixture, "จบ" for the long Thai one.
     @MainActor
     private func assertTheCaptionIsClearOfTheRail(
-        _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+        _ app: XCUIApplication, endsWith suffix: String = "The end.", file: StaticString = #filePath,
+        line: UInt = #line
     ) {
         let caption = app.staticTexts["feed.caption"]
         XCTAssertTrue(caption.waitForExistence(timeout: 15), app.debugDescription, file: file, line: line)
@@ -809,7 +889,30 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         let railLeft = railButtons(app).map { $0.frame.minX }.min() ?? .greatestFiniteMagnitude
         XCTAssertLessThan(caption.frame.maxX, railLeft, "the caption runs under the rail", file: file, line: line)
         // VoiceOver reads all of the caption, although only the first lines of a long one are drawn.
-        XCTAssertTrue(caption.label.hasSuffix("The end."), caption.label, file: file, line: line)
+        XCTAssertTrue(caption.label.hasSuffix(suffix), caption.label, file: file, line: line)
+    }
+
+    /// The long Thai caption of the fixture, once translated: the caption, the note's words and its button all end left
+    /// of the rail, and "more" is there, since the translated caption is cut too. The note only exists once the
+    /// translation has landed, so it is waited for first, and the caption measured after it is the translated one.
+    @MainActor
+    private func assertATranslatedCaptionAndItsNoteAreClearOfTheRail(
+        _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let note = app.staticTexts["caption.note"]
+        let swap = app.buttons["caption.toggle"]
+        XCTAssertTrue(note.waitForExistence(timeout: 20), app.debugDescription, file: file, line: line)
+        XCTAssertTrue(swap.waitForExistence(timeout: 5), app.debugDescription, file: file, line: line)
+        assertTheCaptionIsClearOfTheRail(app, endsWith: "จบ", file: file, line: line)
+        XCTAssertTrue(
+            app.staticTexts["feed.caption"].label.hasPrefix("Translated: "), app.staticTexts["feed.caption"].label,
+            file: file, line: line)
+
+        let railLeft = railButtons(app).map { $0.frame.minX }.min() ?? .greatestFiniteMagnitude
+        XCTAssertLessThan(note.frame.maxX, railLeft, "the note runs under the rail", file: file, line: line)
+        XCTAssertLessThan(swap.frame.maxX, railLeft, "the note's button runs under the rail", file: file, line: line)
+        assertLabelledAndAtLeast44(swap, name: "Show original", in: app, file: file, line: line)
+        XCTAssertEqual(app.buttons["feed.captionToggle"].label, "more", file: file, line: line)
     }
 
     @MainActor

@@ -100,6 +100,34 @@ final class MaraudersThaiUITests: XCTestCase {
         XCTAssertTrue(toggle.label.hasThaiCharacter, toggle.label)
     }
 
+    /// The note under a translated caption is Thai in a Thai app, and so is its button. Thai text is taller than
+    /// English at the same size, so the largest size is where the note would run under the rail. The UI-test viewer
+    /// reads English even in this class (its store is fixed to `en-US` and `th-TH`), so the Thai caption is translated.
+    @MainActor
+    func testTheTranslationNoteIsThaiAndKeepsClearOfTheRailAtTheLargestTextSize() throws {
+        let app = launchInThai(extraArguments: [
+            "UITEST_FOREIGN_CAPTION", "UITEST_LONG_CAPTION", "-UIPreferredContentSizeCategoryName",
+            "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let note = app.staticTexts["caption.note"]
+        let toggle = app.buttons["caption.toggle"]
+        XCTAssertTrue(note.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(note.label.hasThaiCharacter, note.label)
+        XCTAssertTrue(toggle.label.hasThaiCharacter, toggle.label)
+
+        let rail = ["feed.like", "feed.comments", "feed.avatar"].map { app.buttons[$0] }.filter { $0.exists }
+        XCTAssertFalse(rail.isEmpty, app.debugDescription)
+        let railLeft = rail.map { $0.frame.minX }.min() ?? .greatestFiniteMagnitude
+        XCTAssertLessThan(note.frame.maxX, railLeft, "the note runs under the rail")
+        XCTAssertLessThan(toggle.frame.maxX, railLeft, "the note's button runs under the rail")
+
+        let before = toggle.label
+        toggle.tap()
+        XCTAssertTrue(waitUntilLabel(of: toggle, isNot: before), app.debugDescription)
+        XCTAssertTrue(toggle.label.hasThaiCharacter, toggle.label)
+    }
+
     /// The envelope, the inbox's title and the composer's placeholder are Thai. The Profile tab is the third.
     @MainActor
     func testTheChatScreensAreThai() throws {

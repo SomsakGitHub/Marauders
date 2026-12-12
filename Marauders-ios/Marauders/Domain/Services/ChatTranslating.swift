@@ -37,6 +37,9 @@ nonisolated enum ChatTranslationEngineError: Error, Equatable {
 /// Translates chat messages on the reader's iPhone. Codes are BCP-47 base codes ("th", "uk", "zh").
 protocol ChatTranslationEngine: Sendable {
     func status(from sourceCode: String, to targetCode: String) async -> ChatPairStatus
+    /// The same question for a text whose language the recognizer is unsure of: whether `text` can be translated into
+    /// the target now, the engine working out the text's language itself. `.unsupported` when it cannot place the text.
+    func status(forText text: String, to targetCode: String) async -> ChatPairStatus
     /// Only for an installed pair. A nil source asks the engine to detect each text; an engine that cannot throws
     /// `needsHostedSession`.
     func translate(_ items: [ChatTranslationItem], from sourceCode: String?, to targetCode: String) async throws

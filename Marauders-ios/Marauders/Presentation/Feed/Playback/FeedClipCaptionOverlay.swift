@@ -36,6 +36,9 @@ struct FeedCaptionScrim: View {
 /// Bottom-left caption for the current feed clip, in the row it shares with the action rail. The author is shown only
 /// as the avatar in the action rail.
 ///
+/// The caption is in the viewer's language when it was translated: one written in another language is translated on
+/// this iPhone (`TranslatedCaption`), and a note under it says so and offers the original (`CaptionTranslationNote`).
+///
 /// The caption shows three lines (two at accessibility text sizes). When that hides text, "more" opens the whole
 /// caption in a block that scrolls when it is longer than `maxOpenHeight`, and "less" closes it. While it only shows
 /// lines the caption ignores touches, so feed paging, tap-to-play and double tap to like keep working over it. VoiceOver
@@ -57,22 +60,27 @@ struct FeedClipCaptionOverlay: View {
     }
 
     var body: some View {
-        // Always as wide as the room it is given, caption or not, so the rail keeps the right edge of the row.
-        VStack(alignment: .leading, spacing: 0) {
-            if let caption = Self.cleaned(clip.caption) {
-                if isOpen {
-                    openCaption(caption)
-                } else {
-                    closedCaption(caption)
-                }
-                if isCut || isOpen {
-                    toggle
+        TranslatedCaption(clip: clip) { display, actions in
+            // Always as wide as the room it is given, caption or not, so the rail keeps the right edge of the row.
+            VStack(alignment: .leading, spacing: 0) {
+                if let caption = Self.cleaned(display.text) {
+                    if isOpen {
+                        openCaption(caption)
+                    } else {
+                        closedCaption(caption)
+                    }
+                    if let note = display.note {
+                        CaptionTranslationNote(note: note, actions: actions)
+                    }
+                    if isCut || isOpen {
+                        toggle
+                    }
                 }
             }
+            .padding(.leading, 20)
+            .padding(.bottom, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, 20)
-        .padding(.bottom, 28)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func styled(_ caption: String) -> some View {

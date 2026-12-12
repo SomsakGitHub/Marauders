@@ -159,13 +159,17 @@ private struct ClipPlayerContent: View {
                 topBar
                 // The bar sits at the bottom of the screen. When its lines need more room than the top bar leaves (the
                 // largest text sizes, most of all on the map's player with its extra button), it scrolls under the top
-                // bar instead of running off the screen.
-                ViewThatFits(in: .vertical) {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        bottomBar
+                // bar instead of running off the screen. The caption's translation is hosted once, above both layouts:
+                // a bar that the spinner's row pushes over the line between them would otherwise start over in the
+                // other layout, with a fresh run, at every flip.
+                TranslatedCaption(clip: clip) { display, actions in
+                    ViewThatFits(in: .vertical) {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            bottomBar(display: display, actions: actions)
+                        }
+                        ScrollView { bottomBar(display: display, actions: actions) }
                     }
-                    ScrollView { bottomBar }
                 }
             }
         }
@@ -448,7 +452,7 @@ private struct ClipPlayerContent: View {
         blockRoute = BlockRoute(handle: handle)
     }
 
-    private var bottomBar: some View {
+    private func bottomBar(display: CaptionDisplay, actions: CaptionTranslationActions) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if showsChooseAudio, listening.offersDubbing(for: clip) {
                 Button {
@@ -479,12 +483,17 @@ private struct ClipPlayerContent: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityIdentifier("clip.dubbingSubtitle")
             }
-            if let caption = clip.caption,
-                !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            {
-                Text(caption)
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
+            // The caption as the viewer reads it: translated on this iPhone when it is in another language, with the
+            // note that says so. The text has no identifier of its own: the tests find it by its words.
+            if !display.text.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(display.text)
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                    if let note = display.note {
+                        CaptionTranslationNote(note: note, actions: actions)
+                    }
+                }
             }
             if let userCoordinate,
                 let meters = MapClipProximity.distanceMeters(from: userCoordinate, to: clip)

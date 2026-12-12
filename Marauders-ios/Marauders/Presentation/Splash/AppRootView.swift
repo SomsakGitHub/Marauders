@@ -41,6 +41,7 @@ struct AppRootView: View {
         .environment(\.dubbingViewModelFactory, DubbingViewModelFactory(make: { container.makeDubbingViewModel() }))
         .environment(\.listeningLanguageAvailability, container.listeningLanguageAvailability)
         .environment(\.listeningLanguageStore, container.listeningLanguageStore)
+        .environment(\.captionTranslation, container.captionTranslation)
         .environment(\.listeningLanguagePicker, container.listeningLanguagePicker)
         .environment(\.videoThumbnailLoader, container.videoThumbnailLoader)
         .environment(\.moderationViewModel, container.moderationViewModel)

@@ -10,13 +10,17 @@ struct UITestFeedRepository: FeedRepository {
     private let mode: UITestFeedMode
     /// Whether the populated feed starts with the photo post of `UITestPhotoFixture`, by `@traveler`.
     private let includesPhotoPost: Bool
+    /// The launch arguments the captions are read from.
+    private let arguments: [String]
 
     init(
         mode: UITestFeedMode = .current,
-        includesPhotoPost: Bool = ProcessInfo.processInfo.arguments.contains("UITEST_PHOTO_POST")
+        includesPhotoPost: Bool = ProcessInfo.processInfo.arguments.contains("UITEST_PHOTO_POST"),
+        arguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.mode = mode
         self.includesPhotoPost = includesPhotoPost
+        self.arguments = arguments
     }
 
     /// What `UITEST_LONG_CAPTION` gives every clip: well past three lines at any text size, under the 500 characters
@@ -25,12 +29,25 @@ struct UITestFeedRepository: FeedRepository {
         String(repeating: "Walking the old town at sunrise, with the market stalls opening one by one. ", count: 6)
         + "The end."
 
-    /// The clip's own caption, or none with `UITEST_NO_CAPTION`, or the long one with `UITEST_LONG_CAPTION`
-    /// (`UITEST_NO_CAPTION` wins when both are given).
+    /// What `UITEST_FOREIGN_CAPTION` gives every clip: Thai, which the recognizer is sure of, so the English viewer of
+    /// the UI tests is offered a translation. `UITestChatTranslationEngine` translates it to a fixed English text.
+    static let foreignCaption = "ตลาดเช้าที่เชียงใหม่ อร่อยมากเลย"
+
+    /// What `UITEST_FOREIGN_CAPTION` together with `UITEST_LONG_CAPTION` gives every clip: the Thai caption eight
+    /// times, past three lines at any text size and under the 500 characters the Worker allows, ending in the Thai
+    /// word "จบ" ("the end") for a test to look for.
+    static let longForeignCaption = String(repeating: foreignCaption + " ", count: 8) + "จบ"
+
+    /// The clip's own caption, or none with `UITEST_NO_CAPTION`, or the Thai one with `UITEST_FOREIGN_CAPTION`, or the
+    /// long one with `UITEST_LONG_CAPTION`; the two together give the long Thai one. `UITEST_NO_CAPTION` wins over
+    /// every other flag.
     private func fixtureCaption(_ own: String) -> String? {
-        let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("UITEST_NO_CAPTION") { return nil }
-        if arguments.contains("UITEST_LONG_CAPTION") { return Self.longCaption }
+        let isLong = arguments.contains("UITEST_LONG_CAPTION")
+        if arguments.contains("UITEST_FOREIGN_CAPTION") {
+            return isLong ? Self.longForeignCaption : Self.foreignCaption
+        }
+        if isLong { return Self.longCaption }
         return own
     }
 

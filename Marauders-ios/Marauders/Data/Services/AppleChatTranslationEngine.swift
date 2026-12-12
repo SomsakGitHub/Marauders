@@ -15,6 +15,22 @@ struct AppleChatTranslationEngine: ChatTranslationEngine {
             from: Locale.Language(identifier: sourceCode),
             to: Locale.Language(identifier: targetCode)
         )
+        return Self.pairStatus(status)
+    }
+
+    /// The framework detects the text's language itself; when it cannot, the text is not translated.
+    func status(forText text: String, to targetCode: String) async -> ChatPairStatus {
+        do {
+            let status = try await LanguageAvailability().status(for: text, to: Locale.Language(identifier: targetCode))
+            return Self.pairStatus(status)
+        } catch {
+            // A short text has no language the framework can name (a caption like "Hello" throws); the text is not logged.
+            AppLog.info("caption", "language detection refused: \(error.localizedDescription)")
+            return .unsupported
+        }
+    }
+
+    private static func pairStatus(_ status: LanguageAvailability.Status) -> ChatPairStatus {
         switch status {
         case .installed:
             return .installed
