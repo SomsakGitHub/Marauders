@@ -30,11 +30,15 @@ final class AppCoordinator {
         await feedViewModel.loadIfNeeded()
     }
 
-    /// Reloads the feed, which now includes the viewer's own clips, and brings the new clip into view.
+    /// Reloads the feed, which now includes the viewer's own clips, puts the new clip first (a ranked page may not hold
+    /// it, or hold it lower down) and brings it into view. A feed that did not load has no list for it to lead.
     func handleUploadCompleted(uploaded: FeedVideo? = nil) async {
         await feedViewModel.reload()
-        if let uploaded, feedViewModel.videos.contains(where: { $0.id == uploaded.id }) {
-            feedViewModel.requestFocus(on: uploaded.id)
+        if let uploaded {
+            feedViewModel.placeFirst(uploaded)
+            if feedViewModel.videos.first?.id == uploaded.id {
+                feedViewModel.requestFocus(on: uploaded.id)
+            }
         }
         router.showFeed()
         AppLog.info("app", "coordinator: upload complete → feed tab")

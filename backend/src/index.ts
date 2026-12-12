@@ -29,6 +29,7 @@ import {
   parseFeedCountry,
   parseFeedCursor,
   parseFeedLimit,
+  parseFeedSeed,
 } from "./validation";
 
 export interface Env {
@@ -123,11 +124,14 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
   let limit: number;
   let cursor: string | null;
   let country: string | null;
+  let seed: string | null;
 
   try {
     limit = parseFeedLimit(url.searchParams.get("limit"));
     cursor = parseFeedCursor(url.searchParams.get("cursor"));
     country = parseFeedCountry(url.searchParams.get("country"));
+    // Only the feed is ranked. The map's pins stay newest first, so a seed on that path is not even read.
+    seed = url.pathname === "/v1/feed" ? parseFeedSeed(url.searchParams.get("seed")) : null;
   } catch (error) {
     if (error instanceof FeedValidationError) {
       return errorResponse(error.status, error.message);
@@ -146,7 +150,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     }
     // The viewer's own clips are in the feed. What the viewer blocked or reported is not, and neither is what an
     // account that blocked the viewer posted: the query hides those for the viewer it is given, and a guest has none.
-    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null);
+    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null, seed);
     // Which clips the viewer likes, and what each author is to them, are further questions, so the feed query itself
     // differs only by those hidden clips.
     if (auth) {

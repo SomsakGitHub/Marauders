@@ -68,4 +68,33 @@ struct FetchFeedUseCaseTests {
             _ = try await useCase.execute()
         }
     }
+
+    @Test func executeForwardsTheSeed() async throws {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+
+        _ = try await FetchFeedUseCase(repository: repository).execute(seed: 99)
+
+        #expect(repository.seeds == [99])
+    }
+
+    @Test func executeSendsNoSeedByDefaultAndTheMapNeverDoes() async throws {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let useCase = FetchFeedUseCase(repository: repository)
+
+        _ = try await useCase.execute()
+        _ = try await useCase.executeMap()
+
+        #expect(repository.seeds == [nil, nil])
+    }
+
+    @Test func aRepositoryThatDoesNotRankStillAnswersWhenAskedWithASeed() async throws {
+        let page = try await FetchFeedUseCase(repository: OnlyTheBasicMethod()).execute(seed: 5)
+
+        #expect(page.hasMore)
+    }
+}
+
+/// A repository with the one method every double had until the feed took a seed: asked with a seed, it answers anyway.
+private struct OnlyTheBasicMethod: FeedRepository {
+    func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage { FeedPage(items: [], hasMore: true) }
 }

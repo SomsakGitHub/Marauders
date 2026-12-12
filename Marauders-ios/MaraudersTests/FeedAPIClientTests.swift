@@ -465,6 +465,53 @@ struct FeedAPIClientTests {
         #expect(LostRequestProtocol.counts.started == 2, "every attempt sends its own request")
         #expect(LostRequestProtocol.counts.stopped == 2, "an abandoned request was left running at the session")
     }
+
+    // MARK: The seed of the ranked feed
+
+    /// The request one call of the client sends, answered with an empty page.
+    private func requestSent(by call: (FeedAPIClient) async throws -> FeedPage) async throws -> URLRequest? {
+        var capturedRequest: URLRequest?
+        let session = StubURLSessionFactory.make { request in
+            capturedRequest = request
+            return (StubURLSessionFactory.httpResponse(for: request, statusCode: 200), Data("{\"items\":[]}".utf8))
+        }
+        defer { StubURLSessionFactory.reset(session) }
+        _ = try await call(FeedAPIClient(session: session, authorization: SignedInAuthorization()))
+        return capturedRequest
+    }
+
+    private static func queryValue(_ name: String, in request: URLRequest?) -> String? {
+        guard let url = request?.url else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    @Test func fetchFeedSendsTheSeedWhenGiven() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(seed: 4_000_000_000) }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(Self.queryValue("seed", in: request) == "4000000000")
+    }
+
+    @Test func fetchFeedSendsNoSeedUnlessItIsGiven() async throws {
+        let request = try await requestSent { try await $0.fetchFeed() }
+        #expect(Self.queryValue("seed", in: request) == nil)
+    }
+
+    @Test func theMapNeverSendsASeed() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(country: "th", forMap: true, seed: 7) }
+        #expect(request?.url?.path == "/v1/map/clips")
+        #expect(Self.queryValue("seed", in: request) == nil)
+    }
+
+    /// The repository is the way the seed gets from the view model to the client; a default that dropped it would
+    /// leave every test above green and the feed unshuffled.
+    @Test func theRepositoryPassesTheSeedOnToTheWorker() async throws {
+        let request = try await requestSent {
+            try await DefaultFeedRepository(apiClient: $0).fetchFeed(limit: 20, cursor: nil, country: "th", seed: 123)
+        }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(Self.queryValue("seed", in: request) == "123")
+        #expect(Self.queryValue("country", in: request) == "TH")
+    }
 }
 
 /// A `URLProtocol` that takes every request and never answers it, like a request the system has lost. It counts the

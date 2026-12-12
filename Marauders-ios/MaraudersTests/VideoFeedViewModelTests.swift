@@ -809,4 +809,189 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.videos.map(\.id) == [cached.id, fresh.id])
         #expect(viewModel.loadState == .loaded)
     }
+
+    // MARK: The seed of the launch
+
+    /// Every page of a launch is cut from one order, so every feed request of it asks with the same seed.
+    @Test func everyFeedRequestOfALaunchCarriesTheSameSeed() async {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clip], hasMore: true)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 })
+
+        await viewModel.reload()
+        await viewModel.loadMoreIfNearEnd(currentIndex: 0)
+        await viewModel.syncHeadWithServer()
+        await viewModel.reload()
+
+        #expect(repository.seeds == [1234, 1234, 1234, 1234])
+    }
+
+    /// A new launch, and signing in or out (another viewer, another follows), start a new order; pulling to refresh
+    /// within one launch keeps the one it has.
+    @Test func aSessionChangeDrawsANewSeedAndAReloadKeepsIt() async {
+        var drawn: [UInt32] = [1, 2, 3]
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { drawn.removeFirst() })
+
+        await viewModel.reload()
+        await viewModel.reload()
+        viewModel.resetForSessionChange()
+        await viewModel.reload()
+
+        #expect(repository.seeds == [1, 1, 2])
+    }
+
+    /// The map's pins stay newest first: asking for them sends no seed.
+    @Test func theMapPinsAreAskedForWithoutASeed() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 9 })
+
+        await viewModel.loadMapClips(country: nil)
+
+        #expect(repository.seeds == [nil])
+    }
+
+    // MARK: A post the viewer has just uploaded
+
+    private func clipAt(_ name: String) -> FeedVideo {
+        FeedVideo(streamURL: URL(string: "https://example.com/\(name).mp4")!)
+    }
+
+    /// A ranked page may not hold the post just uploaded, and would not put it first if it did.
+    @Test func placeFirstMovesAPostTheListHoldsToTheFrontWithoutDuplicatingIt() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let c = clipAt("c")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [a, b, c], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        viewModel.placeFirst(c)
+
+        #expect(viewModel.videos.map(\.id) == [c.id, a.id, b.id])
+    }
+
+    @Test func placeFirstAddsAPostTheListDoesNotHold() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let x = clipAt("x")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [a, b], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        viewModel.placeFirst(x)
+
+        #expect(viewModel.videos.map(\.id) == [x.id, a.id, b.id])
+    }
+
+    /// The copy the list holds is the server's latest word about the post, so it is the one that goes first.
+    @Test func placeFirstKeepsTheCopyTheListHoldsOfThatPost() async {
+        let id = UUID()
+        let url = URL(string: "https://example.com/c.mp4")!
+        let held = FeedVideo(id: id, streamURL: url, authorName: "@held")
+        let given = FeedVideo(id: id, streamURL: url, authorName: "@given")
+        let repository = RecordingFeedRepository(
+            result: .success(FeedPage(items: [clipAt("a"), held], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        viewModel.placeFirst(given)
+
+        #expect(viewModel.videos.count == 2)
+        #expect(viewModel.videos.first?.authorName == "@held")
+    }
+
+    @Test func placeFirstLeavesAFeedThatHasNotLoadedAlone() async {
+        let repository = RecordingFeedRepository(result: .failure(StubError.feedFailed))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        viewModel.placeFirst(clipAt("x"))
+
+        #expect(viewModel.videos.isEmpty)
+    }
+
+    // MARK: A page of posts the feed already holds
+
+    /// The order can move between two pages (an unfollow, a deleted post, the hour), and the page after the last post the
+    /// feed holds may then be nothing but posts it already has. Asking for that page again would give the same page at
+    /// every swipe and the feed would stop growing, so the next request goes on from that page's own last post.
+    @Test func aPageOfPostsTheFeedAlreadyHoldsDoesNotStallThePaging() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let c = clipAt("c")
+        let d = clipAt("d")
+        let e = clipAt("e")
+        let f = clipAt("f")
+        let repository = ScriptedPagesRepository(pages: [
+            nil: FeedPage(items: [a, b], hasMore: true),
+            b.id: FeedPage(items: [c, d], hasMore: true),
+            // The order moved: b and a now come after d.
+            d.id: FeedPage(items: [b, a], hasMore: true),
+            a.id: FeedPage(items: [e, f], hasMore: false),
+        ])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository, defaultLimit: 2))
+        await viewModel.reload()
+
+        await viewModel.loadMoreIfNearEnd(currentIndex: 1)
+        #expect(
+            viewModel.videos.map(\.id) == [a, b, c, d].map(\.id), "a page of new posts is one request, not a read-ahead"
+        )
+        #expect(repository.requestedCursors == [nil, b.id])
+
+        await viewModel.loadMoreIfNearEnd(currentIndex: 3)
+        #expect(viewModel.videos.map(\.id) == [a, b, c, d, e, f].map(\.id))
+        #expect(repository.requestedCursors == [nil, b.id, d.id, a.id])
+    }
+
+    /// A page that ends at the post the request started from gives no other place to go on from, so it is not asked for
+    /// again within the same swipe.
+    @Test func aPageThatEndsWhereTheRequestStartedIsNotAskedForAgain() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let repository = ScriptedPagesRepository(pages: [
+            nil: FeedPage(items: [a, b], hasMore: true),
+            b.id: FeedPage(items: [a, b], hasMore: true),
+        ])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository, defaultLimit: 2))
+        await viewModel.reload()
+
+        await viewModel.loadMoreIfNearEnd(currentIndex: 1)
+
+        #expect(repository.requestedCursors == [nil, b.id])
+    }
+
+    /// Pages that go round in a circle of posts the feed holds must still end: a few requests, then the feed waits for
+    /// the next swipe.
+    @Test(.timeLimit(.minutes(1)))
+    func pagingGivesUpAfterAFewPagesOfPostsTheFeedAlreadyHolds() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let repository = ScriptedPagesRepository(pages: [
+            nil: FeedPage(items: [a, b], hasMore: true),
+            a.id: FeedPage(items: [b], hasMore: true),
+            b.id: FeedPage(items: [a], hasMore: true),
+        ])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository, defaultLimit: 2))
+        await viewModel.reload()
+
+        await viewModel.loadMoreIfNearEnd(currentIndex: 1)
+
+        #expect(viewModel.videos.map(\.id) == [a.id, b.id])
+        #expect(repository.requestedCursors.count == 1 + 5, "the reload, then five requests for one swipe")
+    }
+}
+
+/// A repository that answers each cursor with a page of its own, and remembers which cursors it was asked for.
+private final class ScriptedPagesRepository: FeedRepository, @unchecked Sendable {
+    private let pages: [UUID?: FeedPage]
+    private(set) var requestedCursors: [UUID?] = []
+
+    init(pages: [UUID?: FeedPage]) { self.pages = pages }
+
+    func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage {
+        requestedCursors.append(cursor)
+        return pages[cursor] ?? FeedPage(items: [], hasMore: false)
+    }
 }

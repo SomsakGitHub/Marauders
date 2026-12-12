@@ -7,6 +7,8 @@ const HTTPS_URL_RE = /^https:\/\/[^\s/$.?#][^\s]*$/i;
 
 export const FEED_LIMIT_DEFAULT = 20;
 export const FEED_LIMIT_MAX = 50;
+/** The largest seed of a ranked feed: the app draws a UInt32. */
+export const FEED_SEED_MAX = 4294967295;
 
 export const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -62,6 +64,23 @@ export function parseFeedCursor(raw: string | null): string | null {
   }
 
   return raw;
+}
+
+/**
+ * The seed of a ranked feed (`GET /v1/feed?seed=`), as the decimal string a statement binds: digits only, at most 10 of
+ * them and at most `FEED_SEED_MAX`. Absent or empty is no seed (the feed stays newest first). Leading zeros are dropped,
+ * so "007" and "7" are one seed.
+ */
+export function parseFeedSeed(raw: string | null): string | null {
+  if (raw === null || raw === "") {
+    return null;
+  }
+
+  if (!/^\d{1,10}$/.test(raw) || Number(raw) > FEED_SEED_MAX) {
+    throw new FeedValidationError(`seed must be an integer from 0 to ${FEED_SEED_MAX}`);
+  }
+
+  return String(Number(raw));
 }
 
 /** Validates a feed video id path parameter. */

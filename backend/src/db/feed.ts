@@ -46,6 +46,25 @@ export type FeedItemJson = {
 const UPLOAD_AUTHOR_NAME = "@marauders";
 
 /**
+ * The numbers of the ranked feed (`GET /v1/feed?seed=`). A post weighs F × L × R and comes first with a chance in
+ * proportion to its weight. They are first guesses: production held 5 posts when they were chosen, so nothing could be
+ * tuned. A boost of 0 switches its factor off.
+ *  - F, new:      1 + newBoost × 0.5^(age in hours / newHalfLifeHours)  (4 for a post just made, 2.5 after a day, about 1 after a week)
+ *  - L, likes:    1 + likeBoost × ln(1 + likes)                         (1.7 with 3 likes, 2.2 with 10, 3.3 with 100)
+ *  - R, followed: 1 + followBoost when the viewer follows the author    (3 for a followed author; 1 for anyone else and for a guest)
+ */
+export const FEED_RANK = { newBoost: 3, newHalfLifeHours: 24, likeBoost: 0.5, followBoost: 2 } as const;
+
+/**
+ * The time a ranked feed is scored at: `now` rounded down to the hour, as an ISO 8601 string. Inside that hour nothing
+ * time-based moves (a post's age, which likes and follows count), so every page of a launch is cut from one order.
+ */
+export function rankingClock(now: Date): string {
+  const hour = 60 * 60 * 1000;
+  return new Date(Math.floor(now.getTime() / hour) * hour).toISOString();
+}
+
+/**
  * One page of the feed for the viewer `viewerId`, or for a guest when it is null. Everyone gets the same clips except
  * the ones hidden from this viewer (the hidden rule of the spec's section 7): a block joins the viewer and the clip's
  * owner, in either direction, or the viewer reported the clip. The rule is a `NOT EXISTS` pair in the WHERE, before the
@@ -53,6 +72,21 @@ const UPLOAD_AUTHOR_NAME = "@marauders";
  * null viewer matches no row of either table, so a guest's page is the whole list from the same statement. The count
  * subqueries are not filtered, and the cursor's own place in the order is read without the rule: a clip the viewer hid
  * is still a place to page from.
+ *
+ * With a `seed` the page is a weighted shuffle instead of newest first (`FEED_RANK` has the numbers). Every post gets
+ * the score `-ln(u) / w` and a page is cut from the ascending order of that score, then of the id: `u` is a number
+ * strictly between 0 and 1 from a hash of the post's id and the seed, and `w` the post's weight, so a post of weight 4
+ * comes first four times as often as one of weight 1. The score counts only the likes and the follows made at or before
+ * `rankingClock(now)`, so every page of a launch is cut from one order. Each statement writes the score out, and the
+ * cursor's own score is read from `feed_videos` alone, like its place above. A statement that lists a page has no `WITH`
+ * (a CTE with a LIMIT could cut a page before the rule), so the scores sit in a derived table and the rule in the outer
+ * WHERE. A cursor whose post was deleted gives an empty page, as it does without a seed.
+ *
+ * The age enters as `power(0.5, age / half-life)`. PostgreSQL's float8 `power` raises "value out of range: underflow" when
+ * the result would round to 0, which 0.5^x does from x = 1075 (a post about 2.9 years old at a 24 hour half-life), and a
+ * platform whose pow() flags a denormal result may raise an error from about x = 1022. One such post would fail every
+ * ranked page for everyone, so the exponent is capped at 60 half-lives, where the factor is 1 to the last bit anyway
+ * (3 x 0.5^60 is about 2.6e-18).
  */
 export async function listFeedVideos(
   databaseUrl: string,
@@ -60,8 +94,70 @@ export async function listFeedVideos(
   cursor: string | null,
   country: string | null = null,
   viewerId: string | null = null,
+  seed: string | null = null,
+  now: Date = new Date(),
 ): Promise<FeedItemJson[]> {
   const sql = neon(databaseUrl);
+
+  if (seed !== null) {
+    const clock = rankingClock(now);
+    const { newBoost, newHalfLifeHours, likeBoost, followBoost } = FEED_RANK;
+    const rankedRows = (cursor
+      ? await sql`
+          SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count
+          FROM (
+            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+              (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
+              (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
+              -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
+                / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - v.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
+                  * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id AND l.created_at <= ${clock}::timestamptz)::float8))
+                  * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = v.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) ) AS rank_key
+            FROM feed_videos v
+            LEFT JOIN app_users u ON u.id = v.owner_user_id
+          ) s
+          WHERE (${country}::text IS NULL OR s.country = ${country})
+            AND (s.rank_key, s.id) > (
+              SELECT -ln(((('x' || substr(md5(k.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
+                / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - k.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
+                  * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = k.id AND l.created_at <= ${clock}::timestamptz)::float8))
+                  * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = k.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) ),
+                k.id
+              FROM feed_videos k WHERE k.id = ${cursor}::uuid
+            )
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = s.owner_user_id)
+                OR (b.blocker_user_id = s.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+            AND NOT EXISTS (SELECT 1 FROM reports r
+              WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = s.id)
+          ORDER BY s.rank_key, s.id
+          LIMIT ${limit}
+        `
+      : await sql`
+          SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count
+          FROM (
+            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+              (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
+              (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
+              -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
+                / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - v.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
+                  * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id AND l.created_at <= ${clock}::timestamptz)::float8))
+                  * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = v.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) ) AS rank_key
+            FROM feed_videos v
+            LEFT JOIN app_users u ON u.id = v.owner_user_id
+          ) s
+          WHERE (${country}::text IS NULL OR s.country = ${country})
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+              WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = s.owner_user_id)
+                OR (b.blocker_user_id = s.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+            AND NOT EXISTS (SELECT 1 FROM reports r
+              WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = s.id)
+          ORDER BY s.rank_key, s.id
+          LIMIT ${limit}
+        `) as FeedRow[];
+
+    return mapFeedRows(rankedRows);
+  }
 
   const rows = (cursor
     ? await sql`

@@ -184,4 +184,21 @@ struct CachedFeedStartupTests {
         #expect(VideoFeedViewModel.startupCacheCandidates(in: feed, currentIndex: -1).isEmpty)
         #expect(VideoFeedViewModel.startupCacheCandidates(in: [], currentIndex: 0).isEmpty)
     }
+
+    /// The refresh that follows a cached start is the first page of the launch's order, so it carries the seed.
+    @Test func theRefreshAfterACachedStartCarriesTheSeed() async throws {
+        let cached = FeedVideo(streamURL: URL(string: "https://example.com/cached.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [cached], hasMore: false)))
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), startupCache: MemoryStartupCache([cached]),
+            seedProvider: { 77 })
+
+        await viewModel.loadIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while repository.fetchCount == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(repository.seeds == [77])
+    }
 }

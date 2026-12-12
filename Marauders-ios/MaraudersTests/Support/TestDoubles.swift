@@ -93,6 +93,8 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
     private(set) var lastLimit: Int?
     private(set) var lastCursor: UUID?
     private(set) var lastCountry: String?
+    /// The seed of each feed request, in order (`nil` for a request that sent none).
+    private(set) var seeds: [UInt32?] = []
 
     init(result: Result<FeedPage, Error>) {
         self.result = result
@@ -103,10 +105,16 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
     }
 
     func fetchFeed(limit: Int, cursor: UUID?, country: String?) async throws -> FeedPage {
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: nil)
+    }
+
+    /// The method that records: the shorter ones forward here, so each request is counted once.
+    func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?) async throws -> FeedPage {
         fetchCount += 1
         lastLimit = limit
         lastCursor = cursor
         lastCountry = country
+        seeds.append(seed)
         if let country, let scoped = resultForCountry[country] {
             return try scoped.get()
         }

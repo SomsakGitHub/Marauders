@@ -33,11 +33,14 @@ enum APIConfiguration {
         }
     }
 
+    /// The feed's request. `seed` is the launch's ranking seed (the Worker shuffles the feed by it); it is sent on the
+    /// feed only, because the map's pins stay newest first.
     static func feedRequestURL(
         limit: Int = feedLimitDefault,
         cursor: UUID? = nil,
         country: String? = nil,
-        forMap: Bool = false
+        forMap: Bool = false,
+        seed: UInt32? = nil
     ) throws -> URL {
         guard limit >= 1, limit <= feedLimitMax else {
             throw FeedAPIError.invalidLimit
@@ -52,6 +55,9 @@ enum APIConfiguration {
         }
         if let country, !country.isEmpty {
             queryItems.append(URLQueryItem(name: "country", value: country.uppercased()))
+        }
+        if let seed, !forMap {
+            queryItems.append(URLQueryItem(name: "seed", value: String(seed)))
         }
         components?.queryItems = queryItems
         guard let url = components?.url else {

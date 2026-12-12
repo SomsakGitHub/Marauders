@@ -87,15 +87,17 @@ struct FeedAPIClient: Sendable {
         self.attemptDeadline = attemptDeadline
     }
 
-    func fetchFeed(limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false) async throws
-        -> FeedPage
-    {
+    /// `seed` asks the Worker for the weighted shuffle of the launch (the same seed on every page of it). It is sent on
+    /// the feed only: a request for the map never carries it.
+    func fetchFeed(
+        limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false, seed: UInt32? = nil
+    ) async throws -> FeedPage {
         var lastError: Error?
 
         for attempt in 0..<maxAttempts {
             do {
                 return try await performFetchFeedWithinDeadline(
-                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap)
+                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
             } catch {
                 lastError = error
                 guard attempt < maxAttempts - 1, FeedAPIRetryPolicy.isRetryable(error) else {
@@ -121,11 +123,11 @@ struct FeedAPIClient: Sendable {
     /// neither answers nor fails, so without a limit of our own the screen would wait for it for good. It is read as a
     /// timeout, which is retried like any other.
     private func performFetchFeedWithinDeadline(
-        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool
+        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?
     ) async throws -> FeedPage {
         do {
             return try await withDeadline(attemptDeadline) {
-                try await performFetchFeed(limit: limit, cursor: cursor, country: country, forMap: forMap)
+                try await performFetchFeed(limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
             }
         } catch is DeadlineExceededError {
             let milliseconds = Int(attemptDeadline / .milliseconds(1))
@@ -135,9 +137,11 @@ struct FeedAPIClient: Sendable {
         }
     }
 
-    private func performFetchFeed(limit: Int, cursor: UUID?, country: String?, forMap: Bool) async throws -> FeedPage {
+    private func performFetchFeed(limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?) async throws
+        -> FeedPage
+    {
         let requestURL = try APIConfiguration.feedRequestURL(
-            limit: limit, cursor: cursor, country: country, forMap: forMap)
+            limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
         AppLog.info("api.feed", "GET \(requestURL.absoluteString)")
 
         var request = URLRequest(url: requestURL)

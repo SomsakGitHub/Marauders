@@ -19,8 +19,13 @@ final class VideoFeedViewModel {
     /// Set by coordinator when opening a clip from the map; consumed by `VideoFeedView`.
     var focusVideoID: UUID?
 
+    /// The order of this launch's feed: every feed request carries it, so every page is cut from one shuffle. It is not
+    /// something a view shows, so it stays out of the observation.
+    @ObservationIgnored private(set) var feedSeed: UInt32
+
     private let fetchFeed: FetchFeedUseCase
     private let startupCache: (any FeedStartupCaching)?
+    private let seedProvider: () -> UInt32
     private var didScheduleStartupCache = false
     private var startupCacheTask: Task<Void, Never>?
     private let pageSize: Int
@@ -29,11 +34,18 @@ final class VideoFeedViewModel {
     private var hasMorePages = false
     private var isLoadingMoreInFlight = false
     private let maxPagesWhenResolvingVideo = 50
+    /// How many pages of nothing but posts the feed already holds one swipe goes over before it waits for the next.
+    private let maxRepeatedPagesInARow = 4
 
-    init(fetchFeed: FetchFeedUseCase, pageSize: Int = 20, startupCache: (any FeedStartupCaching)? = nil) {
+    init(
+        fetchFeed: FetchFeedUseCase, pageSize: Int = 20, startupCache: (any FeedStartupCaching)? = nil,
+        seedProvider: @escaping () -> UInt32 = { UInt32.random(in: .min ... .max) }
+    ) {
         self.startupCache = startupCache
         self.fetchFeed = fetchFeed
         self.pageSize = pageSize
+        self.seedProvider = seedProvider
+        self.feedSeed = seedProvider()
     }
 
     func resetForSessionChange() {
@@ -51,6 +63,8 @@ final class VideoFeedViewModel {
         hasMorePages = false
         isLoadingMore = false
         isLoadingMoreInFlight = false
+        // Another viewer follows other people and likes other clips: a new order, as for a new launch.
+        feedSeed = seedProvider()
         loadState = .idle
     }
 
@@ -136,7 +150,7 @@ final class VideoFeedViewModel {
 
     private func refreshAfterCachedStart(_ cached: [FeedVideo], generation: Int) async {
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil)
+            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
             guard reloadGeneration == generation else { return }
             // Keep the displayed cached clip at the same index while refreshing the tail, but show what the
             // server says about it now (a new @handle, avatar or caption).
@@ -154,6 +168,16 @@ final class VideoFeedViewModel {
 
     func requestFocus(on videoID: UUID) {
         focusVideoID = videoID
+    }
+
+    /// Puts a post at the top of the feed. A ranked page may not hold the post the viewer has just uploaded, and would
+    /// not put it first if it did, so the upload hands the post here. The copy the list already holds wins over the one
+    /// given, since it is the server's latest word on the post. A feed that has not loaded is left alone: there is no
+    /// list for the post to lead, and the next load brings it in.
+    func placeFirst(_ video: FeedVideo) {
+        guard loadState == .loaded else { return }
+        let first = videos.first { $0.id == video.id } ?? video
+        videos = [first] + videos.filter { $0.id != video.id }
     }
 
     /// Takes a clip the viewer deleted or reported out of the feed, the map pins and the startup cache, its file and its
@@ -300,7 +324,7 @@ final class VideoFeedViewModel {
         isLoadingMoreInFlight = false
 
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil)
+            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
             AppLog.timing("feed.fetch.completed", since: fetchStarted)
             guard generation == reloadGeneration else { return }
             guard !page.items.isEmpty else {
@@ -338,7 +362,7 @@ final class VideoFeedViewModel {
 
         let generation = reloadGeneration
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil)
+            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
             guard generation == reloadGeneration else { return }
             mergeHead(page.items)
             hasMorePages = page.hasMore || videos.count > page.items.count
@@ -384,7 +408,7 @@ final class VideoFeedViewModel {
     }
 
     private func loadNextPage() async {
-        guard let cursor = videos.last?.id else { return }
+        guard var cursor = videos.last?.id else { return }
         let generation = reloadGeneration
 
         isLoadingMoreInFlight = true
@@ -397,11 +421,21 @@ final class VideoFeedViewModel {
         }
 
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: cursor)
-            guard generation == reloadGeneration else { return }
-            appendUnique(page.items)
-            hasMorePages = page.hasMore
-            AppLog.info("feed", "loadMore +\(page.items.count) total=\(videos.count) hasMore=\(page.hasMore)")
+            // The order can move between two pages (an unfollow, a deleted post, the hour), and the page after the last post
+            // the feed holds may then be nothing but posts it already has. Asking for that page again would give the same
+            // page at every swipe and the feed would stop growing, so the next request goes on from that page's own last
+            // post, a few times at most.
+            for _ in 0...maxRepeatedPagesInARow {
+                let page = try await fetchFeed.execute(limit: pageSize, cursor: cursor, seed: feedSeed)
+                guard generation == reloadGeneration else { return }
+                let held = Set(videos.map(\.id))
+                let bringsSomethingNew = page.items.contains { !held.contains($0.id) }
+                appendUnique(page.items)
+                hasMorePages = page.hasMore
+                AppLog.info("feed", "loadMore +\(page.items.count) total=\(videos.count) hasMore=\(page.hasMore)")
+                guard !bringsSomethingNew, page.hasMore, let last = page.items.last?.id, last != cursor else { return }
+                cursor = last
+            }
         } catch {
             AppLog.warning("feed", "loadMore failed: \(error.localizedDescription)")
         }

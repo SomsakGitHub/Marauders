@@ -54,20 +54,57 @@ struct AppCoordinatorTests {
         #expect(feedVM.focusVideoID == uploaded.id)
     }
 
-    @Test func uploadCompletedDoesNotFocusAClipTheReloadDidNotReturn() async {
+    /// A ranked page of the feed need not hold the clip the viewer has just uploaded, so the upload puts it first
+    /// itself and brings it into view.
+    @Test func uploadCompletedPutsTheUploadedClipFirstEvenWhenThePageLeftItOut() async {
         let router = AppRouter()
+        let other = FeedVideo(streamURL: URL(string: "https://example.com/other.mp4")!)
+        let uploaded = FeedVideo(streamURL: URL(string: "https://example.com/new.mp4")!, authorName: "@me")
         let repo = MockFeedRepositoryForCoordinator()
-        repo.nextResult = .success(
-            FeedPage(items: [FeedVideo(streamURL: URL(string: "https://example.com/other.mp4")!)], hasMore: false))
+        repo.nextResult = .success(FeedPage(items: [other], hasMore: false))
+        let feedVM = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        let uploadVM = UploadVideoViewModel(prepareVideo: PrepareVideoForUploadUseCase(exporter: FailingExporter()))
+        let coordinator = AppCoordinator(router: router, feedViewModel: feedVM, uploadViewModel: uploadVM)
+
+        await coordinator.handleUploadCompleted(uploaded: uploaded)
+
+        #expect(router.selectedTab == .feed)
+        #expect(feedVM.videos.map(\.id) == [uploaded.id, other.id])
+        #expect(feedVM.focusVideoID == uploaded.id)
+    }
+
+    @Test func uploadCompletedMovesAClipTheReloadReturnedLowerDownToTheFront() async {
+        let router = AppRouter()
+        let other = FeedVideo(streamURL: URL(string: "https://example.com/other.mp4")!)
+        let uploaded = FeedVideo(streamURL: URL(string: "https://example.com/new.mp4")!, authorName: "@me")
+        let repo = MockFeedRepositoryForCoordinator()
+        repo.nextResult = .success(FeedPage(items: [other, uploaded], hasMore: false))
+        let feedVM = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
+        let uploadVM = UploadVideoViewModel(prepareVideo: PrepareVideoForUploadUseCase(exporter: FailingExporter()))
+        let coordinator = AppCoordinator(router: router, feedViewModel: feedVM, uploadViewModel: uploadVM)
+
+        await coordinator.handleUploadCompleted(uploaded: uploaded)
+
+        #expect(feedVM.videos.map(\.id) == [uploaded.id, other.id])
+        #expect(feedVM.focusVideoID == uploaded.id)
+    }
+
+    /// A feed that could not be loaded has no list for the clip to lead; the next load brings it in.
+    @Test func uploadCompletedLeavesAFeedThatFailedToLoadAlone() async {
+        let router = AppRouter()
+        router.showUpload()
+        let repo = MockFeedRepositoryForCoordinator()
+        repo.nextResult = .failure(StubError.feedFailed)
         let feedVM = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repo))
         let uploadVM = UploadVideoViewModel(prepareVideo: PrepareVideoForUploadUseCase(exporter: FailingExporter()))
         let coordinator = AppCoordinator(router: router, feedViewModel: feedVM, uploadViewModel: uploadVM)
 
         await coordinator.handleUploadCompleted(
-            uploaded: FeedVideo(streamURL: URL(string: "https://example.com/missing.mp4")!))
+            uploaded: FeedVideo(streamURL: URL(string: "https://example.com/new.mp4")!))
 
-        #expect(router.selectedTab == .feed)
+        #expect(feedVM.videos.isEmpty)
         #expect(feedVM.focusVideoID == nil)
+        #expect(router.selectedTab == .feed)
     }
 
     @Test func openClipInFeedFocusesVideoAndShowsFeedTab() async {
