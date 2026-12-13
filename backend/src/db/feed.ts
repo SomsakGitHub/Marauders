@@ -65,13 +65,14 @@ export function rankingClock(now: Date): string {
 }
 
 /**
- * The numbers of the lead list of a ranked feed that carries a position (`X-Viewer-Position`): up to `leadCount` posts
- * within `radiusKm` of the viewer, each with at least `minLikes` likes now, come first, the most liked first; everyone
- * else keeps the order of `FEED_RANK`. They are first guesses: production held 5 posts when they were chosen. A
- * `leadCount` of 0 switches the list off.
+ * The numbers of the order of a feed that carries a seed and a position (`X-Viewer-Position`): up to `leadCount` posts that
+ * lie within the outer of the three `ringsKm` of the viewer and have at least `minLikes` likes now come first, the inner
+ * ring first and, inside a ring, the most liked first; every other post follows from near to far. The rings only widen
+ * (5, 10 and 20 km), and three equal numbers make one radius. They are first guesses: production held 7 posts when they
+ * were chosen. A `leadCount` of 0 switches the order off.
  */
-export type FeedNear = { readonly leadCount: number; readonly radiusKm: number; readonly minLikes: number };
-export const FEED_NEAR: FeedNear = { leadCount: 5, radiusKm: 50, minLikes: 1 };
+export type FeedNear = { readonly leadCount: number; readonly ringsKm: readonly [number, number, number]; readonly minLikes: number };
+export const FEED_NEAR: FeedNear = { leadCount: 5, ringsKm: [5, 10, 20], minLikes: 1 };
 
 /**
  * One page of the feed for the viewer `viewerId`, or for a guest when it is null. Everyone gets the same clips except
@@ -82,7 +83,8 @@ export const FEED_NEAR: FeedNear = { leadCount: 5, radiusKm: 50, minLikes: 1 };
  * subqueries are not filtered, and the cursor's own place in the order is read without the rule: a clip the viewer hid
  * is still a place to page from.
  *
- * With a `seed` the page is a weighted shuffle instead of newest first (`FEED_RANK` has the numbers). Every post gets
+ * With a `seed` the page is a weighted shuffle instead of newest first (`FEED_RANK` has the numbers; with a position too the
+ * order is by distance, see the last paragraph). Every post gets
  * the score `-ln(u) / w` and a page is cut from the ascending order of that score, then of the id: `u` is a number
  * strictly between 0 and 1 from a hash of the post's id and the seed, and `w` the post's weight, so a post of weight 4
  * comes first four times as often as one of weight 1. The score counts only the likes and the follows made at or before
@@ -97,18 +99,22 @@ export const FEED_NEAR: FeedNear = { leadCount: 5, radiusKm: 50, minLikes: 1 };
  * ranked page for everyone, so the exponent is capped at 60 half-lives, where the factor is 1 to the last bit anyway
  * (3 x 0.5^60 is about 2.6e-18).
  *
- * With a `seed` and a `position` (and a `near.leadCount` above 0) the feed starts with a lead list: up to
- * `near.leadCount` posts that have coordinates within `near.radiusKm` of the viewer (great-circle distance) and at least
- * `near.minLikes` likes now (not at the ranking clock), the most liked first, then the newest, then the larger id. The
- * rest follows in the order above. The page is cut from one total order, `(lead slot, rank_key, id)`: the slot is 1 to
- * `leadCount` for a lead and `leadCount + 1` for everybody else, so keyset paging holds for any page size. The leads are
- * numbered by a window function over the posts the viewer can see, so the hidden rule and the country filter sit in the
- * innermost WHERE, below the window: a post the viewer hid takes no slot and no place. The cursor's slot is read from the
- * same window (`max(...) OVER ()`), so a cursor that is no longer a lead, or that the viewer hid, pages as an ordinary
- * post; its score is read from `feed_videos` alone, as above, and a deleted cursor gives an empty page. The distance
- * clamps the arguments of `sqrt` and `asin`: rounding can push either past its range, and one such row would fail every
- * page. Without a position, without a seed or with a lead count of 0 nothing above applies and the statements are the
- * ones before it.
+ * With a `seed` and a `position` (and a `near.leadCount` above 0) the page is ordered by distance, with a lead list in front
+ * (`FEED_NEAR` has the numbers). The leads are up to `near.leadCount` posts that have both coordinates within the outer ring
+ * of the viewer (great-circle distance) and at least `near.minLikes` likes now (not at the ranking clock); they are numbered by
+ * ring (inside the first ring, inside the second, inside the third), then the most liked, then the nearer, then the newer, then
+ * the larger id. Everyone else follows from near to far, a post without both coordinates after all that have them, then the
+ * newer, then the smaller id (one keyset direction). The seed, the ranking clock and the boosts of `FEED_RANK` play no part,
+ * so two launches from one place show one order until a like or a post changes it. The page is cut from one total order,
+ * `(lead slot, dist_key, recent_key, id)`: the slot is 1 to `leadCount` for a lead and `leadCount + 1` for everybody else,
+ * so keyset paging holds for any page size. The leads are numbered by a window function over the posts the viewer can see,
+ * so the hidden rule and the country filter sit in the innermost WHERE, below the window: a post the viewer hid takes no
+ * slot and no place. The cursor's slot is read from the same window (`max(...) OVER ()`), so a cursor that is no longer a
+ * lead, or that the viewer hid, pages as an ordinary post; its distance and its age are read from `feed_videos` alone with
+ * the page's own expressions, and a deleted cursor gives an empty page. The distance is measured only for a post that has
+ * both coordinates (`greatest()` ignores a NULL, so a post with one coordinate would read as distance 0) and clamps the
+ * arguments of `sqrt` and `asin`: rounding can push either past its range, and one such row would fail every page. Without
+ * a position, without a seed or with a lead count of 0 nothing above applies and the statements are the ones before it.
  */
 export async function listFeedVideos(
   databaseUrl: string,
@@ -128,83 +134,81 @@ export async function listFeedVideos(
     const { newBoost, newHalfLifeHours, likeBoost, followBoost } = FEED_RANK;
 
     if (position !== null && near.leadCount > 0) {
-      const { leadCount, radiusKm, minLikes } = near;
+      const { leadCount, ringsKm, minLikes } = near;
+      const [ring1, ring2, ring3] = ringsKm;
       const { latitude, longitude } = position;
       const nearRows = (cursor
         ? await sql`
             SELECT p.id, p.stream_url, p.latitude, p.longitude, p.author_name, p.avatar_url, p.caption, p.audio_assessment, p.photo_urls, p.country, p.like_count, p.comment_count
             FROM (
-              SELECT t.id, t.stream_url, t.latitude, t.longitude, t.author_name, t.avatar_url, t.caption, t.audio_assessment, t.photo_urls, t.country, t.like_count, t.comment_count, t.rank_key,
+              SELECT t.*,
                 CASE WHEN t.candidate_rank <= ${leadCount}::int THEN t.candidate_rank ELSE ${leadCount}::int + 1 END AS lead_slot,
                 COALESCE(max(CASE WHEN t.id = ${cursor}::uuid THEN CASE WHEN t.candidate_rank <= ${leadCount}::int THEN t.candidate_rank ELSE ${leadCount}::int + 1 END END) OVER (), ${leadCount}::int + 1) AS cursor_slot
               FROM (
-                SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count, s.rank_key,
-                  CASE WHEN s.is_candidate THEN row_number() OVER (PARTITION BY s.is_candidate ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC) END AS candidate_rank
+                SELECT n.*,
+                  CASE WHEN n.is_candidate THEN row_number() OVER (PARTITION BY n.is_candidate ORDER BY (CASE WHEN n.dist_km <= ${ring1}::float8 THEN 1 WHEN n.dist_km <= ${ring2}::float8 THEN 2 ELSE 3 END), n.like_count DESC, n.dist_km, n.created_at DESC, n.id DESC) END AS candidate_rank,
+                  COALESCE(n.dist_km, 'Infinity'::float8) AS dist_key,
+                  -extract(epoch FROM n.created_at) AS recent_key
                 FROM (
-                  SELECT v.id, v.stream_url, v.latitude, v.longitude, v.created_at, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
-                    (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
-                    (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
-                    -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
-                      / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - v.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
-                        * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id AND l.created_at <= ${clock}::timestamptz)::float8))
-                        * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = v.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) ) AS rank_key,
-                    (v.latitude IS NOT NULL AND v.longitude IS NOT NULL
-                      AND (2 * 6371.0088::float8 * asin(least(1::float8, sqrt(greatest(0::float8,
-                        power(sin(radians(v.latitude - ${latitude}::float8) / 2), 2)
-                        + cos(radians(${latitude}::float8)) * cos(radians(v.latitude)) * power(sin(radians(v.longitude - ${longitude}::float8) / 2), 2)))))) <= ${radiusKm}::float8
-                      AND (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id) >= ${minLikes}::int) AS is_candidate
-                  FROM feed_videos v
-                  LEFT JOIN app_users u ON u.id = v.owner_user_id
-                  WHERE (${country}::text IS NULL OR u.country = ${country})
-                    AND NOT EXISTS (SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
-                        OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
-                    AND NOT EXISTS (SELECT 1 FROM reports r
-                      WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
-                ) s
+                  SELECT s.*, COALESCE(s.dist_km <= ${ring3}::float8 AND s.like_count >= ${minLikes}::int, false) AS is_candidate
+                  FROM (
+                    SELECT v.id, v.stream_url, v.latitude, v.longitude, v.created_at, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+                      (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
+                      (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
+                      CASE WHEN v.latitude IS NOT NULL AND v.longitude IS NOT NULL THEN (2 * 6371.0088::float8 * asin(least(1::float8, sqrt(greatest(0::float8,
+                      power(sin(radians(v.latitude - ${latitude}::float8) / 2), 2)
+                      + cos(radians(${latitude}::float8)) * cos(radians(v.latitude)) * power(sin(radians(v.longitude - ${longitude}::float8) / 2), 2)))))) END AS dist_km
+                    FROM feed_videos v
+                    LEFT JOIN app_users u ON u.id = v.owner_user_id
+                    WHERE (${country}::text IS NULL OR u.country = ${country})
+                      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                        WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
+                          OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+                      AND NOT EXISTS (SELECT 1 FROM reports r
+                        WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
+                  ) s
+                ) n
               ) t
             ) p
-            WHERE (p.lead_slot, p.rank_key, p.id) > (p.cursor_slot, (SELECT -ln(((('x' || substr(md5(k.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
-                / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - k.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
-                  * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = k.id AND l.created_at <= ${clock}::timestamptz)::float8))
-                  * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = k.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) )
-              FROM feed_videos k WHERE k.id = ${cursor}::uuid), ${cursor}::uuid)
-            ORDER BY p.lead_slot, p.rank_key, p.id
+            WHERE (p.lead_slot, p.dist_key, p.recent_key, p.id) > (SELECT p.cursor_slot, COALESCE(CASE WHEN k.latitude IS NOT NULL AND k.longitude IS NOT NULL THEN (2 * 6371.0088::float8 * asin(least(1::float8, sqrt(greatest(0::float8,
+                power(sin(radians(k.latitude - ${latitude}::float8) / 2), 2)
+                + cos(radians(${latitude}::float8)) * cos(radians(k.latitude)) * power(sin(radians(k.longitude - ${longitude}::float8) / 2), 2)))))) END, 'Infinity'::float8), -extract(epoch FROM k.created_at), k.id
+              FROM feed_videos k WHERE k.id = ${cursor}::uuid)
+            ORDER BY p.lead_slot, p.dist_key, p.recent_key, p.id
             LIMIT ${limit}
           `
         : await sql`
             SELECT p.id, p.stream_url, p.latitude, p.longitude, p.author_name, p.avatar_url, p.caption, p.audio_assessment, p.photo_urls, p.country, p.like_count, p.comment_count
             FROM (
-              SELECT t.id, t.stream_url, t.latitude, t.longitude, t.author_name, t.avatar_url, t.caption, t.audio_assessment, t.photo_urls, t.country, t.like_count, t.comment_count, t.rank_key,
+              SELECT t.*,
                 CASE WHEN t.candidate_rank <= ${leadCount}::int THEN t.candidate_rank ELSE ${leadCount}::int + 1 END AS lead_slot
               FROM (
-                SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count, s.rank_key,
-                  CASE WHEN s.is_candidate THEN row_number() OVER (PARTITION BY s.is_candidate ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC) END AS candidate_rank
+                SELECT n.*,
+                  CASE WHEN n.is_candidate THEN row_number() OVER (PARTITION BY n.is_candidate ORDER BY (CASE WHEN n.dist_km <= ${ring1}::float8 THEN 1 WHEN n.dist_km <= ${ring2}::float8 THEN 2 ELSE 3 END), n.like_count DESC, n.dist_km, n.created_at DESC, n.id DESC) END AS candidate_rank,
+                  COALESCE(n.dist_km, 'Infinity'::float8) AS dist_key,
+                  -extract(epoch FROM n.created_at) AS recent_key
                 FROM (
-                  SELECT v.id, v.stream_url, v.latitude, v.longitude, v.created_at, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
-                    (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
-                    (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
-                    -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
-                      / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - v.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
-                        * (1 + ${likeBoost}::float8 * ln(1 + (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id AND l.created_at <= ${clock}::timestamptz)::float8))
-                        * (1 + ${followBoost}::float8 * (CASE WHEN EXISTS (SELECT 1 FROM user_follows f WHERE f.follower_user_id = ${viewerId}::uuid AND f.followed_user_id = v.owner_user_id AND f.created_at <= ${clock}::timestamptz) THEN 1 ELSE 0 END)::float8) ) AS rank_key,
-                    (v.latitude IS NOT NULL AND v.longitude IS NOT NULL
-                      AND (2 * 6371.0088::float8 * asin(least(1::float8, sqrt(greatest(0::float8,
-                        power(sin(radians(v.latitude - ${latitude}::float8) / 2), 2)
-                        + cos(radians(${latitude}::float8)) * cos(radians(v.latitude)) * power(sin(radians(v.longitude - ${longitude}::float8) / 2), 2)))))) <= ${radiusKm}::float8
-                      AND (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id) >= ${minLikes}::int) AS is_candidate
-                  FROM feed_videos v
-                  LEFT JOIN app_users u ON u.id = v.owner_user_id
-                  WHERE (${country}::text IS NULL OR u.country = ${country})
-                    AND NOT EXISTS (SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
-                        OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
-                    AND NOT EXISTS (SELECT 1 FROM reports r
-                      WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
-                ) s
+                  SELECT s.*, COALESCE(s.dist_km <= ${ring3}::float8 AND s.like_count >= ${minLikes}::int, false) AS is_candidate
+                  FROM (
+                    SELECT v.id, v.stream_url, v.latitude, v.longitude, v.created_at, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+                      (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
+                      (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
+                      CASE WHEN v.latitude IS NOT NULL AND v.longitude IS NOT NULL THEN (2 * 6371.0088::float8 * asin(least(1::float8, sqrt(greatest(0::float8,
+                      power(sin(radians(v.latitude - ${latitude}::float8) / 2), 2)
+                      + cos(radians(${latitude}::float8)) * cos(radians(v.latitude)) * power(sin(radians(v.longitude - ${longitude}::float8) / 2), 2)))))) END AS dist_km
+                    FROM feed_videos v
+                    LEFT JOIN app_users u ON u.id = v.owner_user_id
+                    WHERE (${country}::text IS NULL OR u.country = ${country})
+                      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                        WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
+                          OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
+                      AND NOT EXISTS (SELECT 1 FROM reports r
+                        WHERE r.reporter_user_id = ${viewerId}::uuid AND r.target_video_id = v.id)
+                  ) s
+                ) n
               ) t
             ) p
-            ORDER BY p.lead_slot, p.rank_key, p.id
+            ORDER BY p.lead_slot, p.dist_key, p.recent_key, p.id
             LIMIT ${limit}
           `) as FeedRow[];
 

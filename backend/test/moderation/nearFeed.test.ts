@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
-import { FEED_NEAR, FEED_RANK, listFeedVideos } from "../../src/db/feed";
+import { FEED_NEAR, listFeedVideos } from "../../src/db/feed";
 import worker from "../../src/index";
 import { FeedValidationError, parseViewerPosition } from "../../src/validation";
 import { queries, resetFakeNeon, respondWith, type Query } from "../fakes/neon";
@@ -37,17 +37,19 @@ describe("parseViewerPosition", () => {
 
 describe("FEED_NEAR", () => {
   it("holds the numbers of the design", () => {
-    assert.deepEqual({ ...FEED_NEAR }, { leadCount: 5, radiusKm: 50, minLikes: 1 });
+    assert.deepEqual({ ...FEED_NEAR }, { leadCount: 5, ringsKm: [5, 10, 20], minLikes: 1 });
+  });
+  it("widens from the inner ring to the outer one", () => {
+    const [inner, middle, outer] = FEED_NEAR.ringsKm;
+    assert.ok(0 < inner && inner <= middle && middle <= outer);
   });
 });
 
 const SEED = "4242";
 const NOW = new Date("2026-12-12T14:37:12.000Z");
-const CLOCK = "2026-12-12T14:00:00.000Z"; // NOW rounded down to the hour
+const CLOCK = "2026-12-12T14:00:00.000Z"; // NOW rounded down to the hour: what the shuffle of ADR-022 binds, and the near statements must not
 const CURSOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const COLUMNS = ["id", "stream_url", "latitude", "longitude", "author_name", "avatar_url", "caption", "audio_assessment", "photo_urls", "country", "like_count", "comment_count"];
-// The nine placeholders of one SCORE expression, in the order the SQL writes them.
-const score = (viewer: string | null) => [SEED, FEED_RANK.newBoost, CLOCK, FEED_RANK.newHalfLifeHours, FEED_RANK.likeBoost, CLOCK, FEED_RANK.followBoost, viewer, CLOCK];
 
 /** The two kinds of viewer the rule tells apart: an account, and a guest, whose viewer is null. */
 const VIEWERS: { who: string; viewer: string | null }[] = [
@@ -73,18 +75,24 @@ const POSITION = { latitude: 13.76, longitude: 100.5 };
 const NEAR = /AS lead_slot/;
 const RANKED = /AS rank_key/;
 const UNRANKED_ORDER = /ORDER BY v\.sort_order DESC, v\.created_at DESC, v\.id DESC LIMIT \?\s*$/;
-const NEAR_ORDER = "ORDER BY p\\.lead_slot, p\\.rank_key, p\\.id";
+const NEAR_ORDER = "ORDER BY p\\.lead_slot, p\\.dist_key, p\\.recent_key, p\\.id";
 const L = FEED_NEAR.leadCount;
-// What the near statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW, POSITION), in the order the SQL writes them.
-const base = (viewer: string | null) => [...score(viewer), 13.76, 13.76, 100.5, FEED_NEAR.radiusKm, FEED_NEAR.minLikes, "TH", "TH", viewer, viewer, viewer];
+// What the near statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW, POSITION), in the order the SQL
+// writes them: the lead places, the two inner rings, the outer ring and the minimum of likes, the viewer's position, the country twice,
+// the viewer three times (the hidden rule), and for a page after a cursor the cursor's own place (its position again, then its id).
+// The rings are read inside the function, so a module that fails to load can never hide a test that was meant to run.
+const base = (viewer: string | null) => {
+  const [r1, r2, r3] = FEED_NEAR.ringsKm;
+  return [r1, r2, r3, FEED_NEAR.minLikes, 13.76, 13.76, 100.5, "TH", "TH", viewer, viewer, viewer];
+};
 const valuesOfNear = (viewer: string | null, cursor: string | null) =>
   cursor === null
     ? [L, L, ...base(viewer), 2]
-    : [L, L, cursor, L, L, L, ...base(viewer), ...score(viewer), cursor, cursor, 2];
+    : [L, L, cursor, L, L, L, ...base(viewer), 13.76, 13.76, 100.5, cursor, 2];
 
-async function nearPage(viewer: string | null, cursor: string | null): Promise<Query> {
+async function nearPage(viewer: string | null, cursor: string | null, seed: string = SEED, now: Date = NOW): Promise<Query> {
   resetFakeNeon();
-  await listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW, POSITION);
+  await listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, seed, now, POSITION);
   const found = statement(NEAR);
   assert.ok(found, "no near statement was run");
   return found;
@@ -128,37 +136,69 @@ describe("the near statements", () => {
         }
       });
 
-      it(`numbers the candidates by likes, then newest, then id, and only the candidates: ${where} for ${who}`, async () => {
+      it(`numbers the candidates by ring, then likes, then distance, then newest, then id, and only the candidates: ${where} for ${who}`, async () => {
         const sql = folded((await nearPage(viewer, cursor)).text);
         assert.ok(
-          sql.includes("CASE WHEN s.is_candidate THEN row_number() OVER (PARTITION BY s.is_candidate ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC) END AS candidate_rank"),
-          "the candidates are not numbered by likes, then newest, then id",
+          sql.includes(
+            "CASE WHEN n.is_candidate THEN row_number() OVER (PARTITION BY n.is_candidate ORDER BY (CASE WHEN n.dist_km <= ?::float8 THEN 1 WHEN n.dist_km <= ?::float8 THEN 2 ELSE 3 END), n.like_count DESC, n.dist_km, n.created_at DESC, n.id DESC) END AS candidate_rank",
+          ),
+          "the candidates are not numbered by ring, likes, distance, newest and id",
         );
       });
 
-      it(`counts likes now for the lead list, not at the ranking clock: ${where} for ${who}`, async () => {
+      it(`makes a candidate of a post inside the outer ring with enough likes, and gives the lead places 1 to the lead count and everyone else the next place: ${where} for ${who}`, async () => {
         const sql = folded((await nearPage(viewer, cursor)).text);
-        assert.match(sql, /\(SELECT count\(\*\) FROM video_likes l WHERE l\.video_id = v\.id\) >= \?::int\) AS is_candidate/);
+        assert.ok(sql.includes("COALESCE(s.dist_km <= ?::float8 AND s.like_count >= ?::int, false) AS is_candidate"), "is_candidate is not the outer ring and the minimum of likes");
+        assert.ok(
+          sql.includes("CASE WHEN t.candidate_rank <= ?::int THEN t.candidate_rank ELSE ?::int + 1 END AS lead_slot"),
+          "lead_slot is not 1 to the lead count for a lead and the next place for everybody else",
+        );
       });
 
-      it(`clamps the distance so one bad row cannot fail a page: ${where} for ${who}`, async () => {
+      it(`counts likes now, with no clock: ${where} for ${who}`, async () => {
+        const sql = folded((await nearPage(viewer, cursor)).text);
+        assert.ok(sql.includes("(SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count"), "likes are not counted now");
+        assert.doesNotMatch(sql, /l\.created_at/);
+      });
+
+      it(`clamps the distance and measures it only for a post that has both coordinates: ${where} for ${who}`, async () => {
         const sql = folded((await nearPage(viewer, cursor)).text);
         assert.ok(sql.includes("asin(least(1::float8, sqrt(greatest(0::float8,"), "the distance is not clamped");
+        assert.match(
+          sql,
+          /CASE WHEN v\.latitude IS NOT NULL AND v\.longitude IS NOT NULL THEN \(2 \* 6371\.0088::float8 \* asin\(least\(1::float8, sqrt\(greatest\(0::float8, .+? END AS dist_km/,
+          "a post with one coordinate missing is not left out of the distance",
+        );
+      });
+
+      it(`orders everyone else by distance, a post without coordinates after them, then newest: ${where} for ${who}`, async () => {
+        const sql = folded((await nearPage(viewer, cursor)).text);
+        assert.ok(sql.includes("COALESCE(n.dist_km, 'Infinity'::float8) AS dist_key"), "a post without coordinates does not come last");
+        assert.ok(sql.includes("-extract(epoch FROM n.created_at) AS recent_key"), "newest is not first among posts at one distance");
+      });
+
+      it(`does not read the seed, the ranking clock or the boosts, so another seed or another hour asks the same question: ${where} for ${who}`, async () => {
+        const near = await nearPage(viewer, cursor);
+        assert.doesNotMatch(folded(near.text), /rank_key|user_follows|md5|\bln\(|power\(0\.5/);
+        assert.ok(!near.values.includes(SEED) && !near.values.includes(CLOCK), "the seed or the clock is bound");
+        const other = await nearPage(viewer, cursor, "7", new Date("2026-12-13T03:10:00.000Z"));
+        assert.deepEqual(other, near);
       });
     }
   }
 
   for (const { who, viewer } of VIEWERS) {
-    it(`scores the cursor with the same expression as the page and reads its place from feed_videos alone: ${who}`, async () => {
+    it(`reads the cursor's place from feed_videos alone, with the page's own distance expression: ${who}`, async () => {
       const sql = folded((await nearPage(viewer, CURSOR)).text);
-      const firstPageSql = folded((await nearPage(viewer, null)).text);
-      const scoreOf = (text: string) => text.match(/(-ln\(.+?\)) AS rank_key/)?.[1];
-      const page = scoreOf(sql);
-      const place = sql.match(/> \(p\.cursor_slot, \(SELECT (-ln\(.+?\)) FROM feed_videos k WHERE k\.id = \?::uuid\), \?::uuid\)/);
-      assert.ok(page, "the page's score was not found");
-      assert.ok(place?.[1], "the cursor's score was not found");
-      assert.equal(place[1].replace(/\bk\./g, "v."), page);
-      assert.equal(scoreOf(firstPageSql), page, "the first page scores with another expression than the page after a cursor");
+      const page = sql.match(/(CASE WHEN v\.latitude IS NOT NULL AND v\.longitude IS NOT NULL THEN .+? END) AS dist_km/);
+      const place = sql.match(
+        /> \(SELECT p\.cursor_slot, COALESCE\((CASE WHEN k\.latitude IS NOT NULL AND k\.longitude IS NOT NULL THEN .+? END), 'Infinity'::float8\), -extract\(epoch FROM k\.created_at\), k\.id FROM feed_videos k WHERE k\.id = \?::uuid\)/,
+      );
+      assert.ok(page?.[1], "the page's distance was not found");
+      assert.ok(place?.[1], "the cursor's place was not found");
+      assert.equal(place[1].replace(/\bk\./g, "v."), page[1]);
+      assert.ok(sql.includes("WHERE (p.lead_slot, p.dist_key, p.recent_key, p.id) > (SELECT p.cursor_slot,"), "the page is not cut after the cursor's four keys");
+      // The cursor's own place is not run through the hidden rule: a post the viewer hid is still a place to page from.
       assert.doesNotMatch(place[0], /user_blocks|reports|\bs\./);
     });
   }
@@ -198,14 +238,14 @@ describe("the near statements", () => {
 
     it(`binds the numbers it is given: ${where}`, async () => {
       resetFakeNeon();
-      await listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", VIEWER, SEED, NOW, POSITION, { leadCount: 2, radiusKm: 5, minLikes: 3 });
+      await listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", VIEWER, SEED, NOW, POSITION, { leadCount: 3, ringsKm: [1, 2, 4], minLikes: 7 });
       const near = statement(NEAR);
       assert.ok(near, "no near statement was run");
       assert.deepEqual(
         near.values,
         cursor === null
-          ? [2, 2, ...score(VIEWER), 13.76, 13.76, 100.5, 5, 3, "TH", "TH", VIEWER, VIEWER, VIEWER, 2]
-          : [2, 2, cursor, 2, 2, 2, ...score(VIEWER), 13.76, 13.76, 100.5, 5, 3, "TH", "TH", VIEWER, VIEWER, VIEWER, ...score(VIEWER), cursor, cursor, 2],
+          ? [3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", VIEWER, VIEWER, VIEWER, 2]
+          : [3, 3, cursor, 3, 3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", VIEWER, VIEWER, VIEWER, 13.76, 13.76, 100.5, cursor, 2],
       );
     });
   }
@@ -222,8 +262,8 @@ describe("GET /v1/feed with a position", () => {
       assert.equal(queries.length, viewer === null ? 1 : 3, queries.map((query) => query.text.trim().slice(0, 40)).join(" | "));
       const near = statement(NEAR);
       assert.ok(near, "no near statement was run");
-      // After the two lead counts and the nine placeholders of the score: latitude twice, then longitude.
-      assert.deepEqual(near.values.slice(11, 14), [13.76, 13.76, 100.5]);
+      // After the two lead counts, the three rings and the minimum of likes: latitude twice, then longitude.
+      assert.deepEqual(near.values.slice(6, 9), [13.76, 13.76, 100.5]);
       assert.ok(!near.values.includes(13.756331) && !near.values.includes(100.501762), "the header was bound unrounded");
     });
   }

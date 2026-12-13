@@ -135,8 +135,8 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     country = parseFeedCountry(url.searchParams.get("country"));
     // Only the feed is ranked. The map's pins stay newest first, so a seed on that path is not even read.
     seed = url.pathname === "/v1/feed" ? parseFeedSeed(url.searchParams.get("seed")) : null;
-    // The same goes for where the viewer is (`X-Viewer-Position`): it only leads the ranked feed, so the map never reads
-    // it, and a bad one is a 400 on the feed whether or not the request carries a seed.
+    // The same goes for where the viewer is (`X-Viewer-Position`): it only orders the ranked feed, nearest first, so the
+    // map never reads it, and a bad one is a 400 on the feed whether or not the request carries a seed.
     position = url.pathname === "/v1/feed" ? parseViewerPosition(request.headers.get("X-Viewer-Position")) : null;
   } catch (error) {
     if (error instanceof FeedValidationError) {

@@ -26,6 +26,7 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [020](020-photo-posts.md) | Photo posts: several photos in one post, one row, one request |
 | [021](021-caption-translation.md) | Captions are translated on each viewer's iPhone, into the Listening language |
 | [022](022-ranked-feed.md) | The feed is a weighted shuffle fixed for one launch: new, liked and followed posts come first more often |
-| [023](023-launch-location-gate.md) | The app asks for location at launch and blocks until it is allowed; the feed leads with the most liked posts within 50 km |
+| [023](023-launch-location-gate.md) | The app asks for location at launch and blocks until it is allowed; the feed leads with the most liked posts near the viewer |
+| [024](024-nearest-first-feed.md) | With a position the feed is nearest first, and the liked posts within 5, 10 and 20 km lead it |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)
