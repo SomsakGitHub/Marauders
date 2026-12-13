@@ -15,6 +15,11 @@ protocol FeedRepository: Sendable {
     /// `seed` asks for the weighted shuffle of one launch: the same seed on every page of it gives one order. `nil`
     /// asks for newest first.
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?) async throws -> FeedPage
+
+    /// `position` is where the viewer was when the app opened: with a seed, the clips people like most near it lead the
+    /// shuffle. `nil` asks for the shuffle alone.
+    func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
+        -> FeedPage
 }
 
 extension FeedRepository {
@@ -30,5 +35,12 @@ extension FeedRepository {
     /// Default: ignore the seed (stubs and the UI tests' repository, which have one order of their own).
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?) async throws -> FeedPage {
         try await fetchFeed(limit: limit, cursor: cursor, country: country)
+    }
+
+    /// Default: ignore the position, as the seed above (stubs and the UI tests' repository).
+    func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
+        -> FeedPage
+    {
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed)
     }
 }

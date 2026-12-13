@@ -15,6 +15,10 @@ final class AppDependencyContainer {
     let coordinator: AppCoordinator
 
     let feedViewModel: VideoFeedViewModel
+    /// The launch gate: asks for the viewer's location when the app opens and holds the app until it is allowed
+    /// (docs/adr/023-launch-location-gate.md). `AppRootView` shows the block screen from its state and refreshes it when the
+    /// app becomes active; the feed's first load waits for its answer.
+    let launchLocationGate: LaunchLocationGate
     let uploadViewModel: UploadVideoViewModel
     let authViewModel: AuthViewModel
     let profileViewModel: ProfileViewModel
@@ -92,6 +96,7 @@ final class AppDependencyContainer {
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
         clipUploader: BackgroundClipUploader? = nil,
+        launchLocationGate: LaunchLocationGate? = nil,
         viewerDefaults: UserDefaults = .standard
     ) {
         let uiTestFeedMode = Self.uiTestFeedMode()
@@ -187,10 +192,15 @@ final class AppDependencyContainer {
             )
         )
 
+        // Building the gate asks nothing: it asks for the permission when `AppRootView` first refreshes it, so a container a
+        // test, a preview or SwiftUI builds and drops never prompts. The feed's first load waits for its answer.
+        let gate = launchLocationGate ?? LaunchLocationGate()
+        self.launchLocationGate = gate
         let fetchFeed = FetchFeedUseCase(repository: self.feedRepository)
         feedViewModel = VideoFeedViewModel(
             fetchFeed: fetchFeed,
-            startupCache: AppRuntimeConfiguration.isUITesting || feedRepository != nil ? nil : FeedStartupCache.shared
+            startupCache: AppRuntimeConfiguration.isUITesting || feedRepository != nil ? nil : FeedStartupCache.shared,
+            launchPosition: { [gate] in await gate.position() }
         )
 
         // The Upload tab, a sign out and a sign in all talk to the one process-wide uploader (a test hands its own). UI

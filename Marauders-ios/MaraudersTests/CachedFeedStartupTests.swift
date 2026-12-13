@@ -201,4 +201,45 @@ struct CachedFeedStartupTests {
 
         #expect(repository.seeds == [77])
     }
+
+    /// The restore of the saved clips is part of the first load: it waits for the launch gate too, so the refresh that
+    /// follows it already has the position.
+    @Test(.timeLimit(.minutes(1)))
+    func theSavedClipsAreNotRestoredBeforeTheGateHasDecided() async throws {
+        let cached = FeedVideo(streamURL: URL(string: "https://example.com/cached.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [cached], hasMore: false)))
+        let hold = PositionHold()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), startupCache: MemoryStartupCache([cached]),
+            launchPosition: { await hold.wait() })
+
+        let load = Task { await viewModel.loadIfNeeded() }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.restoredStartupCache == false)
+
+        hold.release(ViewerPosition(latitude: 13.76, longitude: 100.5))
+        await load.value
+
+        #expect(viewModel.videos.first?.id == cached.id)
+        #expect(viewModel.restoredStartupCache == true)
+    }
+
+    /// The refresh that follows a cached start is a request of the launch like any other: it carries the position.
+    @Test func theRefreshAfterACachedStartCarriesThePosition() async throws {
+        let cached = FeedVideo(streamURL: URL(string: "https://example.com/cached.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [cached], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), startupCache: MemoryStartupCache([cached]),
+            seedProvider: { 77 }, launchPosition: { position })
+
+        await viewModel.loadIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while repository.fetchCount == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(repository.positions == [position])
+    }
 }

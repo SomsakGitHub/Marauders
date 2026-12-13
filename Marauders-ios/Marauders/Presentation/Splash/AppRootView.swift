@@ -11,31 +11,39 @@ struct AppRootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        ZStack {
-            ContentView(
-                router: container.router,
-                coordinator: container.coordinator,
-                feedViewModel: container.feedViewModel,
-                uploadViewModel: container.uploadViewModel,
-                authViewModel: container.authViewModel,
-                profileViewModel: container.profileViewModel,
-                reportUserLocation: container.reportUserLocation,
-                profileNavigation: container.profileNavigation,
-                makeCommentsViewModel: { container.makeCommentsViewModel(videoID: $0) },
-                clipLikesViewModel: container.clipLikesViewModel,
-                followsViewModel: container.followsViewModel,
-                friendLocationsViewModel: container.friendLocationsViewModel,
-                languageModelsViewModel: container.languageModelsViewModel,
-                accountDeletionViewModel: container.accountDeletionViewModel,
-                chat: container.chat,
-                isSplashShowing: isShowingSplash
-            )
-            .opacity(isShowingSplash ? 0 : 1)
+        // While location is not allowed the screen that sends the viewer to Settings takes the app's place: no player
+        // behind it, nothing heard. The gate sits here, after the update screen (`MaraudersApp`).
+        Group {
+            if container.launchLocationGate.state == .blocked {
+                LocationRequiredView()
+            } else {
+                ZStack {
+                    ContentView(
+                        router: container.router,
+                        coordinator: container.coordinator,
+                        feedViewModel: container.feedViewModel,
+                        uploadViewModel: container.uploadViewModel,
+                        authViewModel: container.authViewModel,
+                        profileViewModel: container.profileViewModel,
+                        reportUserLocation: container.reportUserLocation,
+                        profileNavigation: container.profileNavigation,
+                        makeCommentsViewModel: { container.makeCommentsViewModel(videoID: $0) },
+                        clipLikesViewModel: container.clipLikesViewModel,
+                        followsViewModel: container.followsViewModel,
+                        friendLocationsViewModel: container.friendLocationsViewModel,
+                        languageModelsViewModel: container.languageModelsViewModel,
+                        accountDeletionViewModel: container.accountDeletionViewModel,
+                        chat: container.chat,
+                        isSplashShowing: isShowingSplash
+                    )
+                    .opacity(isShowingSplash ? 0 : 1)
 
-            if isShowingSplash {
-                SplashView()
-                    .transition(.opacity)
-                    .zIndex(1)
+                    if isShowingSplash {
+                        SplashView()
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
+                }
             }
         }
         .environment(\.dubbingViewModelFactory, DubbingViewModelFactory(make: { container.makeDubbingViewModel() }))
@@ -59,6 +67,11 @@ struct AppRootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             container.uploadViewModel.setAppActive(phase == .active)
+            // The first time this asks for the permission; after that it reads it again (and asks again if the system
+            // dropped its dialog), so a viewer who allowed location in Settings gets the app back as they return to it.
+            if phase == .active {
+                container.launchLocationGate.appBecameActive()
+            }
         }
         .onChange(of: container.authViewModel.isSignedIn, initial: true) { _, isSignedIn in
             container.uploadViewModel.setSignedIn(isSignedIn)

@@ -89,15 +89,21 @@ struct FeedAPIClient: Sendable {
 
     /// `seed` asks the Worker for the weighted shuffle of the launch (the same seed on every page of it). It is sent on
     /// the feed only: a request for the map never carries it.
+    ///
+    /// `position` is where the viewer was when the app opened: with a seed, the Worker puts the clips people like most
+    /// near that place first. It travels in a header, never in the URL (which is logged), only with a seed and never to
+    /// the map.
     func fetchFeed(
-        limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false, seed: UInt32? = nil
+        limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false, seed: UInt32? = nil,
+        position: ViewerPosition? = nil
     ) async throws -> FeedPage {
         var lastError: Error?
 
         for attempt in 0..<maxAttempts {
             do {
                 return try await performFetchFeedWithinDeadline(
-                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
+                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed,
+                    position: position)
             } catch {
                 lastError = error
                 guard attempt < maxAttempts - 1, FeedAPIRetryPolicy.isRetryable(error) else {
@@ -123,11 +129,13 @@ struct FeedAPIClient: Sendable {
     /// neither answers nor fails, so without a limit of our own the screen would wait for it for good. It is read as a
     /// timeout, which is retried like any other.
     private func performFetchFeedWithinDeadline(
-        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?
+        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?,
+        position: ViewerPosition?
     ) async throws -> FeedPage {
         do {
             return try await withDeadline(attemptDeadline) {
-                try await performFetchFeed(limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
+                try await performFetchFeed(
+                    limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed, position: position)
             }
         } catch is DeadlineExceededError {
             let milliseconds = Int(attemptDeadline / .milliseconds(1))
@@ -137,9 +145,9 @@ struct FeedAPIClient: Sendable {
         }
     }
 
-    private func performFetchFeed(limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?) async throws
-        -> FeedPage
-    {
+    private func performFetchFeed(
+        limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
         let requestURL = try APIConfiguration.feedRequestURL(
             limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
         AppLog.info("api.feed", "GET \(requestURL.absoluteString)")
@@ -150,6 +158,10 @@ struct FeedAPIClient: Sendable {
             request.setValue(bearer, forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // The Worker reads it only on the ranked feed, so it is not sent without a seed or to the map. Nothing logs it.
+        if let position, seed != nil, !forMap {
+            request.setValue(position.headerValue, forHTTPHeaderField: "X-Viewer-Position")
+        }
         request.timeoutInterval = 30
 
         // The Worker rejects a bad session even on this public read, so it is read as a guest instead of failing.

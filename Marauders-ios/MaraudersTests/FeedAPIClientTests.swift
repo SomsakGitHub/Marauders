@@ -512,6 +512,53 @@ struct FeedAPIClientTests {
         #expect(Self.queryValue("seed", in: request) == "123")
         #expect(Self.queryValue("country", in: request) == "TH")
     }
+
+    // MARK: The position of the launch gate
+
+    @Test func fetchFeedSendsThePositionAsAHeaderWithASeed() async throws {
+        let position = ViewerPosition(latitude: 13.756331, longitude: 100.501762)
+        let request = try await requestSent { try await $0.fetchFeed(seed: 7, position: position) }
+        #expect(request?.value(forHTTPHeaderField: "X-Viewer-Position") == "13.76,100.50")
+        #expect(request?.url?.absoluteString.contains("13.7") == false)
+    }
+
+    @Test func fetchFeedSendsNoPositionWithoutASeedOrOnTheMap() async throws {
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let noSeed = try await requestSent { try await $0.fetchFeed(position: position) }
+        #expect(noSeed?.value(forHTTPHeaderField: "X-Viewer-Position") == nil)
+        let map = try await requestSent {
+            try await $0.fetchFeed(country: "th", forMap: true, seed: 7, position: position)
+        }
+        #expect(map?.url?.path == "/v1/map/clips")
+        #expect(map?.value(forHTTPHeaderField: "X-Viewer-Position") == nil)
+    }
+
+    @Test func fetchFeedSendsNoPositionUnlessItIsGiven() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(seed: 7) }
+        #expect(request?.value(forHTTPHeaderField: "X-Viewer-Position") == nil)
+    }
+
+    /// The repository is the way the position gets from the view model to the client, as for the seed.
+    @Test func theRepositoryPassesThePositionOnToTheWorker() async throws {
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let request = try await requestSent {
+            try await DefaultFeedRepository(apiClient: $0)
+                .fetchFeed(limit: 20, cursor: nil, country: nil, seed: 123, position: position)
+        }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(Self.queryValue("seed", in: request) == "123")
+        #expect(request?.value(forHTTPHeaderField: "X-Viewer-Position") == "13.76,100.50")
+    }
+
+    /// The shorter repository methods are the ones every double and the UI tests' repository know: they ask without a
+    /// position.
+    @Test func theRepositoryMethodWithoutAPositionSendsNone() async throws {
+        let request = try await requestSent {
+            try await DefaultFeedRepository(apiClient: $0).fetchFeed(limit: 20, cursor: nil, country: nil, seed: 123)
+        }
+        #expect(Self.queryValue("seed", in: request) == "123")
+        #expect(request?.value(forHTTPHeaderField: "X-Viewer-Position") == nil)
+    }
 }
 
 /// A `URLProtocol` that takes every request and never answers it, like a request the system has lost. It counts the

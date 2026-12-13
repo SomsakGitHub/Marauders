@@ -30,6 +30,8 @@ import {
   parseFeedCursor,
   parseFeedLimit,
   parseFeedSeed,
+  parseViewerPosition,
+  type ViewerPosition,
 } from "./validation";
 
 export interface Env {
@@ -125,6 +127,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
   let cursor: string | null;
   let country: string | null;
   let seed: string | null;
+  let position: ViewerPosition | null;
 
   try {
     limit = parseFeedLimit(url.searchParams.get("limit"));
@@ -132,6 +135,9 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     country = parseFeedCountry(url.searchParams.get("country"));
     // Only the feed is ranked. The map's pins stay newest first, so a seed on that path is not even read.
     seed = url.pathname === "/v1/feed" ? parseFeedSeed(url.searchParams.get("seed")) : null;
+    // The same goes for where the viewer is (`X-Viewer-Position`): it only leads the ranked feed, so the map never reads
+    // it, and a bad one is a 400 on the feed whether or not the request carries a seed.
+    position = url.pathname === "/v1/feed" ? parseViewerPosition(request.headers.get("X-Viewer-Position")) : null;
   } catch (error) {
     if (error instanceof FeedValidationError) {
       return errorResponse(error.status, error.message);
@@ -150,7 +156,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     }
     // The viewer's own clips are in the feed. What the viewer blocked or reported is not, and neither is what an
     // account that blocked the viewer posted: the query hides those for the viewer it is given, and a guest has none.
-    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null, seed);
+    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null, seed, undefined, position);
     // Which clips the viewer likes, and what each author is to them, are further questions, so the feed query itself
     // differs only by those hidden clips.
     if (auth) {

@@ -25,6 +25,12 @@ struct DefaultFeedRepository: FeedRepository {
     }
 
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?) async throws -> FeedPage {
-        try await apiClient.fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed)
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed, position: nil)
+    }
+
+    func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
+        -> FeedPage
+    {
+        try await apiClient.fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed, position: position)
     }
 }

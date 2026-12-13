@@ -95,6 +95,8 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
     private(set) var lastCountry: String?
     /// The seed of each feed request, in order (`nil` for a request that sent none).
     private(set) var seeds: [UInt32?] = []
+    /// The position of each feed request, in order (`nil` for a request that sent none).
+    private(set) var positions: [ViewerPosition?] = []
 
     init(result: Result<FeedPage, Error>) {
         self.result = result
@@ -108,17 +110,47 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
         try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: nil)
     }
 
-    /// The method that records: the shorter ones forward here, so each request is counted once.
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?) async throws -> FeedPage {
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed, position: nil)
+    }
+
+    /// The method that records: the shorter ones forward here, so each request is counted once.
+    func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
+        -> FeedPage
+    {
         fetchCount += 1
         lastLimit = limit
         lastCursor = cursor
         lastCountry = country
         seeds.append(seed)
+        positions.append(position)
         if let country, let scoped = resultForCountry[country] {
             return try scoped.get()
         }
         return try result.get()
+    }
+}
+
+/// A launch position the test hands over by hand: `wait()` suspends until `release(_:)`, as the launch gate does while
+/// its dialog is up. Every waiter is released, and one that comes after the release is answered at once.
+@MainActor
+final class PositionHold {
+    private var waiting: [CheckedContinuation<ViewerPosition?, Never>] = []
+    private var answer: ViewerPosition??
+
+    /// How many callers are suspended in `wait()` now, so a test can wait for them without a clock.
+    var waiterCount: Int { waiting.count }
+
+    func wait() async -> ViewerPosition? {
+        if let answer { return answer }
+        return await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release(_ position: ViewerPosition?) {
+        answer = .some(position)
+        let released = waiting
+        waiting = []
+        for continuation in released { continuation.resume(returning: position) }
     }
 }
 

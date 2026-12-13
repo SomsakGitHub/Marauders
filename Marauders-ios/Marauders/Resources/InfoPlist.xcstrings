@@ -53,13 +53,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders uses your location to identify your country before sign-in and show your position on the map. If you turn on location sharing, people you follow who follow you back see where you are. Sign-in requires Always location permission."
+            "value" : "Marauders uses your location to show the clips people like most near you, to identify your country before sign-in and to show your position on the map. If you turn on location sharing, people you follow who follow you back see where you are. Sign-in requires Always location permission."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders ใช้ตำแหน่งของคุณเพื่อระบุประเทศของคุณก่อนเข้าสู่ระบบ และแสดงตำแหน่งของคุณบนแผนที่ หากคุณเปิดการแชร์ตำแหน่ง คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหน การเข้าสู่ระบบต้องใช้สิทธิ์ตำแหน่งแบบ “เสมอ”"
+            "value" : "Marauders ใช้ตำแหน่งของคุณเพื่อแสดงคลิปที่คนใกล้คุณชอบมากที่สุด ระบุประเทศของคุณก่อนเข้าสู่ระบบ และแสดงตำแหน่งของคุณบนแผนที่ หากคุณเปิดการแชร์ตำแหน่ง คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหน การเข้าสู่ระบบต้องใช้สิทธิ์ตำแหน่งแบบ “เสมอ”"
           }
         }
       }

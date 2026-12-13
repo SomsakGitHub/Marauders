@@ -23,9 +23,16 @@ final class VideoFeedViewModel {
     /// something a view shows, so it stays out of the observation.
     @ObservationIgnored private(set) var feedSeed: UInt32
 
+    /// Where the viewer was when the app opened, from the launch gate: every feed request of the launch carries it so the
+    /// Worker can put the clips people near them like most first. It stays nil when the gate let the viewer through
+    /// without a fix. It is kept for the launch only, never logged, and not something a view shows.
+    @ObservationIgnored private(set) var viewerPosition: ViewerPosition?
+
     private let fetchFeed: FetchFeedUseCase
     private let startupCache: (any FeedStartupCaching)?
     private let seedProvider: () -> UInt32
+    private let launchPosition: @MainActor () async -> ViewerPosition?
+    private var didResolveViewerPosition = false
     private var didScheduleStartupCache = false
     private var startupCacheTask: Task<Void, Never>?
     private let pageSize: Int
@@ -39,12 +46,14 @@ final class VideoFeedViewModel {
 
     init(
         fetchFeed: FetchFeedUseCase, pageSize: Int = 20, startupCache: (any FeedStartupCaching)? = nil,
-        seedProvider: @escaping () -> UInt32 = { UInt32.random(in: .min ... .max) }
+        seedProvider: @escaping () -> UInt32 = { UInt32.random(in: .min ... .max) },
+        launchPosition: @escaping @MainActor () async -> ViewerPosition? = { nil }
     ) {
         self.startupCache = startupCache
         self.fetchFeed = fetchFeed
         self.pageSize = pageSize
         self.seedProvider = seedProvider
+        self.launchPosition = launchPosition
         self.feedSeed = seedProvider()
     }
 
@@ -104,6 +113,11 @@ final class VideoFeedViewModel {
         let task = Task { @MainActor in
             guard !Task.isCancelled else { return }
             let generation = reloadGeneration
+            // The first load waits for the launch gate, the restore of the saved clips included: the position it sends is
+            // the launch's, and nothing is shown while the dialog is up. A session change cancels this task and starts
+            // another that waits for the same answer.
+            await resolveViewerPosition()
+            guard !Task.isCancelled, generation == reloadGeneration else { return }
             if let cached = await startupCache?.cachedVideos(), !cached.isEmpty,
                 generation == reloadGeneration, loadState == .idle
             {
@@ -118,6 +132,17 @@ final class VideoFeedViewModel {
         }
         initialLoadTask = task
         await task.value
+    }
+
+    /// Asks the launch gate for the position, once per launch. The task a session change cancels and the one
+    /// `restartForSessionChange` starts can both be waiting: they end with the same stored answer, and a later load never
+    /// waits for the gate again.
+    private func resolveViewerPosition() async {
+        guard !didResolveViewerPosition else { return }
+        let position = await launchPosition()
+        guard !didResolveViewerPosition else { return }
+        didResolveViewerPosition = true
+        viewerPosition = position
     }
 
     /// Fill shortly after playback starts; loop transitions must not cancel the download.
@@ -150,7 +175,8 @@ final class VideoFeedViewModel {
 
     private func refreshAfterCachedStart(_ cached: [FeedVideo], generation: Int) async {
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
+            let page = try await fetchFeed.execute(
+                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
             guard reloadGeneration == generation else { return }
             // Keep the displayed cached clip at the same index while refreshing the tail, but show what the
             // server says about it now (a new @handle, avatar or caption).
@@ -314,6 +340,11 @@ final class VideoFeedViewModel {
     }
 
     func reload() async {
+        // A reload before the gate has answered (a clip whose upload finished while the app was closed reloads the feed
+        // as the app opens) waits for the launch's position like the first load: a page asked for without it is the pure
+        // shuffle, and the pages after it would carry the position and never show the leads that page left out. After the
+        // first answer this returns at once.
+        await resolveViewerPosition()
         reloadGeneration += 1
         let generation = reloadGeneration
         let fetchStarted = ProcessInfo.processInfo.systemUptime
@@ -324,7 +355,8 @@ final class VideoFeedViewModel {
         isLoadingMoreInFlight = false
 
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
+            let page = try await fetchFeed.execute(
+                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
             AppLog.timing("feed.fetch.completed", since: fetchStarted)
             guard generation == reloadGeneration else { return }
             guard !page.items.isEmpty else {
@@ -362,7 +394,8 @@ final class VideoFeedViewModel {
 
         let generation = reloadGeneration
         do {
-            let page = try await fetchFeed.execute(limit: pageSize, cursor: nil, seed: feedSeed)
+            let page = try await fetchFeed.execute(
+                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
             guard generation == reloadGeneration else { return }
             mergeHead(page.items)
             hasMorePages = page.hasMore || videos.count > page.items.count
@@ -426,7 +459,8 @@ final class VideoFeedViewModel {
             // page at every swipe and the feed would stop growing, so the next request goes on from that page's own last
             // post, a few times at most.
             for _ in 0...maxRepeatedPagesInARow {
-                let page = try await fetchFeed.execute(limit: pageSize, cursor: cursor, seed: feedSeed)
+                let page = try await fetchFeed.execute(
+                    limit: pageSize, cursor: cursor, seed: feedSeed, position: viewerPosition)
                 guard generation == reloadGeneration else { return }
                 let held = Set(videos.map(\.id))
                 let bringsSomethingNew = page.items.contains { !held.contains($0.id) }

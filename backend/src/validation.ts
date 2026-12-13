@@ -83,6 +83,43 @@ export function parseFeedSeed(raw: string | null): string | null {
   return String(Number(raw));
 }
 
+/** Where the viewer is, as one request sees it: two decimals (about a kilometre), from `X-Viewer-Position`. */
+export type ViewerPosition = { latitude: number; longitude: number };
+
+const VIEWER_POSITION_RE = /^-?\d{1,3}(\.\d{1,9})?,-?\d{1,3}(\.\d{1,9})?$/;
+
+/** Rounds to two decimals; a -0 becomes 0, so a coordinate is never written "-0". */
+function roundToTwoDecimals(value: number): number {
+  const rounded = Math.round(value * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * The position of a feed request (`X-Viewer-Position: <lat>,<lng>`): plain decimal numbers with at most 9 decimals,
+ * latitude within -90 to 90 and longitude within -180 to 180 (checked as sent, before rounding), then both rounded to
+ * two decimals again (the app has rounded them already). Absent or empty is no position. Anything else is a 400, whether
+ * or not the request carries a seed. The position is bound into a statement and kept nowhere.
+ */
+export function parseViewerPosition(raw: string | null): ViewerPosition | null {
+  if (raw === null || raw === "") {
+    return null;
+  }
+
+  const refusal = 'position must be "lat,lng"';
+  if (!VIEWER_POSITION_RE.test(raw)) {
+    throw new FeedValidationError(refusal);
+  }
+
+  const comma = raw.indexOf(",");
+  const latitude = Number(raw.slice(0, comma));
+  const longitude = Number(raw.slice(comma + 1));
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    throw new FeedValidationError(refusal);
+  }
+
+  return { latitude: roundToTwoDecimals(latitude), longitude: roundToTwoDecimals(longitude) };
+}
+
 /** Validates a feed video id path parameter. */
 export function parseVideoId(raw: string): string {
   if (raw.length !== 36 || !UUID_RE.test(raw)) {

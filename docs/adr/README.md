@@ -26,5 +26,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [020](020-photo-posts.md) | Photo posts: several photos in one post, one row, one request |
 | [021](021-caption-translation.md) | Captions are translated on each viewer's iPhone, into the Listening language |
 | [022](022-ranked-feed.md) | The feed is a weighted shuffle fixed for one launch: new, liked and followed posts come first more often |
+| [023](023-launch-location-gate.md) | The app asks for location at launch and blocks until it is allowed; the feed leads with the most liked posts within 50 km |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)

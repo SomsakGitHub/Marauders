@@ -535,6 +535,53 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Update required"].exists)
     }
 
+    // MARK: - The location screen
+
+    /// `UITEST_LAUNCH_LOCATION_DENIED` makes the launch gate say that location is not allowed
+    /// (docs/adr/023-launch-location-gate.md): the screen that sends the viewer to Settings takes the app's place, with
+    /// its title, its text and one button.
+    @MainActor
+    func testTheLocationScreenShowsTitleTextAndButtonInPlaceOfTheApp() throws {
+        let app = launch(["UITEST_LAUNCH_LOCATION_DENIED"])
+
+        XCTAssertTrue(app.staticTexts["Location required"].waitForExistence(timeout: 15), app.debugDescription)
+        // The sentence is longer than the 128 characters a string subscript takes, so it is matched by its label.
+        let sentence =
+            "Marauders uses your location to show the clips people like most near you. Turn on location for Marauders in Settings to continue."
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label == %@", sentence)).firstMatch.exists,
+            app.debugDescription)
+        let settings = app.buttons["Open Settings"]
+        XCTAssertTrue(settings.exists, app.debugDescription)
+        XCTAssertTrue(settings.isHittable, app.debugDescription)
+        XCTAssertGreaterThanOrEqual(settings.frame.height, 44, "the button is smaller than a tap target")
+        XCTAssertFalse(app.otherElements["feed.root"].exists, "the app is behind the screen, not under it")
+    }
+
+    /// The content scrolls, so the button stays reachable when the text takes more than the screen. The button is not
+    /// tapped: it opens Settings.
+    @MainActor
+    func testTheLocationScreenCanBeReachedAtTheLargestTextSize() throws {
+        let app = launch(["UITEST_LAUNCH_LOCATION_DENIED"], textSize: Self.largestText)
+
+        XCTAssertTrue(app.staticTexts["Location required"].waitForExistence(timeout: 15), app.debugDescription)
+        let settings = app.buttons["Open Settings"]
+        XCTAssertTrue(settings.exists, app.debugDescription)
+        if !settings.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(
+            waitUntilHittable(settings), "the Open Settings button cannot be reached: \(app.debugDescription)")
+    }
+
+    @MainActor
+    func testTheLocationScreenPassesTheStableAudits() throws {
+        let app = launch(["UITEST_LAUNCH_LOCATION_DENIED"])
+        XCTAssertTrue(app.staticTexts["Location required"].waitForExistence(timeout: 15), app.debugDescription)
+
+        try audit(app)
+    }
+
     // MARK: - Chat
 
     /// The microphone (which stands where Send does while the field is empty), Send and the reading-language header, which

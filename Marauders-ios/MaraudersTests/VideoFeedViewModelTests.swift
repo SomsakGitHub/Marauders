@@ -852,6 +852,160 @@ struct VideoFeedViewModelTests {
         #expect(repository.seeds == [nil])
     }
 
+    // MARK: The position of the launch
+
+    /// The first load waits for the launch gate and sends what it answers.
+    @Test(.timeLimit(.minutes(1)))
+    func theFirstLoadWaitsForTheLaunchPositionAndSendsIt() async throws {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clip], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let hold = PositionHold()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), launchPosition: { await hold.wait() })
+        let load = Task { await viewModel.loadIfNeeded() }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(repository.fetchCount == 0)
+
+        hold.release(position)
+        await load.value
+
+        #expect(repository.positions == [position])
+    }
+
+    /// The position is the launch's, as the seed is: every feed request after the first one carries the same.
+    @Test func everyFeedRequestOfALaunchCarriesTheSamePosition() async {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clip], hasMore: true)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 }, launchPosition: { position })
+
+        await viewModel.loadIfNeeded()
+        await viewModel.loadMoreIfNearEnd(currentIndex: 0)
+        await viewModel.syncHeadWithServer()
+        await viewModel.reload()
+
+        #expect(repository.positions == [position, position, position, position])
+        #expect(repository.seeds == [1234, 1234, 1234, 1234])
+    }
+
+    /// A viewer who was let through without a position (no fix in time) is not asked again: the first answer, even a
+    /// nil, is the launch's, across a sign-in or sign-out too.
+    @Test func aGivenUpPositionIsKeptAndTheClosureIsAskedOnce() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        var asked = 0
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository),
+            launchPosition: {
+                asked += 1
+                return nil
+            })
+
+        await viewModel.loadIfNeeded()
+        await viewModel.restartForSessionChange().value
+        await viewModel.loadIfNeeded()
+
+        #expect(repository.positions == [nil, nil])
+        #expect(asked == 1)
+    }
+
+    /// Another viewer follows other people and likes other clips: a new order, from the same place.
+    @Test func aSessionChangeKeepsThePositionAndDrawsANewSeed() async {
+        var drawn: [UInt32] = [1, 2]
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { drawn.removeFirst() },
+            launchPosition: { position })
+
+        await viewModel.loadIfNeeded()
+        await viewModel.restartForSessionChange().value
+
+        #expect(repository.positions == [position, position])
+        #expect(repository.seeds == [1, 2])
+    }
+
+    /// A session change while the gate is still holding the first load: the load the change cancelled gives way to the
+    /// one it started, so the Worker is asked once.
+    @Test(.timeLimit(.minutes(1)))
+    func aSessionChangeWhileTheGateHoldsTheLoadLoadsOnce() async throws {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clip], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let hold = PositionHold()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), launchPosition: { await hold.wait() })
+        let first = Task { await viewModel.loadIfNeeded() }
+        try await Task.sleep(for: .milliseconds(30))
+        let restart = viewModel.restartForSessionChange()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(repository.fetchCount == 0)
+
+        hold.release(position)
+        await first.value
+        await restart.value
+
+        #expect(repository.positions == [position])
+        #expect(viewModel.videos.count == 1)
+    }
+
+    /// A reload that runs before the gate has answered (a clip whose upload finished while the app was closed reloads the
+    /// feed as the app opens) waits for the answer too: a page without the position is the pure shuffle, and the pages
+    /// after it, which carry the position, would never show the leads it left out. Which of the two reaches the gate
+    /// first is not fixed (the first load starts a task of its own), and when the reload is first the first load finds
+    /// the list already loaded and gives way, so the test counts no request: it asks that none went out before the
+    /// answer and that every one carried it.
+    @Test(.timeLimit(.minutes(1)))
+    func aReloadBeforeTheGateHasAnsweredWaitsForTheAnswerToo() async {
+        let clip = FeedVideo(streamURL: URL(string: "https://example.com/a.mp4")!)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clip], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let hold = PositionHold()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), launchPosition: { await hold.wait() })
+        let first = Task { await viewModel.loadIfNeeded() }
+        let reload = Task { await viewModel.reload() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while hold.waiterCount < 2, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        #expect(hold.waiterCount == 2)
+        #expect(repository.fetchCount == 0)
+
+        hold.release(position)
+        await first.value
+        await reload.value
+
+        #expect(!repository.positions.isEmpty)
+        #expect(repository.positions.allSatisfy { $0 == position })
+        #expect(viewModel.videos.count == 1)
+    }
+
+    /// The map's pins are not the feed: even when the launch has a position, asking for them sends none.
+    @Test func theMapPinsAreAskedForWithoutAPosition() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), launchPosition: { position })
+
+        await viewModel.loadIfNeeded()
+        await viewModel.loadMapClips(country: nil)
+
+        #expect(repository.positions == [position, nil])
+    }
+
+    /// Without a gate (a preview, a test) the load does not wait for anything.
+    @Test(.timeLimit(.minutes(1)))
+    func withoutALaunchPositionTheLoadDoesNotWait() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+
+        await viewModel.loadIfNeeded()
+
+        #expect(repository.positions == [nil])
+    }
+
     // MARK: A post the viewer has just uploaded
 
     private func clipAt(_ name: String) -> FeedVideo {

@@ -228,6 +228,17 @@ final class MaraudersThaiUITests: XCTestCase {
         assertLabelIsThai(failing.buttons["chat.voice.tryAgain"], "Try again", not: "Try again")
     }
 
+    /// The screen that replaces the app until location is allowed (`UITEST_LAUNCH_LOCATION_DENIED`) reads Thai: its title
+    /// and its button are catalog keys whose Thai was already there.
+    @MainActor
+    func testTheLocationScreenIsThai() throws {
+        let app = launchInThai(extraArguments: ["UITEST_LAUNCH_LOCATION_DENIED"])
+
+        XCTAssertTrue(app.staticTexts["ต้องใช้ตำแหน่ง"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["เปิดการตั้งค่า"].exists, app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Location required"].exists, "the title is not translated")
+    }
+
     // MARK: - Helpers
 
     @MainActor

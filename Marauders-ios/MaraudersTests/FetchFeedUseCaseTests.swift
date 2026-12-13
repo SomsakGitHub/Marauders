@@ -92,6 +92,34 @@ struct FetchFeedUseCaseTests {
 
         #expect(page.hasMore)
     }
+
+    @Test func executeForwardsThePosition() async throws {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+
+        _ = try await FetchFeedUseCase(repository: repository).execute(seed: 99, position: position)
+
+        #expect(repository.seeds == [99])
+        #expect(repository.positions == [position])
+    }
+
+    @Test func executeSendsNoPositionByDefaultAndTheMapNeverDoes() async throws {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let useCase = FetchFeedUseCase(repository: repository)
+
+        _ = try await useCase.execute()
+        _ = try await useCase.executeMap()
+
+        #expect(repository.positions == [nil, nil])
+    }
+
+    @Test func aRepositoryThatDoesNotRankStillAnswersWhenAskedWithAPosition() async throws {
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+
+        let page = try await FetchFeedUseCase(repository: OnlyTheBasicMethod()).execute(seed: 5, position: position)
+
+        #expect(page.hasMore)
+    }
 }
 
 /// A repository with the one method every double had until the feed took a seed: asked with a seed, it answers anyway.

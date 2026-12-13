@@ -1859,6 +1859,16 @@
         }
       }
     },
+    "Marauders uses your location to show the clips people like most near you. Turn on location for Marauders in Settings to continue." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marauders ใช้ตำแหน่งของคุณเพื่อแสดงคลิปที่คนใกล้คุณชอบมากที่สุด เปิดสิทธิ์เข้าถึงตำแหน่งให้ Marauders ในการตั้งค่าเพื่อใช้งานต่อ"
+          }
+        }
+      }
+    },
     "Message" : {
       "localizations" : {
         "th" : {

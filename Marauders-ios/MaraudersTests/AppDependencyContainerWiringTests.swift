@@ -3,6 +3,7 @@
 //  MaraudersTests
 //
 
+import CoreLocation
 import Foundation
 import Testing
 
@@ -39,6 +40,26 @@ struct AppDependencyContainerWiringTests {
         // cache there, clips the cache already holds would stream again.
         let cache = AppDependencyContainer().feedViewModel.mediaCache
         #expect((cache as? SessionFeedStartupCache) === FeedStartupCache.shared)
+    }
+
+    @Test func theFeedWaitsForTheLaunchLocationGateAndBuildingTheContainerAsksNothing() async throws {
+        let manager = FakeLocationManager(authorizationStatus: .notDetermined)
+        let gate = LaunchLocationGate(manager: manager, useUITestState: false)
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [], hasMore: false)))
+        let container = AppDependencyContainer(feedRepository: repository, launchLocationGate: gate)
+        #expect(manager.authorizationRequestCount == 0)
+        #expect(manager.locationRequestCount == 0)
+        let load = Task { await container.feedViewModel.loadIfNeeded() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(repository.fetchCount == 0)
+
+        gate.refresh()
+        manager.authorizationStatus = .authorizedWhenInUse
+        manager.simulateAuthorizationChange()
+        manager.simulateLocations([CLLocation(latitude: 13.756331, longitude: 100.501762)])
+        await load.value
+
+        #expect(repository.positions == [ViewerPosition(latitude: 13.76, longitude: 100.5)])
     }
 
     @Test func voiceChatRunsOnTheIPhonesOwnDevicesOutsideUITests() {
@@ -279,8 +300,17 @@ struct AppDependencyContainerWiringTests {
         }
     }
 
+    /// A gate that has answered, as the real one has by the time anything on screen can reach the feed. The feed asks the
+    /// gate before every load and reload, and a gate nobody refreshes never answers.
+    private func makeAnsweredGate() -> LaunchLocationGate {
+        LaunchLocationGate(
+            manager: FakeLocationManager(authorizationStatus: .authorizedWhenInUse), useUITestState: true,
+            launchArguments: [])
+    }
+
     /// A container whose feed, friend pins and follow lists are answered by the test's own stubs (the feed's being its
-    /// own is also what leaves it without the phone's saved clips), and whose defaults are its own.
+    /// own is also what leaves it without the phone's saved clips), whose gate has answered, and whose defaults are its
+    /// own.
     private func makeScreensContainer(
         feed: [FeedVideo] = [], friends: [FriendLocation] = [], followList: [FollowListEntry] = []
     ) -> AppDependencyContainer {
@@ -290,6 +320,7 @@ struct AppDependencyContainerWiringTests {
                 friends: .success(FriendLocations(sharing: true, friends: friends))),
             followListRepository: StubFollowListRepository(
                 fetchResults: [.success(FollowListPage(entries: followList, nextCursor: nil))]),
+            launchLocationGate: makeAnsweredGate(),
             viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
     }
 
