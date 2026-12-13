@@ -16,6 +16,9 @@ struct MapView: View {
     var onOpenProfile: (String) -> Void = { _ in }
     /// The viewer's location sharing and the mutual followers it shows. Without it the map has no sharing switch.
     var friendLocations: FriendLocationsViewModel? = nil
+    /// Whether the map shows clip pins, the country filter and the "No clips in this area" note. Off, it shows only the
+    /// viewer and the mutual followers (`AppRuntimeConfiguration.showsMapClips`).
+    var showsClips: Bool = true
 
     @Environment(\.openURL) private var openURL
     @State private var position = MapCameraPosition.region(Self.defaultRegion)
@@ -54,10 +57,12 @@ struct MapView: View {
                 if viewModel.canShowUserOnMap {
                     UserAnnotation()
                 }
-                ForEach(clusteredClips) { cluster in
-                    Annotation("", coordinate: cluster.coordinate) {
-                        MapClusterPinView(cluster: cluster) {
-                            handleClusterTap(cluster)
+                if showsClips {
+                    ForEach(clusteredClips) { cluster in
+                        Annotation("", coordinate: cluster.coordinate) {
+                            MapClusterPinView(cluster: cluster) {
+                                handleClusterTap(cluster)
+                            }
                         }
                     }
                 }
@@ -89,6 +94,7 @@ struct MapView: View {
             viewModel.onMapTabBecameActive()
         }
         .task(id: "\(feedViewModel.sessionGeneration):\(viewModel.countryFilter ?? "all")") {
+            guard showsClips else { return }
             await feedViewModel.loadMapClips(country: viewModel.countryFilter)
         }
         .task {
@@ -181,7 +187,9 @@ struct MapView: View {
                 if friendLocations != nil {
                     sharingButton
                 }
-                filtersMenu
+                if showsClips {
+                    filtersMenu
+                }
             }
 
             if friendLocations?.sharing == true, friendLocations?.located == false {
@@ -195,7 +203,7 @@ struct MapView: View {
                     .accessibilityIdentifier("map.friendsEmpty")
             }
 
-            if visibleClips.isEmpty, !allClips.isEmpty {
+            if showsClips, visibleClips.isEmpty, !allClips.isEmpty {
                 Text("No clips in this area")
                     .floatingStatusPill()
                     .accessibilityIdentifier("map.nearMeEmpty")

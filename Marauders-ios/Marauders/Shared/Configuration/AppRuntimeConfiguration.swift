@@ -11,6 +11,15 @@ enum AppRuntimeConfiguration {
         ProcessInfo.processInfo.arguments.contains("UITEST")
     }
 
+    /// Whether the Map tab shows clips: the video and photo pins, the country filter that narrows them and the "No clips in
+    /// this area" note. They are hidden for now: the map shows only the viewer and the mutual followers who share their
+    /// location. Nothing is removed (the pins, the clustering, the filter and the map's clip loading stay in the code), and
+    /// UI tests still show the pins so they keep covering the player the pins open; a test that covers the hidden map
+    /// launches with `UITEST_HIDE_MAP_CLIPS`. To bring the clips back, return `true`.
+    static var showsMapClips: Bool {
+        isUITesting && !ProcessInfo.processInfo.arguments.contains("UITEST_HIDE_MAP_CLIPS")
+    }
+
     /// Whether the feed offers comments. They are hidden for now: outside UI tests the feed has no Comments
     /// button, so nothing opens the sheet. Nothing is removed (the sheet, the Worker's routes and the saved
     /// comments stay), and UI tests still show the button so they keep covering the feature. To bring comments

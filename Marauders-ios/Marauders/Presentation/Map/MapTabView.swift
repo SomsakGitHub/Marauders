@@ -11,6 +11,8 @@ struct MapTabView: View {
     let onOpenClipInFeed: (UUID) async -> Void
     let onOpenProfile: (String) -> Void
     let friendLocations: FriendLocationsViewModel?
+    /// Whether the map shows clip pins (`AppRuntimeConfiguration.showsMapClips`).
+    let showsClips: Bool
 
     let onSignIn: () -> Void
 
@@ -23,13 +25,15 @@ struct MapTabView: View {
         onSignIn: @escaping () -> Void = {},
         onOpenClipInFeed: @escaping (UUID) async -> Void,
         onOpenProfile: @escaping (String) -> Void = { _ in },
-        friendLocations: FriendLocationsViewModel? = nil
+        friendLocations: FriendLocationsViewModel? = nil,
+        showsClips: Bool = true
     ) {
         self.authViewModel = authViewModel
         self.feedViewModel = feedViewModel
         self.onOpenClipInFeed = onOpenClipInFeed
         self.onOpenProfile = onOpenProfile
         self.friendLocations = friendLocations
+        self.showsClips = showsClips
         self.onSignIn = onSignIn
         _mapViewModel = State(initialValue: MapViewModel(reportUserLocation: reportUserLocation))
     }
@@ -49,7 +53,8 @@ struct MapTabView: View {
                             Task { await onOpenClipInFeed(videoID) }
                         },
                         onOpenProfile: onOpenProfile,
-                        friendLocations: friendLocations
+                        friendLocations: friendLocations,
+                        showsClips: showsClips
                     )
                 } else {
                     MapLocationRequiredView(viewModel: mapViewModel, friendLocations: friendLocations)

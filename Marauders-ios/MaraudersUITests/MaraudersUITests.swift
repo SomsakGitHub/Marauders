@@ -202,6 +202,24 @@ final class MaraudersUITests: XCTestCase {
         )
     }
 
+    /// What the shipped app shows: the Map tab has no video or photo pins and no country filter, only the map and its own
+    /// buttons (`AppRuntimeConfiguration.showsMapClips`). The other map tests launch without the flag and see the pins.
+    @MainActor
+    func testTheMapShowsNoClipsWhenTheyAreHidden() throws {
+        let app = launchApp(extraArguments: ["UITEST_HIDE_MAP_CLIPS"])
+
+        let mapTab = app.tabBars.buttons["Map"]
+        XCTAssertTrue(mapTab.waitForExistence(timeout: 15))
+        mapTab.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["map.root"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["map.currentLocation"].waitForExistence(timeout: 15), app.debugDescription)
+        // The fixture's pins appear within a second or two of the tab opening when they are shown.
+        XCTAssertFalse(app.buttons["map.clipPin"].firstMatch.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertFalse(app.buttons["map.filters"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["map.nearMeEmpty"].exists)
+    }
+
     @MainActor
     func testMapClipAuthorOpensPublicProfile() throws {
         let app = launchApp()

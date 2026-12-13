@@ -66,7 +66,8 @@ struct ContentView: View {
                     await coordinator.openClipInFeed(videoID: videoID)
                 },
                 onOpenProfile: { router.openPublicProfile(handle: $0) },
-                friendLocations: friendLocationsViewModel
+                friendLocations: friendLocationsViewModel,
+                showsClips: AppRuntimeConfiguration.showsMapClips
             )
             .tabItem {
                 Label("Map", systemImage: symbol(.map))
