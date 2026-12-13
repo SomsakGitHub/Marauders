@@ -249,7 +249,8 @@ final class AppDependencyContainer {
             resolveLocationSharingRepository = locationSharingRepository
         } else if AppRuntimeConfiguration.isUITesting {
             // The rejected-session UI tests too: the check at launch would end their session before what they test.
-            resolveLocationSharingRepository = UITestLocationSharingRepository(follows: uiTestFollows)
+            resolveLocationSharingRepository = UITestLocationSharingRepository(
+                follows: uiTestFollows, friendIsFarAway: AppRuntimeConfiguration.uiTestFriendIsFarAway)
         } else {
             resolveLocationSharingRepository = DefaultLocationSharingRepository(
                 apiClient: LocationSharingAPIClient(client: transport, authorization: apiAuthorization)

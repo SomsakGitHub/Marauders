@@ -29,6 +29,9 @@ struct MapView: View {
     @State private var searchText = ""
     @State private var isConfirmingSharing = false
     @State private var sharingError: String?
+    /// The locate button asked for a location fix: it centers the map on the viewer alone, where a fix that comes as the tab
+    /// opens shows the friends too.
+    @State private var isLocatingViewer = false
     /// How often the map asks again where mutual followers are while it is on screen.
     private static let friendsRefreshInterval: Duration = .seconds(60)
 
@@ -91,6 +94,7 @@ struct MapView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map.root")
         .onAppear {
+            isLocatingViewer = false
             viewModel.onMapTabBecameActive()
         }
         .task(id: "\(feedViewModel.sessionGeneration):\(viewModel.countryFilter ?? "all")") {
@@ -158,7 +162,17 @@ struct MapView: View {
             MapCountryFilterSheet(selection: $viewModel.countryFilter)
         }
         .onChange(of: viewModel.cameraCenterGeneration) { _, _ in
-            applyNearMeCamera()
+            if isLocatingViewer {
+                isLocatingViewer = false
+                applyNearMeCamera()
+            } else {
+                applyOverviewCamera()
+            }
+        }
+        .onChange(of: friendLocations?.friends ?? []) { old, new in
+            // The first friends to show, as the map opens or as the viewer turns sharing on: bring them into view.
+            guard old.isEmpty, !new.isEmpty else { return }
+            applyOverviewCamera()
         }
         .alert("Location Access Off", isPresented: $viewModel.showLocationDeniedAlert) {
             Button("Open Settings") {
@@ -283,6 +297,7 @@ struct MapView: View {
 
     private var locateButton: some View {
         Button {
+            isLocatingViewer = true
             applyNearMeCamera()
             viewModel.currentLocationButtonTapped()
         } label: {
@@ -315,6 +330,17 @@ struct MapView: View {
     private func applyNearMeCamera() {
         guard let user = viewModel.userCoordinate else { return }
         position = .region(MapClipProximity.region(centeredOn: user))
+    }
+
+    /// The viewer and their friends in one view, so no friend is off the edge; with no friend to show, the near-me region.
+    private func applyOverviewCamera() {
+        guard let user = viewModel.userCoordinate else { return }
+        let friends = (friendLocations?.friends ?? []).map(\.coordinate)
+        guard let region = MapOverviewRegion.region(viewer: user, friends: friends) else {
+            applyNearMeCamera()
+            return
+        }
+        position = .region(region)
     }
 
     private static let defaultRegion = MKCoordinateRegion(

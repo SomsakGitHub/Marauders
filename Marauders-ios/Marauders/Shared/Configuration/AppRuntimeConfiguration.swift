@@ -61,6 +61,12 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_PICKED_PHOTOS")
     }
 
+    /// Whether the UI-test friend `@traveler` is about 50 km from the viewer, far outside the view the map opens on, instead of
+    /// about 2 km. Only a UI test that covers the map framing its friends launches with `UITEST_FAR_FRIEND`.
+    static var uiTestFriendIsFarAway: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_FAR_FRIEND")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

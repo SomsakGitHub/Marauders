@@ -1371,6 +1371,57 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(waitUntilLabel(share, is: "Share location"), app.debugDescription)
     }
 
+    /// Follows `@traveler` from the feed, opens the Map tab and turns location sharing on, in a world where the friend is
+    /// about 50 km away (`UITEST_FAR_FRIEND`), far outside the 5 km the map opens on. Answers the share button.
+    @MainActor
+    private func shareLocationWithAFriendFarAway(_ app: XCUIApplication) -> XCUIElement {
+        let follow = app.buttons["feed.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 15), app.debugDescription)
+        follow.tap()
+        XCTAssertTrue(waitUntilGone(follow), app.debugDescription)
+
+        app.tabBars.buttons["Map"].tap()
+        let share = app.descendants(matching: .any)["map.shareLocation"]
+        XCTAssertTrue(share.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilHittable(share), app.debugDescription)
+        share.tap()
+        let confirm = app.alerts.buttons["Share location"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        confirm.tap()
+        return share
+    }
+
+    /// A friend who is far from the viewer is on screen as soon as they show: the map frames the viewer and the friends
+    /// together instead of staying on the 5 km around the viewer, where the friend would be off the edge.
+    @MainActor
+    func testAFriendFarAwayIsInViewAsSoonAsTheyShowOnTheMap() throws {
+        let app = launchApp(extraArguments: ["UITEST_FAR_FRIEND"])
+        _ = shareLocationWithAFriendFarAway(app)
+
+        let friend = app.descendants(matching: .any)["map.friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// Each time the Map tab opens the friends are in view, however far they are. The locate button is the other way to
+    /// frame the map: it centers on the viewer alone, which is what its name says, so a friend far away is off the edge.
+    @MainActor
+    func testTheMapOpensWithAFriendFarAwayInView() throws {
+        let app = launchApp(extraArguments: ["UITEST_FAR_FRIEND"])
+        _ = shareLocationWithAFriendFarAway(app)
+        let friend = app.descendants(matching: .any)["map.friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+
+        let locate = app.buttons["map.currentLocation"]
+        XCTAssertTrue(waitUntilHittable(locate), app.debugDescription)
+        locate.tap()
+        XCTAssertTrue(waitUntilGone(friend), "the locate button centers on the viewer alone: \(app.debugDescription)")
+
+        app.tabBars.buttons["Feed"].tap()
+        XCTAssertTrue(app.buttons["feed.avatar"].waitForExistence(timeout: 15), app.debugDescription)
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), "the friend is in view as the tab opens: \(app.debugDescription)")
+    }
+
     /// Sharing alone shows nobody: only someone the viewer follows who follows them back can appear.
     @MainActor
     func testSharingWithoutAMutualFollowShowsNobody() throws {
