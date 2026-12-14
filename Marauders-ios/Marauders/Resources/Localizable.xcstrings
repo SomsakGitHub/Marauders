@@ -1706,6 +1706,16 @@
         }
       }
     },
+    "Last seen %@" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เห็นล่าสุด %@"
+          }
+        }
+      }
+    },
     "less" : {
       "localizations" : {
         "th" : {

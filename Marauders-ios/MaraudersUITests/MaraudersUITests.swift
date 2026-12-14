@@ -1355,6 +1355,8 @@ final class MaraudersUITests: XCTestCase {
         confirm.tap()
 
         XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(
+            friend.label.contains("Last seen"), "a friend who reported 5 minutes ago is live: \(friend.label)")
         XCTAssertTrue(waitUntilLabel(share, is: "Sharing location"), app.debugDescription)
         attachFeedScreenshot(app, name: "map-mutual-follower")
         friend.tap()
@@ -1371,10 +1373,11 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(waitUntilLabel(share, is: "Share location"), app.debugDescription)
     }
 
-    /// Follows `@traveler` from the feed, opens the Map tab and turns location sharing on, in a world where the friend is
-    /// about 50 km away (`UITEST_FAR_FRIEND`), far outside the 5 km the map opens on. Answers the share button.
+    /// Follows `@traveler` from the feed, opens the Map tab and turns location sharing on, so the friend shows. What the
+    /// friend is like comes from the launch arguments: about 50 km away with `UITEST_FAR_FRIEND` (far outside the 5 km
+    /// the map opens on), or last seen hours ago with `UITEST_STALE_FRIEND`. Answers the share button.
     @MainActor
-    private func shareLocationWithAFriendFarAway(_ app: XCUIApplication) -> XCUIElement {
+    private func followTheFriendAndShareLocation(_ app: XCUIApplication) -> XCUIElement {
         let follow = app.buttons["feed.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 15), app.debugDescription)
         follow.tap()
@@ -1396,7 +1399,7 @@ final class MaraudersUITests: XCTestCase {
     @MainActor
     func testAFriendFarAwayIsInViewAsSoonAsTheyShowOnTheMap() throws {
         let app = launchApp(extraArguments: ["UITEST_FAR_FRIEND"])
-        _ = shareLocationWithAFriendFarAway(app)
+        _ = followTheFriendAndShareLocation(app)
 
         let friend = app.descendants(matching: .any)["map.friend"]
         XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
@@ -1407,7 +1410,7 @@ final class MaraudersUITests: XCTestCase {
     @MainActor
     func testTheMapOpensWithAFriendFarAwayInView() throws {
         let app = launchApp(extraArguments: ["UITEST_FAR_FRIEND"])
-        _ = shareLocationWithAFriendFarAway(app)
+        _ = followTheFriendAndShareLocation(app)
         let friend = app.descendants(matching: .any)["map.friend"]
         XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
 
@@ -1420,6 +1423,21 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(app.buttons["feed.avatar"].waitForExistence(timeout: 15), app.debugDescription)
         app.tabBars.buttons["Map"].tap()
         XCTAssertTrue(friend.waitForExistence(timeout: 10), "the friend is in view as the tab opens: \(app.debugDescription)")
+    }
+
+    /// A friend whose iPhone last reported hours ago (`UITEST_STALE_FRIEND`) is the last place they were seen, not a
+    /// live position, and the pin says so in words: the colour of its ring alone would tell VoiceOver nothing. A friend
+    /// who reported 5 minutes ago says nothing of the kind (`testSharingLocationShowsAMutualFollowerOnTheMap`).
+    @MainActor
+    func testAFriendWhoReportedHoursAgoIsLastSeenAndNotLive() throws {
+        let app = launchApp(extraArguments: ["UITEST_STALE_FRIEND"])
+        _ = followTheFriendAndShareLocation(app)
+
+        let friend = app.descendants(matching: .any)["map.friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(
+            friend.label.contains("Last seen"), "a pin 3 hours old says it is the last place seen: \(friend.label)")
+        attachFeedScreenshot(app, name: "map-friend-last-seen")
     }
 
     /// Sharing alone shows nobody: only someone the viewer follows who follows them back can appear.

@@ -67,6 +67,13 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_FAR_FRIEND")
     }
 
+    /// Whether the UI-test friend `@traveler` last reported 3 hours ago instead of 5 minutes ago, so their pin is the
+    /// last place they were seen and not a live position. Only a UI test that covers the pin's freshness launches with
+    /// `UITEST_STALE_FRIEND`.
+    static var uiTestFriendIsStale: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_STALE_FRIEND")
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }
