@@ -120,9 +120,50 @@ struct FetchFeedUseCaseTests {
 
         #expect(page.hasMore)
     }
+
+    @Test func executeForwardsTheSex() async throws {
+        let repository = SexRecordingRepository()
+
+        _ = try await FetchFeedUseCase(repository: repository).execute(sex: .female)
+
+        #expect(repository.sexes == [.female])
+    }
+
+    @Test func executeSendsNoSexByDefaultAndTheMapNeverDoes() async throws {
+        let repository = SexRecordingRepository()
+        let useCase = FetchFeedUseCase(repository: repository)
+
+        _ = try await useCase.execute()
+        _ = try await useCase.executeMap()
+
+        #expect(repository.sexes == [nil, nil])
+    }
+
+    @Test func aRepositoryThatDoesNotFilterStillAnswersWhenAskedWithASex() async throws {
+        let page = try await FetchFeedUseCase(repository: OnlyTheBasicMethod()).execute(sex: .female)
+
+        #expect(page.hasMore)
+    }
 }
 
 /// A repository with the one method every double had until the feed took a seed: asked with a seed, it answers anyway.
 private struct OnlyTheBasicMethod: FeedRepository {
     func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage { FeedPage(items: [], hasMore: true) }
+}
+
+/// A repository that notes the sex of every feed request, which `RecordingFeedRepository` does not (it stops at the
+/// position). The shorter methods forward to the longest one, so each request, the map's too, is noted once.
+private final class SexRecordingRepository: FeedRepository, @unchecked Sendable {
+    private(set) var sexes: [ProfileSex?] = []
+
+    func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage {
+        try await fetchFeed(limit: limit, cursor: cursor, country: nil, sex: nil, seed: nil, position: nil)
+    }
+
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
+        sexes.append(sex)
+        return FeedPage(items: [], hasMore: false)
+    }
 }

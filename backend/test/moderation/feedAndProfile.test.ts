@@ -73,8 +73,12 @@ describe("GET /v1/feed and GET /v1/map/clips: the hidden rule", () => {
           const feed = feedStatement();
           assertHiddenRule(feed, { viewer, reports: "clip" });
           // The text check cannot see which placeholder is which, so the whole array is pinned: the country twice, the
-          // cursor when there is one, the viewer in each of the rule's three places, and the page size last.
-          assert.deepEqual(feed.values, cursor === null ? ["TH", "TH", viewer, viewer, viewer, 2] : ["TH", "TH", cursor, viewer, viewer, viewer, 2]);
+          // author's sex twice (null: the request names none, and the map never reads one), the cursor when there is one, the
+          // viewer in each of the rule's three places, and the page size last.
+          assert.deepEqual(
+            feed.values,
+            cursor === null ? ["TH", "TH", null, null, viewer, viewer, viewer, 2] : ["TH", "TH", null, null, cursor, viewer, viewer, viewer, 2],
+          );
           // And so are the columns each place compares: the clip's owner in both directions of a block, the viewer's own report.
           const sql = folded(feed.text);
           assert.match(sql, blockRule("v.owner_user_id"));

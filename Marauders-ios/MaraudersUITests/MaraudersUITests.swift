@@ -1842,6 +1842,299 @@ final class MaraudersUITests: XCTestCase {
             "the paused glyph shows on the photo page: \(app.debugDescription)", file: file, line: line)
     }
 
+    // MARK: - Feed filter
+
+    // The fixture feed has one clip, by @traveler, who is from Thailand and shows Female: the UI tests' repository answers
+    // it for All, for Female and for Thailand, and with an empty page for any other sex or country, as the Worker would.
+    // The clip is on screen while its rail's Like button is.
+
+    /// The Feed's sex button narrows the posts to the ones whose author shows that sex. Male leaves nothing, so the
+    /// screen says so, keeps both buttons and offers Show all; Show all brings the clip back, and Female keeps it.
+    @MainActor
+    func testTheFeedSexFilterShowsOnlyThePostsWhoseAuthorMatches() throws {
+        let app = launchApp()
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let filter = app.buttons["feed.sexFilter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(filter.label, "Filter by sex")
+        XCTAssertEqual(filter.value as? String, "All")
+
+        chooseFromMore(app, button: "feed.sexFilter", identifier: "feed.sexFilter.male", label: "Male")
+        XCTAssertTrue(waitUntilValue(filter, is: "Male"), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(like), "the clip of a woman is on the feed under Male: \(app.debugDescription)")
+        let noMatch = app.staticTexts["feed.noMatch"]
+        XCTAssertTrue(noMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(noMatch.label, "No posts match this filter")
+        XCTAssertFalse(
+            app.staticTexts["No clips to show yet"].exists, "a filter that matches nothing is not an empty feed")
+        XCTAssertTrue(waitUntilHittable(filter), "the sex button is covered: \(app.debugDescription)")
+        XCTAssertTrue(
+            waitUntilHittable(app.buttons["feed.countryFilter"]),
+            "the country button is covered: \(app.debugDescription)")
+        attachFeedScreenshot(app, name: "feed-sex-filter-no-match")
+
+        let showAll = app.buttons["feed.showAll"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 5), app.debugDescription)
+        showAll.tap()
+        XCTAssertTrue(
+            like.waitForExistence(timeout: 15), "Show all did not bring the clip back: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilValue(filter, is: "All"), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(noMatch), app.debugDescription)
+
+        chooseFromMore(app, button: "feed.sexFilter", identifier: "feed.sexFilter.female", label: "Female")
+        XCTAssertTrue(waitUntilValue(filter, is: "Female"), app.debugDescription)
+        XCTAssertTrue(
+            like.waitForExistence(timeout: 15), "the clip of a woman left under Female: \(app.debugDescription)")
+        XCTAssertFalse(noMatch.exists, app.debugDescription)
+    }
+
+    /// The Feed's country button opens the list of countries and narrows the posts to the one chosen: Japan has none of
+    /// the fixture's, Thailand has the clip, and All countries brings back the ordinary feed.
+    @MainActor
+    func testTheFeedCountryFilterNarrowsThePosts() throws {
+        let app = launchApp()
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let country = app.buttons["feed.countryFilter"]
+        XCTAssertTrue(country.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(country.label, "Filter by country")
+        XCTAssertEqual(country.value as? String, "All countries")
+
+        chooseFeedCountry(app, searching: "Japan", code: "JP")
+        XCTAssertTrue(waitUntilValue(country, is: "Japan"), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilGone(like), "the clip of a Thai author is on the feed under Japan: \(app.debugDescription)")
+        XCTAssertTrue(app.staticTexts["feed.noMatch"].waitForExistence(timeout: 10), app.debugDescription)
+
+        chooseFeedCountry(app, searching: "Thailand", code: "TH")
+        XCTAssertTrue(waitUntilValue(country, is: "Thailand"), app.debugDescription)
+        XCTAssertTrue(
+            like.waitForExistence(timeout: 15), "the clip is not back under Thailand: \(app.debugDescription)")
+        XCTAssertFalse(app.staticTexts["feed.noMatch"].exists, app.debugDescription)
+
+        openFeedCountries(app)
+        let all = app.buttons["feed.country.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5), app.debugDescription)
+        all.tap()
+        XCTAssertTrue(waitUntilValue(country, is: "All countries"), app.debugDescription)
+        XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    /// The two filters together are an AND: a woman's clip is on the feed with Thailand and not with Japan, whichever
+    /// of the two is chosen last, and Show all takes both off at once.
+    @MainActor
+    func testTheTwoFeedFiltersWorkTogether() throws {
+        let app = launchApp()
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let sex = app.buttons["feed.sexFilter"]
+        let country = app.buttons["feed.countryFilter"]
+        XCTAssertTrue(sex.waitForExistence(timeout: 10), app.debugDescription)
+
+        chooseFromMore(app, button: "feed.sexFilter", identifier: "feed.sexFilter.female", label: "Female")
+        XCTAssertTrue(waitUntilValue(sex, is: "Female"), app.debugDescription)
+        chooseFeedCountry(app, searching: "Japan", code: "JP")
+        XCTAssertTrue(waitUntilValue(country, is: "Japan"), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(like), "Female with Japan shows a post: \(app.debugDescription)")
+        XCTAssertTrue(app.staticTexts["feed.noMatch"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(sex.value as? String, "Female", "choosing a country changed the sex filter")
+
+        chooseFeedCountry(app, searching: "Thailand", code: "TH")
+        XCTAssertTrue(waitUntilValue(country, is: "Thailand"), app.debugDescription)
+        XCTAssertTrue(like.waitForExistence(timeout: 15), "Female with Thailand shows nothing: \(app.debugDescription)")
+        XCTAssertEqual(sex.value as? String, "Female", app.debugDescription)
+
+        chooseFromMore(app, button: "feed.sexFilter", identifier: "feed.sexFilter.male", label: "Male")
+        XCTAssertTrue(waitUntilValue(sex, is: "Male"), app.debugDescription)
+        // The empty answer only shows once the reload has ended empty, so the clip's absence is not just the spinner.
+        XCTAssertTrue(
+            app.staticTexts["feed.noMatch"].waitForExistence(timeout: 10),
+            "Male with Thailand shows a post: \(app.debugDescription)")
+        XCTAssertFalse(like.exists, app.debugDescription)
+        XCTAssertEqual(country.value as? String, "Thailand", "choosing a sex changed the country filter")
+
+        // Show all takes both filters off with one press.
+        let showAll = app.buttons["feed.showAll"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 5), app.debugDescription)
+        showAll.tap()
+        XCTAssertTrue(
+            like.waitForExistence(timeout: 15), "Show all did not bring the clip back: \(app.debugDescription)")
+        XCTAssertTrue(waitUntilValue(sex, is: "All"), app.debugDescription)
+        XCTAssertTrue(waitUntilValue(country, is: "All countries"), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["feed.noMatch"].exists, app.debugDescription)
+    }
+
+    /// The list of countries holds the clip while it is open, as the comments do, and the clip plays again when the list
+    /// closes. The paused glyph is the only sign of the player's state the screen gives.
+    @MainActor
+    func testTheCountryListHoldsTheClipAndItPlaysAgainWhenTheListCloses() throws {
+        let app = launchApp()
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let paused = app.descendants(matching: .any)["feed.pausedIndicator"]
+        XCTAssertTrue(waitUntilGone(paused), "the clip does not play at launch: \(app.debugDescription)")
+
+        openFeedCountries(app)
+        XCTAssertTrue(
+            paused.waitForExistence(timeout: 5), "the clip plays under the list of countries: \(app.debugDescription)")
+
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(waitUntilGone(app.descendants(matching: .any)["feed.country.list"]), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilGone(paused), "the clip did not play again when the list closed: \(app.debugDescription)")
+    }
+
+    /// The list of countries, opened while a filtered page is still out (`UITEST_SLOW_FILTERED_FEED` answers it 8 s
+    /// late), is the same list once the page has landed under it (the text typed in its search is still there), and the
+    /// first post of the new page plays when the list closes: an empty list was all there was when the list opened, so
+    /// the clip it held is the one that has to start.
+    @MainActor
+    func testACountryListOpenedWhileTheFilteredPageIsOutStaysOpenAndTheClipPlaysWhenItCloses() throws {
+        let app = launchApp(extraArguments: ["UITEST_SLOW_FILTERED_FEED"])
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let paused = app.descendants(matching: .any)["feed.pausedIndicator"]
+        let list = app.descendants(matching: .any)["feed.country.list"]
+
+        let requested = chooseFemaleWithTheAnswerHeldBack(app)
+        XCTAssertTrue(waitUntilGone(like, timeout: 3), "the reload did not start: \(app.debugDescription)")
+        app.buttons["feed.countryFilter"].tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
+        // The order this test is about: the list is open before the page lands. Under the list the feed can still be
+        // queried, so no clip there means the reload is still out.
+        assertTheFilteredPageIsStillOut(app, since: requested, opened: "the list of countries")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        search.tap()
+        search.typeText("Thai")
+
+        // The thing under test is what the landing of the page does, so here, and only here, a fixed wait is right.
+        waitPastTheLanding(since: requested)
+        XCTAssertTrue(like.exists, "the filtered page has not landed after the wait: \(app.debugDescription)")
+        XCTAssertTrue(
+            paused.exists, "the clip of the new page is not held under the list: \(app.debugDescription)")
+        XCTAssertTrue(list.exists, "the landing closed the list of countries: \(app.debugDescription)")
+        XCTAssertEqual(
+            search.value as? String, "Thai",
+            "the list is not the one that was opened (its search lost its text): \(app.debugDescription)")
+
+        // While the search is active its own close button stands where the list's Cancel is: end the search first.
+        let endSearch = app.buttons["close"]
+        XCTAssertTrue(endSearch.waitForExistence(timeout: 5), app.debugDescription)
+        endSearch.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(list.exists, "ending the search closed the list: \(app.debugDescription)")
+        cancel.tap()
+        XCTAssertTrue(waitUntilGone(list), app.debugDescription)
+        XCTAssertTrue(
+            waitUntilGone(paused),
+            "the first post of the new page did not play when the list closed: \(app.debugDescription)")
+        XCTAssertTrue(like.exists, app.debugDescription)
+    }
+
+    /// The sex menu, opened while a filtered page is still out (`UITEST_SLOW_FILTERED_FEED` answers it 8 s late), stays
+    /// open when the page lands: the landing must not rebuild the button the menu hangs on.
+    @MainActor
+    func testTheSexMenuStaysOpenWhenTheFilteredPageLands() throws {
+        let app = launchApp(extraArguments: ["UITEST_SLOW_FILTERED_FEED"])
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 20), app.debugDescription)
+        let all = sexMenuItem(app, identifier: "feed.sexFilter.all", label: "All")
+
+        let requested = chooseFemaleWithTheAnswerHeldBack(app)
+        XCTAssertTrue(waitUntilGone(like, timeout: 3), "the reload did not start: \(app.debugDescription)")
+        app.buttons["feed.sexFilter"].tap()
+        XCTAssertTrue(all.waitForExistence(timeout: 10), app.debugDescription)
+        // The order this test is about: the menu is open before the page lands.
+        assertTheFilteredPageIsStillOut(app, since: requested, opened: "the sex menu")
+
+        // The thing under test is what the landing of the page does, so here, and only here, a fixed wait is right.
+        waitPastTheLanding(since: requested)
+        XCTAssertTrue(all.exists, "the landing of the filtered page closed the sex menu: \(app.debugDescription)")
+        XCTAssertTrue(like.exists, "the filtered page has not landed after the wait: \(app.debugDescription)")
+
+        // Female again changes nothing and closes the menu.
+        sexMenuItem(app, identifier: "feed.sexFilter.female", label: "Female").tap()
+        XCTAssertTrue(waitUntilGone(all), app.debugDescription)
+        XCTAssertEqual(app.buttons["feed.sexFilter"].value as? String, "Female", app.debugDescription)
+        XCTAssertTrue(like.exists, app.debugDescription)
+    }
+
+    /// Chooses Female from the Feed's sex menu with the filtered answer held back by `UITEST_SLOW_FILTERED_FEED`, and
+    /// returns the moment just before the tap: the answer cannot land before that moment plus the 8 s the hook waits.
+    @MainActor
+    private func chooseFemaleWithTheAnswerHeldBack(_ app: XCUIApplication) -> Date {
+        let sex = app.buttons["feed.sexFilter"]
+        XCTAssertTrue(waitUntilHittable(sex), app.debugDescription)
+        sex.tap()
+        let female = sexMenuItem(app, identifier: "feed.sexFilter.female", label: "Female")
+        XCTAssertTrue(female.waitForExistence(timeout: 10), app.debugDescription)
+        let requested = Date()
+        female.tap()
+        return requested
+    }
+
+    /// How long `UITEST_SLOW_FILTERED_FEED` holds a filtered answer back.
+    private static let filteredAnswerDelay: TimeInterval = 8
+
+    /// Fails loudly unless the filtered page is still out: no clip on the feed, and at least a second less time gone
+    /// since the filter was chosen than `UITEST_SLOW_FILTERED_FEED` holds the answer back. A tap can wait for the app to
+    /// be idle, so without this check a slow run could open the control only after the page landed and prove nothing.
+    @MainActor
+    private func assertTheFilteredPageIsStillOut(
+        _ app: XCUIApplication, since requested: Date, opened control: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let elapsed = Date().timeIntervalSince(requested)
+        XCTAssertLessThan(
+            elapsed, Self.filteredAnswerDelay - 1,
+            "\(control) opened \(elapsed) s after the filter was chosen, too late to be sure the page was still out",
+            file: file, line: line)
+        XCTAssertFalse(
+            app.buttons["feed.like"].exists,
+            "the filtered page had already landed when \(control) opened: \(app.debugDescription)", file: file,
+            line: line)
+    }
+
+    /// Waits until the filtered answer chosen at `requested` has been on screen for about 2 seconds.
+    @MainActor
+    private func waitPastTheLanding(since requested: Date) {
+        pause(max(0.1, Self.filteredAnswerDelay + 2 - Date().timeIntervalSince(requested)))
+    }
+
+    /// An item of the Feed's sex menu, by its identifier, or by its English label where XCUITest does not expose the
+    /// identifier of a menu item.
+    @MainActor
+    private func sexMenuItem(_ app: XCUIApplication, identifier: String, label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)).firstMatch
+    }
+
+    /// Opens the Feed's list of countries from its button, and waits for the list.
+    @MainActor
+    private func openFeedCountries(_ app: XCUIApplication) {
+        let button = app.buttons["feed.countryFilter"]
+        XCTAssertTrue(waitUntilHittable(button), app.debugDescription)
+        button.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["feed.country.list"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// Picks `code` from the Feed's list of countries. The list is long, so it is searched for `name` first.
+    @MainActor
+    private func chooseFeedCountry(_ app: XCUIApplication, searching name: String, code: String) {
+        openFeedCountries(app)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        search.tap()
+        search.typeText(name)
+        let row = app.buttons["feed.country.\(code)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        // The row's centre is not on its flag, its name or its tick: the whole row has to take the tap.
+        row.tap()
+    }
+
     // MARK: - Report and block
 
     /// The banner that tells the viewer what a report or a block did. It can exist in two hosts at once (the feed under

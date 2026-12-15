@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { FeedValidationError, assertHttpsStreamUrl, type ViewerPosition } from "../validation";
+import { FeedValidationError, assertHttpsStreamUrl, type Sex, type ViewerPosition } from "../validation";
 
 type FeedRow = {
   id: string;
@@ -83,6 +83,16 @@ export const FEED_NEAR: FeedNear = { leadCount: 5, ringsKm: [5, 10, 20], minLike
  * subqueries are not filtered, and the cursor's own place in the order is read without the rule: a clip the viewer hid
  * is still a place to page from.
  *
+ * The page can be narrowed by who wrote the post: `country` is the author's `app_users.country` and `sex` the author's
+ * `app_users.sex`, each null for no filter, and both together are an AND. The rule is that **a filtered feed is the
+ * ordinary feed computed over the matching posts alone**: each predicate sits in the WHERE that holds the hidden rule,
+ * before the ORDER BY and the LIMIT, so every page but the last stays full, the cursor never skips or repeats a matching
+ * post, and a post that is filtered out takes no place in any order. An author with no sex (or no country), the viewer's
+ * own posts too, is on the feed only while that filter is null. The three orders write the predicates where each reads the
+ * author: newest first beside `u.country`; ranked in the outer WHERE on the derived table `s`, which for that selects
+ * `u.sex` as it does `u.country`; nearest first in the innermost WHERE, below the lead slots' window (see the last
+ * paragraph). The values are only bound, never logged, and `sex` is the last parameter, so every earlier call stays valid.
+ *
  * With a `seed` the page is a weighted shuffle instead of newest first (`FEED_RANK` has the numbers; with a position too the
  * order is by distance, see the last paragraph). Every post gets
  * the score `-ln(u) / w` and a page is cut from the ascending order of that score, then of the id: `u` is a number
@@ -108,13 +118,14 @@ export const FEED_NEAR: FeedNear = { leadCount: 5, ringsKm: [5, 10, 20], minLike
  * so two launches from one place show one order until a like or a post changes it. The page is cut from one total order,
  * `(lead slot, dist_key, recent_key, id)`: the slot is 1 to `leadCount` for a lead and `leadCount + 1` for everybody else,
  * so keyset paging holds for any page size. The leads are numbered by a window function over the posts the viewer can see,
- * so the hidden rule and the country filter sit in the innermost WHERE, below the window: a post the viewer hid takes no
- * slot and no place. The cursor's slot is read from the same window (`max(...) OVER ()`), so a cursor that is no longer a
- * lead, or that the viewer hid, pages as an ordinary post; its distance and its age are read from `feed_videos` alone with
- * the page's own expressions, and a deleted cursor gives an empty page. The distance is measured only for a post that has
- * both coordinates (`greatest()` ignores a NULL, so a post with one coordinate would read as distance 0) and clamps the
- * arguments of `sqrt` and `asin`: rounding can push either past its range, and one such row would fail every page. Without
- * a position, without a seed or with a lead count of 0 nothing above applies and the statements are the ones before it.
+ * so the hidden rule, the country filter and the sex filter sit in the innermost WHERE, below the window: a post the viewer
+ * hid, or the filters leave out, takes no slot and no place. The cursor's slot is read from the same window
+ * (`max(...) OVER ()`), so a cursor that is no longer a lead, or that the viewer hid, pages as an ordinary post; its
+ * distance and its age are read from `feed_videos` alone with the page's own expressions, and a deleted cursor gives an
+ * empty page. The distance is measured only for a post that has both coordinates (`greatest()` ignores a NULL, so a post
+ * with one coordinate would read as distance 0) and clamps the arguments of `sqrt` and `asin`: rounding can push either
+ * past its range, and one such row would fail every page. Without a position, without a seed or with a lead count of 0
+ * nothing above applies and the statements are the ones before it.
  */
 export async function listFeedVideos(
   databaseUrl: string,
@@ -126,6 +137,7 @@ export async function listFeedVideos(
   now: Date = new Date(),
   position: ViewerPosition | null = null,
   near: FeedNear = FEED_NEAR,
+  sex: Sex | null = null,
 ): Promise<FeedItemJson[]> {
   const sql = neon(databaseUrl);
 
@@ -161,6 +173,7 @@ export async function listFeedVideos(
                     FROM feed_videos v
                     LEFT JOIN app_users u ON u.id = v.owner_user_id
                     WHERE (${country}::text IS NULL OR u.country = ${country})
+                      AND (${sex}::text IS NULL OR u.sex = ${sex})
                       AND NOT EXISTS (SELECT 1 FROM user_blocks b
                         WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
                           OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
@@ -199,6 +212,7 @@ export async function listFeedVideos(
                     FROM feed_videos v
                     LEFT JOIN app_users u ON u.id = v.owner_user_id
                     WHERE (${country}::text IS NULL OR u.country = ${country})
+                      AND (${sex}::text IS NULL OR u.sex = ${sex})
                       AND NOT EXISTS (SELECT 1 FROM user_blocks b
                         WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
                           OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
@@ -219,7 +233,7 @@ export async function listFeedVideos(
       ? await sql`
           SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count
           FROM (
-            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country, u.sex,
               (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
               (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
               -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
@@ -230,6 +244,7 @@ export async function listFeedVideos(
             LEFT JOIN app_users u ON u.id = v.owner_user_id
           ) s
           WHERE (${country}::text IS NULL OR s.country = ${country})
+            AND (${sex}::text IS NULL OR s.sex = ${sex})
             AND (s.rank_key, s.id) > (
               SELECT -ln(((('x' || substr(md5(k.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
                 / ( (1 + ${newBoost}::float8 * power(0.5::float8, least(greatest(0::float8, extract(epoch FROM (${clock}::timestamptz - k.created_at))::float8) / 3600.0 / ${newHalfLifeHours}::float8, 60::float8)))
@@ -249,7 +264,7 @@ export async function listFeedVideos(
       : await sql`
           SELECT s.id, s.stream_url, s.latitude, s.longitude, s.author_name, s.avatar_url, s.caption, s.audio_assessment, s.photo_urls, s.country, s.like_count, s.comment_count
           FROM (
-            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country,
+            SELECT v.id, v.stream_url, v.latitude, v.longitude, v.owner_user_id, COALESCE(u.handle, v.author_name) AS author_name, u.avatar_url, v.caption, v.audio_assessment, v.photo_urls, u.country, u.sex,
               (SELECT count(*) FROM video_likes l WHERE l.video_id = v.id)::int AS like_count,
               (SELECT count(*) FROM comments c WHERE c.video_id = v.id)::int AS comment_count,
               -ln(((('x' || substr(md5(v.id::text || ':' || ${seed}::text), 1, 13))::bit(52)::bigint)::float8 + 0.5) / 4503599627370496.0)
@@ -260,6 +275,7 @@ export async function listFeedVideos(
             LEFT JOIN app_users u ON u.id = v.owner_user_id
           ) s
           WHERE (${country}::text IS NULL OR s.country = ${country})
+            AND (${sex}::text IS NULL OR s.sex = ${sex})
             AND NOT EXISTS (SELECT 1 FROM user_blocks b
               WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = s.owner_user_id)
                 OR (b.blocker_user_id = s.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))
@@ -280,6 +296,7 @@ export async function listFeedVideos(
         FROM feed_videos v
         LEFT JOIN app_users u ON u.id = v.owner_user_id
         WHERE (${country}::text IS NULL OR u.country = ${country})
+          AND (${sex}::text IS NULL OR u.sex = ${sex})
           AND (v.sort_order, v.created_at, v.id) < (
             SELECT sort_order, created_at, id FROM feed_videos WHERE id = ${cursor}::uuid
           )
@@ -298,6 +315,7 @@ export async function listFeedVideos(
         FROM feed_videos v
         LEFT JOIN app_users u ON u.id = v.owner_user_id
         WHERE (${country}::text IS NULL OR u.country = ${country})
+          AND (${sex}::text IS NULL OR u.sex = ${sex})
           AND NOT EXISTS (SELECT 1 FROM user_blocks b
             WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = v.owner_user_id)
               OR (b.blocker_user_id = v.owner_user_id AND b.blocked_user_id = ${viewerId}::uuid))

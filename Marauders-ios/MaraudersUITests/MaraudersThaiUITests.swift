@@ -277,6 +277,60 @@ final class MaraudersThaiUITests: XCTestCase {
         add(look)
     }
 
+    /// The Feed's two filter buttons read Thai and can be reached at the largest text size, clear of the rail, and so
+    /// do the answer of a filter that leaves nothing and its Show all button. The fixture clip is a woman's, so Male
+    /// leaves nothing.
+    @MainActor
+    func testTheFeedFilterControlsAreThaiAndReachableAtTheLargestTextSize() throws {
+        let app = launchInThai(extraArguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+
+        let sex = app.buttons["feed.sexFilter"]
+        let country = app.buttons["feed.countryFilter"]
+        XCTAssertTrue(sex.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(country.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(sex.isHittable, app.debugDescription)
+        XCTAssertTrue(country.isHittable, app.debugDescription)
+        assertLabelIsThai(sex, "the sex filter button", not: "Filter by sex")
+        assertValueIsThai(sex, "the sex filter's choice", not: "All")
+        assertLabelIsThai(country, "the country filter button", not: "Filter by country")
+        assertValueIsThai(country, "the country filter's choice", not: "All countries")
+
+        // Both are inside the screen, the sex button first and the country button at the far right, above the rail.
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(screen.contains(sex.frame), "\(sex.frame) is not inside \(screen)")
+        XCTAssertTrue(screen.contains(country.frame), "\(country.frame) is not inside \(screen)")
+        XCTAssertLessThan(sex.frame.maxX, country.frame.minX, "the sex button is not to the left of the country button")
+        let like = app.buttons["feed.like"]
+        XCTAssertTrue(like.waitForExistence(timeout: 15), app.debugDescription)
+        // The rail's capsule starts 16 pt above its Like button.
+        XCTAssertLessThan(
+            country.frame.maxY, like.frame.minY - 16, "the buttons run into the rail: \(app.debugDescription)")
+
+        sex.tap()
+        let male = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "feed.sexFilter.male", "ชาย")
+        ).firstMatch
+        XCTAssertTrue(male.waitForExistence(timeout: 10), app.debugDescription)
+        male.tap()
+
+        assertLabelIsThai(
+            app.staticTexts["feed.noMatch"], "the answer of a filter that leaves nothing",
+            not: "No posts match this filter")
+        let showAll = app.buttons["feed.showAll"]
+        assertLabelIsThai(showAll, "Show all", not: "Show all")
+        XCTAssertTrue(showAll.isHittable, app.debugDescription)
+        XCTAssertEqual(sex.value as? String, "ชาย", app.debugDescription)
+        XCTAssertTrue(sex.isHittable, "the sex button is covered by the answer: \(app.debugDescription)")
+        XCTAssertTrue(country.isHittable, "the country button is covered by the answer: \(app.debugDescription)")
+
+        let look = XCTAttachment(screenshot: app.screenshot())
+        look.name = "feed-filter-thai-largest-text"
+        look.lifetime = .keepAlways
+        add(look)
+    }
+
     // MARK: - Helpers
 
     @MainActor

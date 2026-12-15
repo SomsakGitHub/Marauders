@@ -1066,6 +1066,33 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.videos.isEmpty)
     }
 
+    /// The upload hands its new post to `placeFirst`, and the viewer may have chosen a filter while it finished. The post
+    /// may not match that filter, and a post that does not match must not be on the screen, the viewer's own new upload
+    /// included: a filtered list is left alone, and nothing is asked for. With no filter on the post goes first again.
+    @Test func placeFirstLeavesAFilteredListAlone() async {
+        let ordinary = [clipAt("a"), clipAt("b")]
+        let women = [clipAt("w1"), clipAt("w2")]
+        let x = clipAt("x")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: ordinary, hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+        repository.result = .success(FeedPage(items: women, hasMore: false))
+        await viewModel.setSexFilter(.female)
+        #expect(viewModel.videos == women)
+        let requestsBefore = repository.fetchCount
+
+        viewModel.placeFirst(x)
+
+        #expect(viewModel.videos == women, "a post the filter may not allow was put on the filtered list")
+        #expect(repository.fetchCount == requestsBefore, "placing a post asks for nothing")
+
+        repository.result = .success(FeedPage(items: ordinary, hasMore: false))
+        await viewModel.clearFilters()
+        viewModel.placeFirst(x)
+
+        #expect(viewModel.videos == [x] + ordinary, "with no filter on the post goes first, as it always did")
+    }
+
     // MARK: A page of posts the feed already holds
 
     /// The order can move between two pages (an unfollow, a deleted post, the hour), and the page after the last post the
@@ -1135,6 +1162,528 @@ struct VideoFeedViewModelTests {
         #expect(viewModel.videos.map(\.id) == [a.id, b.id])
         #expect(repository.requestedCursors.count == 1 + 5, "the reload, then five requests for one swipe")
     }
+
+    // MARK: The filters of the feed: the sex and the country of a post's author
+
+    /// Runs `call`, which makes one feed request, answers that request with `page` and waits for the call to finish.
+    private func answeringItsRequest(
+        _ page: FeedPage, of repository: HeldFeedRepository, during call: @escaping @MainActor () async -> Void
+    ) async {
+        let index = repository.requests.count
+        let running = Task { @MainActor in await call() }
+        await repository.waitForRequests(index + 1)
+        repository.answer(index, with: page)
+        await running.value
+    }
+
+    /// A choice loads the first page again, with the seed and the position of the launch so that the order is the ordinary
+    /// one, and while that page is out the old list is gone and the spinner shows.
+    @Test(.timeLimit(.minutes(1)))
+    func choosingASexEmptiesTheFeedAndReloadsItWithTheSameSeedAndPosition() async {
+        let ordinary = [clipAt("a"), clipAt("b")]
+        let women = [clipAt("w")]
+        let position = ViewerPosition(latitude: 13.76, longitude: 100.5)
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 }, launchPosition: { position })
+        await answeringItsRequest(FeedPage(items: ordinary, hasMore: false), of: repository) {
+            await viewModel.loadIfNeeded()
+        }
+        #expect(viewModel.videos == ordinary)
+
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(2)
+
+        #expect(viewModel.videos.isEmpty, "the posts of the old filter are gone while the new first page is out")
+        #expect(viewModel.loadState == .loading)
+        #expect(viewModel.sexFilter == .female)
+        #expect(viewModel.countryFilter == nil)
+        #expect(viewModel.isFiltering)
+        #expect(repository.requests.count == 2)
+        #expect(
+            repository.requests.last
+                == HeldFeedRepository.Request(
+                    cursor: nil, country: nil, sex: .female, seed: 1234, position: position))
+
+        repository.answer(1, with: FeedPage(items: women, hasMore: false))
+        await choice.value
+        #expect(viewModel.videos == women)
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    @Test func choosingACountryAndASexAsksForBoth() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clipAt("a")], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 })
+        await viewModel.reload()
+
+        await viewModel.setCountryFilter("TH")
+        await viewModel.setSexFilter(.female)
+
+        #expect(repository.countries == [nil, "TH", "TH"])
+        #expect(repository.sexes == [nil, nil, .female])
+        #expect(repository.cursors == [nil, nil, nil])
+        #expect(repository.seeds == [1234, 1234, 1234])
+        #expect(viewModel.countryFilter == "TH")
+        #expect(viewModel.sexFilter == .female)
+        #expect(viewModel.isFiltering)
+    }
+
+    /// Every page of a filtered feed is cut from the filtered feed: the next page and the head sync ask with the filters
+    /// that are on, as the reload does.
+    @Test func theNextPageAndTheHeadSyncCarryTheFilters() async {
+        let a = clipAt("a")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [a], hasMore: true)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 })
+        await viewModel.reload()
+        await viewModel.setSexFilter(.female)
+        await viewModel.setCountryFilter("TH")
+
+        await viewModel.loadMoreIfNearEnd(currentIndex: 0)
+        await viewModel.syncHeadWithServer()
+
+        #expect(repository.cursors == [nil, nil, nil, a.id, nil], "reload, two choices, next page, head")
+        #expect(repository.sexes == [nil, .female, .female, .female, .female])
+        #expect(repository.countries == [nil, nil, "TH", "TH", "TH"])
+        #expect(repository.seeds == [1234, 1234, 1234, 1234, 1234])
+    }
+
+    /// The first page of the ordinary feed is still on its way when the viewer chooses a sex. The page of the choice comes
+    /// back first, and the ordinary page that comes back after it is not the feed that is on.
+    @Test(.timeLimit(.minutes(1)))
+    func aPageOfTheOldFilterThatArrivesLateIsDropped() async {
+        let ordinary = clipAt("ordinary")
+        let woman = clipAt("woman")
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        let load = Task { await viewModel.reload() }
+        await repository.waitForRequests(1)
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(2)
+        repository.answer(1, with: FeedPage(items: [woman], hasMore: false))
+        await choice.value
+        #expect(viewModel.videos == [woman])
+
+        repository.answer(0, with: FeedPage(items: [ordinary], hasMore: false))
+        await load.value
+
+        #expect(viewModel.videos == [woman], "a post of another filter is on the screen")
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.sexFilter == .female)
+    }
+
+    /// Two choices in a row, with the page of each still out: the feed ends on the last choice whichever page comes back
+    /// first, and the page of the first choice is not on the screen even for a moment.
+    @Test(.timeLimit(.minutes(1)))
+    func twoQuickChoicesEndOnTheLastOne() async {
+        for firstPageComesFirst in [true, false] {
+            let woman = clipAt("woman")
+            let man = clipAt("man")
+            let repository = HeldFeedRepository()
+            let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+            await answeringItsRequest(FeedPage(items: [clipAt("ordinary")], hasMore: false), of: repository) {
+                await viewModel.reload()
+            }
+            let first = Task { await viewModel.setSexFilter(.female) }
+            await repository.waitForRequests(2)
+            let second = Task { await viewModel.setSexFilter(.male) }
+            await repository.waitForRequests(3)
+
+            if firstPageComesFirst {
+                repository.answer(1, with: FeedPage(items: [woman], hasMore: false))
+                await first.value
+                #expect(viewModel.videos.isEmpty, "the first choice's page is on the screen while the second is out")
+                #expect(viewModel.loadState == .loading)
+                repository.answer(2, with: FeedPage(items: [man], hasMore: false))
+            } else {
+                repository.answer(2, with: FeedPage(items: [man], hasMore: false))
+                await second.value
+                repository.answer(1, with: FeedPage(items: [woman], hasMore: false))
+            }
+            await first.value
+            await second.value
+
+            #expect(viewModel.videos == [man], "the last choice wins (first page first: \(firstPageComesFirst))")
+            #expect(viewModel.sexFilter == .male)
+            #expect(viewModel.loadState == .loaded)
+        }
+    }
+
+    /// A next page of the ordinary feed is out when the viewer chooses a sex. Once the filtered feed is up and has a next
+    /// page out of its own, the old one comes back: it adds nothing, and it does not end the loading of the page that is
+    /// still out (`loadNextPage` only lets go of its flags when it is the current one).
+    @Test(.timeLimit(.minutes(1)))
+    func aNextPageOfTheOldFilterThatArrivesLateIsDropped() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let c = clipAt("c")
+        let f1 = clipAt("f1")
+        let f2 = clipAt("f2")
+        let f3 = clipAt("f3")
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), seedProvider: { 1234 })
+        await answeringItsRequest(FeedPage(items: [a, b], hasMore: true), of: repository) {
+            await viewModel.reload()
+        }
+        let oldNextPage = Task { await viewModel.loadMoreIfNearEnd(currentIndex: 1) }
+        await repository.waitForRequests(2)
+        #expect(repository.requests.last?.cursor == b.id)
+        #expect(viewModel.isLoadingMore)
+
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(3)
+        repository.answer(2, with: FeedPage(items: [f1, f2], hasMore: true))
+        await choice.value
+        #expect(viewModel.videos == [f1, f2])
+        #expect(!viewModel.isLoadingMore, "the reload has let go of the old page")
+
+        let newNextPage = Task { await viewModel.loadMoreIfNearEnd(currentIndex: 1) }
+        await repository.waitForRequests(4)
+        #expect(
+            repository.requests.last
+                == HeldFeedRepository.Request(
+                    cursor: f2.id, country: nil, sex: .female, seed: 1234, position: nil))
+        #expect(viewModel.isLoadingMore)
+
+        repository.answer(1, with: FeedPage(items: [c], hasMore: false))
+        await oldNextPage.value
+        #expect(viewModel.videos == [f1, f2], "a post of the old filter was added to the filtered feed")
+        #expect(viewModel.isLoadingMore, "the old page ended the loading of the next page of the new filter")
+
+        repository.answer(3, with: FeedPage(items: [f3], hasMore: false))
+        await newNextPage.value
+        #expect(viewModel.videos == [f1, f2, f3])
+        #expect(!viewModel.isLoadingMore)
+    }
+
+    /// A head sync of the ordinary feed is out when the viewer chooses a sex. Its page, which comes back after the page
+    /// of the choice, is not merged into the filtered feed.
+    @Test(.timeLimit(.minutes(1)))
+    func aHeadSyncOfTheOldFilterThatArrivesLateIsDropped() async {
+        let a = clipAt("a")
+        let b = clipAt("b")
+        let fresh = clipAt("fresh")
+        let woman = clipAt("woman")
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await answeringItsRequest(FeedPage(items: [a, b], hasMore: false), of: repository) {
+            await viewModel.reload()
+        }
+        let sync = Task { await viewModel.syncHeadWithServer() }
+        await repository.waitForRequests(2)
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(3)
+        repository.answer(2, with: FeedPage(items: [woman], hasMore: false))
+        await choice.value
+        #expect(viewModel.videos == [woman])
+
+        repository.answer(1, with: FeedPage(items: [fresh, a, b], hasMore: false))
+        await sync.value
+
+        #expect(viewModel.videos == [woman], "the head of the old filter was merged into the filtered feed")
+        #expect(viewModel.sexFilter == .female)
+    }
+
+    /// The buttons exist as soon as the saved clips are on screen, while the refresh that follows a cached start is still
+    /// out. A choice made then is not undone by that refresh.
+    @Test(.timeLimit(.minutes(1)))
+    func aCachedStartRefreshThatArrivesAfterAFilterWasChosenIsDropped() async throws {
+        let cached = clipAt("cached")
+        let fresh = clipAt("fresh")
+        let woman = clipAt("woman")
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(
+            fetchFeed: FetchFeedUseCase(repository: repository), startupCache: FillRecordingCache(saved: [cached]))
+        await viewModel.loadIfNeeded()
+        await repository.waitForRequests(1)
+        #expect(viewModel.videos == [cached])
+        #expect(viewModel.hasLoadedFirstPage, "the saved clips are a first page: the buttons are up")
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(2)
+        repository.answer(1, with: FeedPage(items: [woman], hasMore: false))
+        await choice.value
+        #expect(viewModel.videos == [woman])
+
+        repository.answer(0, with: FeedPage(items: [fresh, cached], hasMore: false))
+        // The refresh runs in a task of its own that nothing waits for: give it its turn.
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(viewModel.videos == [woman], "the refresh of the ordinary feed was merged into the filtered feed")
+    }
+
+    @Test func choosingTheSameValueTwiceMakesNoSecondRequest() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clipAt("a")], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        // All, when it is All already.
+        await viewModel.setSexFilter(nil)
+        await viewModel.setCountryFilter(nil)
+        #expect(repository.fetchCount == 1)
+
+        await viewModel.setSexFilter(.female)
+        await viewModel.setSexFilter(.female)
+        #expect(repository.fetchCount == 2)
+
+        await viewModel.setCountryFilter("TH")
+        await viewModel.setCountryFilter("TH")
+        #expect(repository.fetchCount == 3)
+
+        await viewModel.setSexFilter(nil)
+        await viewModel.setSexFilter(nil)
+        #expect(repository.fetchCount == 4)
+        #expect(repository.sexes == [nil, .female, .female, nil])
+        #expect(viewModel.videos.count == 1, "a choice that changes nothing leaves the feed as it is")
+    }
+
+    /// "Show all" brings the ordinary feed back with one request, however many filters were on, and asks for nothing when
+    /// none is.
+    @Test func clearFiltersShowsEverythingAgainAndDoesNothingWhenNoneIsOn() async throws {
+        let ordinary = [clipAt("a"), clipAt("b")]
+        let filtered = [clipAt("f")]
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: ordinary, hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+
+        await viewModel.clearFilters()
+        #expect(repository.fetchCount == 1, "no filter is on: nothing to ask for")
+        #expect(viewModel.videos == ordinary)
+
+        repository.result = .success(FeedPage(items: filtered, hasMore: false))
+        await viewModel.setSexFilter(.female)
+        await viewModel.setCountryFilter("TH")
+        #expect(repository.fetchCount == 3)
+        #expect(viewModel.videos == filtered)
+
+        repository.result = .success(FeedPage(items: ordinary, hasMore: false))
+        await viewModel.clearFilters()
+
+        #expect(repository.fetchCount == 4, "both filters are cleared with one request, not one each")
+        let lastSex = try #require(repository.sexes.last)
+        let lastCountry = try #require(repository.countries.last)
+        #expect(lastSex == nil)
+        #expect(lastCountry == nil)
+        #expect(viewModel.sexFilter == nil)
+        #expect(viewModel.countryFilter == nil)
+        #expect(!viewModel.isFiltering)
+        #expect(viewModel.videos == ordinary)
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    /// Another viewer starts from All, as a new launch does: a sign-in or sign-out resets the model, and the load that
+    /// follows asks for the ordinary feed.
+    @Test func aSessionChangeClearsTheFilters() async throws {
+        let ordinary = [clipAt("a")]
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: ordinary, hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+        await viewModel.setSexFilter(.female)
+        await viewModel.setCountryFilter("TH")
+        #expect(viewModel.isFiltering)
+
+        viewModel.resetForSessionChange()
+
+        #expect(viewModel.sexFilter == nil)
+        #expect(viewModel.countryFilter == nil)
+        #expect(!viewModel.isFiltering)
+        #expect(viewModel.videos.isEmpty)
+
+        // The way the app does it: one task that resets the model and loads the new viewer's feed.
+        let other = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await other.reload()
+        await other.setSexFilter(.male)
+        await other.setCountryFilter("FR")
+        #expect(other.isFiltering)
+        let requestsBefore = repository.fetchCount
+
+        await other.restartForSessionChange().value
+
+        #expect(!other.isFiltering)
+        #expect(repository.fetchCount == requestsBefore + 1, "the new session loads its feed once")
+        let lastSex = try #require(repository.sexes.last)
+        let lastCountry = try #require(repository.countries.last)
+        #expect(lastSex == nil)
+        #expect(lastCountry == nil)
+        #expect(other.videos == ordinary)
+    }
+
+    @Test func aFilterThatMatchesNothingEndsLoadedAndEmptyWithTheFilterOn() async {
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clipAt("a")], hasMore: true)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+        repository.result = .success(FeedPage(items: [], hasMore: false))
+
+        await viewModel.setSexFilter(.female)
+
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.loadState == .loaded, "an empty answer is an answer: neither the spinner nor the error")
+        #expect(viewModel.sexFilter == .female)
+        #expect(viewModel.isFiltering)
+        #expect(viewModel.hasLoadedFirstPage)
+    }
+
+    /// The two buttons are up from the first page on, whatever happens to the list under a filter.
+    @Test(.timeLimit(.minutes(1)))
+    func theFirstPageLatchSurvivesFiltersAndReloadsAndResetsWithTheSession() async {
+        let repository = HeldFeedRepository()
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        #expect(!viewModel.hasLoadedFirstPage)
+        let load = Task { await viewModel.loadIfNeeded() }
+        await repository.waitForRequests(1)
+        #expect(!viewModel.hasLoadedFirstPage, "the first page is still out")
+        repository.answer(0, with: FeedPage(items: [clipAt("a")], hasMore: false))
+        await load.value
+        #expect(viewModel.hasLoadedFirstPage)
+
+        // A filtered reload is out: the list is empty and the spinner shows, and the buttons stay.
+        let choice = Task { await viewModel.setSexFilter(.female) }
+        await repository.waitForRequests(2)
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.loadState == .loading)
+        #expect(viewModel.hasLoadedFirstPage)
+
+        // Back to All while it is out: no filter is on any more, and the buttons stay.
+        let back = Task { await viewModel.setSexFilter(nil) }
+        await repository.waitForRequests(3)
+        #expect(!viewModel.isFiltering)
+        #expect(viewModel.hasLoadedFirstPage)
+        repository.answer(1, with: FeedPage(items: [clipAt("w")], hasMore: false))
+        repository.answer(2, with: FeedPage(items: [clipAt("b")], hasMore: false))
+        await choice.value
+        await back.value
+        #expect(viewModel.hasLoadedFirstPage)
+
+        // A filtered reload that failed: the buttons stay, so the filter can be changed.
+        let failing = Task { await viewModel.setCountryFilter("TH") }
+        await repository.waitForRequests(4)
+        repository.fail(3, with: StubError.feedFailed)
+        await failing.value
+        #expect(viewModel.loadState == .failed("feed failed"))
+        #expect(viewModel.hasLoadedFirstPage)
+
+        viewModel.resetForSessionChange()
+        #expect(!viewModel.hasLoadedFirstPage)
+    }
+
+    /// The error screen's "Try again" calls `reload()`: it asks with the filter that is on, which a failure does not lift.
+    @Test func aFailedFilteredReloadKeepsTheFilterForTryAgain() async {
+        let woman = clipAt("woman")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [clipAt("a")], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+        repository.result = .failure(StubError.feedFailed)
+
+        await viewModel.setSexFilter(.female)
+
+        #expect(viewModel.loadState == .failed("feed failed"))
+        #expect(viewModel.videos.isEmpty)
+        #expect(viewModel.sexFilter == .female)
+        #expect(viewModel.isFiltering)
+
+        repository.result = .success(FeedPage(items: [woman], hasMore: false))
+        await viewModel.reload()
+
+        #expect(repository.sexes == [nil, .female, .female])
+        #expect(viewModel.videos == [woman])
+        #expect(viewModel.loadState == .loaded)
+    }
+
+    /// The saved clips are the launch's feed, which is never filtered: while a filter is on nothing is saved, and the
+    /// session's one fill is still there for the unfiltered feed the viewer comes back to. The saved clips are read once,
+    /// by the first load, and not for a choice.
+    @Test(.timeLimit(.minutes(1)))
+    func noClipIsSavedForTheNextLaunchWhileAFilterIsOn() async throws {
+        let ordinary = (0..<3).map { clipAt("ordinary\($0)") }
+        let filtered = (0..<3).map { clipAt("filtered\($0)") }
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: ordinary, hasMore: false)))
+        let cache = FillRecordingCache()
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), startupCache: cache)
+        await viewModel.loadIfNeeded()
+        repository.result = .success(FeedPage(items: filtered, hasMore: false))
+        await viewModel.setSexFilter(.female)
+        #expect(viewModel.videos == filtered)
+
+        viewModel.prepareStartupCache(currentIndex: 0)
+
+        repository.result = .success(FeedPage(items: ordinary, hasMore: false))
+        await viewModel.clearFilters()
+        #expect(viewModel.videos == ordinary)
+        viewModel.prepareStartupCache(currentIndex: 0)
+        // The fill waits a few seconds after playback starts.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while cache.storeCount == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(cache.storeCount == 1)
+        #expect(cache.stored == Array(ordinary.dropFirst()), "what was saved is the unfiltered feed's next two clips")
+        #expect(cache.readCount == 1, "only the first load reads the saved clips")
+    }
+
+    /// A first load has no filter on, so the saved clips answer it as they always did.
+    @Test func theStartupCacheStillAnswersAnUnfilteredFirstLoad() async throws {
+        let cached = clipAt("cached")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [cached], hasMore: false)))
+        let cache = FillRecordingCache(saved: [cached])
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository), startupCache: cache)
+
+        await viewModel.loadIfNeeded()
+
+        #expect(viewModel.restoredStartupCache)
+        #expect(viewModel.videos == [cached])
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.hasLoadedFirstPage, "the saved clips are a first page: the buttons are up")
+        #expect(!viewModel.isFiltering)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while repository.fetchCount == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(repository.sexes == [nil], "the refresh that follows is the ordinary feed")
+        #expect(repository.countries == [nil])
+    }
+
+    /// No log line says which sex or which country is chosen. The log is shared with every suite that runs at the same
+    /// time, and some of those log feed URLs with `country=TH`, so this reads only what the feed's own categories wrote
+    /// after the test began, and looks for the country as a word of its own.
+    @Test(.timeLimit(.minutes(1)))
+    func noLogLineNamesTheFilter() async throws {
+        let marker = clipAt("logged")
+        let repository = RecordingFeedRepository(result: .success(FeedPage(items: [marker], hasMore: false)))
+        let viewModel = VideoFeedViewModel(fetchFeed: FetchFeedUseCase(repository: repository))
+        await viewModel.reload()
+        let knownBefore = Set(AppLogStore.shared.entries.map(\.id))
+
+        await viewModel.setSexFilter(.female)
+        await viewModel.setCountryFilter("TH")
+        await viewModel.setSexFilter(nil)
+        let knownBeforeLastReload = Set(AppLogStore.shared.entries.map(\.id))
+        await viewModel.clearFilters()
+
+        // `AppLog` writes from a task of its own, in the order of the calls: once the line of the last reload of this
+        // test is in the log, every line of the choices before it is too. Only this test's feed holds `marker`, and only
+        // a line that was not there before the last reload can be that reload's, whatever other suites wrote meanwhile
+        // and however many older lines the shared log has let go.
+        let lastReloadLogged = {
+            AppLogStore.shared.entries.contains {
+                !knownBeforeLastReload.contains($0.id) && $0.message.contains(marker.id.uuidString)
+            }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !lastReloadLogged() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(lastReloadLogged(), "the last choice's reload never reached the log")
+
+        let written = AppLogStore.shared.entries.filter {
+            !knownBefore.contains($0.id) && ($0.category == "feed" || $0.category == "startup.cache")
+        }
+        #expect(written.contains { $0.message.contains("filter changed") }, "a choice is logged, without its value")
+        let namesTheSex = written.contains { $0.message.range(of: "female", options: .caseInsensitive) != nil }
+        let namesTheCountry = written.contains {
+            $0.message.range(of: #"\bTH\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        #expect(!namesTheSex, "a log line says which sex is chosen")
+        #expect(!namesTheCountry, "a log line says which country is chosen")
+    }
 }
 
 /// A repository that answers each cursor with a page of its own, and remembers which cursors it was asked for.
@@ -1147,5 +1696,83 @@ private final class ScriptedPagesRepository: FeedRepository, @unchecked Sendable
     func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage {
         requestedCursors.append(cursor)
         return pages[cursor] ?? FeedPage(items: [], hasMore: false)
+    }
+}
+
+/// A feed repository that answers no request by itself: a request stays out until the test answers it, so a test can have
+/// the page of one filter on its way while the viewer chooses another. It notes what each request carried, in order.
+private final class HeldFeedRepository: FeedRepository, @unchecked Sendable {
+    struct Request: Equatable {
+        let cursor: UUID?
+        let country: String?
+        let sex: ProfileSex?
+        let seed: UInt32?
+        let position: ViewerPosition?
+    }
+
+    /// `fetchFeed` runs off the main actor while the tests read and answer from it, so both fields are only touched under
+    /// `lock`.
+    private let lock = NSLock()
+    private var storedRequests: [Request] = []
+    private var held: [Int: CheckedContinuation<FeedPage, Error>] = [:]
+
+    var requests: [Request] { lock.withLock { storedRequests } }
+
+    func fetchFeed(limit: Int, cursor: UUID?) async throws -> FeedPage {
+        try await fetchFeed(limit: limit, cursor: cursor, country: nil, sex: nil, seed: nil, position: nil)
+    }
+
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.withLock {
+                held[storedRequests.count] = continuation
+                storedRequests.append(
+                    Request(cursor: cursor, country: country, sex: sex, seed: seed, position: position))
+            }
+        }
+    }
+
+    /// Waits, without a clock to hang on, until `count` requests have been made, answered or not, and fails the test if
+    /// they are not made within 5 seconds.
+    func waitForRequests(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while requests.count < count && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        let made = requests.count
+        if made < count {
+            Issue.record(
+                "waited 5 s for \(count) feed requests, and only \(made) were made", sourceLocation: sourceLocation)
+        }
+    }
+
+    func answer(_ index: Int, with page: FeedPage) {
+        lock.withLock { held.removeValue(forKey: index) }?.resume(returning: page)
+    }
+
+    func fail(_ index: Int, with error: Error) {
+        lock.withLock { held.removeValue(forKey: index) }?.resume(throwing: error)
+    }
+}
+
+/// A startup cache that remembers how often it was read and what it was told to store.
+private final class FillRecordingCache: FeedStartupCaching, @unchecked Sendable {
+    private let saved: [FeedVideo]
+    private(set) var readCount = 0
+    private(set) var stored: [FeedVideo] = []
+    private(set) var storeCount = 0
+
+    init(saved: [FeedVideo] = []) { self.saved = saved }
+
+    func cachedVideos() async -> [FeedVideo] {
+        readCount += 1
+        return saved
+    }
+
+    func store(_ videos: [FeedVideo]) async {
+        stored = videos
+        storeCount += 1
     }
 }

@@ -20,6 +20,12 @@ protocol FeedRepository: Sendable {
     /// shuffle. `nil` asks for the shuffle alone.
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
         -> FeedPage
+
+    /// `sex` keeps only the posts of authors who show that sex on their profile. `nil` asks for every author, those who
+    /// show none included.
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage
 }
 
 extension FeedRepository {
@@ -42,5 +48,13 @@ extension FeedRepository {
         -> FeedPage
     {
         try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed)
+    }
+
+    /// Default: ignore the sex, as the position above (stubs that do not filter; the UI tests' repository implements
+    /// this overload itself and filters its fixture by the sex and the country).
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed, position: position)
     }
 }

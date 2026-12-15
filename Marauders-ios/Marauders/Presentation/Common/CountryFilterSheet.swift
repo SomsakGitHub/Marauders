@@ -1,18 +1,26 @@
 //
-//  MapCountryFilterSheet.swift
+//  CountryFilterSheet.swift
 //  Marauders
 //
 
 import SwiftUI
 
-/// Lets the user pick which country's posts appear on the map (`nil` = all).
-struct MapCountryFilterSheet: View {
+/// Lets the user pick the country a filter narrows the posts to (`nil` = all): the Map's filter and the Feed's each
+/// show it, with an identifier prefix of their own for their rows.
+struct CountryFilterSheet: View {
     @Binding var selection: String?
+    /// What every identifier of the sheet begins with: `<prefix>.list`, `<prefix>.all` and `<prefix>.<country code>`.
+    let identifierPrefix: String
     @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
 
     private let countries = CountryCatalog.all()
+
+    init(selection: Binding<String?>, identifierPrefix: String = "map.country") {
+        _selection = selection
+        self.identifierPrefix = identifierPrefix
+    }
 
     var body: some View {
         NavigationStack {
@@ -28,9 +36,10 @@ struct MapCountryFilterSheet: View {
                             Image(systemName: "checkmark").foregroundStyle(.tint)
                         }
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("map.country.all")
+                .accessibilityIdentifier("\(identifierPrefix).all")
 
                 ForEach(filteredCountries) { country in
                     Button {
@@ -46,9 +55,10 @@ struct MapCountryFilterSheet: View {
                                 Image(systemName: "checkmark").foregroundStyle(.tint)
                             }
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("map.country.\(country.code)")
+                    .accessibilityIdentifier("\(identifierPrefix).\(country.code)")
                 }
             }
             .searchable(text: $query, prompt: "Search country")
@@ -59,7 +69,7 @@ struct MapCountryFilterSheet: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .accessibilityIdentifier("map.country.list")
+            .accessibilityIdentifier("\(identifierPrefix).list")
         }
     }
 

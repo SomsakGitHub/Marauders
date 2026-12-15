@@ -46,11 +46,13 @@ const ORDER = "ORDER BY s\\.rank_key, s\\.id";
 const COLUMNS = ["id", "stream_url", "latitude", "longitude", "author_name", "avatar_url", "caption", "audio_assessment", "photo_urls", "country", "like_count", "comment_count"];
 // The nine placeholders of one SCORE expression, in the order the SQL writes them.
 const score = (viewer: string | null) => [SEED, FEED_RANK.newBoost, CLOCK, FEED_RANK.newHalfLifeHours, FEED_RANK.likeBoost, CLOCK, FEED_RANK.followBoost, viewer, CLOCK];
-// What the two statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW).
+// What the two statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW), which names no sex:
+// the score of the page, the country twice, the author's sex twice (null), and for a page after a cursor the cursor's own
+// score and its id, then the viewer in the rule's three places and the page size.
 const valuesOf = (viewer: string | null, cursor: string | null) =>
   cursor === null
-    ? [...score(viewer), "TH", "TH", viewer, viewer, viewer, 2]
-    : [...score(viewer), "TH", "TH", ...score(viewer), cursor, viewer, viewer, viewer, 2];
+    ? [...score(viewer), "TH", "TH", null, null, viewer, viewer, viewer, 2]
+    : [...score(viewer), "TH", "TH", null, null, ...score(viewer), cursor, viewer, viewer, viewer, 2];
 
 /** The two kinds of viewer the rule tells apart: an account, and a guest, whose viewer is null. */
 const VIEWERS: { who: string; viewer: string | null }[] = [

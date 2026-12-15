@@ -31,8 +31,10 @@ final class AppCoordinator {
     }
 
     /// Reloads the feed, which now includes the viewer's own clips, puts the new clip first (a ranked page may not hold
-    /// it, or hold it lower down) and brings it into view. A feed that did not load has no list for it to lead.
+    /// it, or hold it lower down) and brings it into view. A feed that did not load has no list for it to lead. The
+    /// filters are cleared first: a new clip put first on a filtered feed would be a post the filter does not allow.
     func handleUploadCompleted(uploaded: FeedVideo? = nil) async {
+        await feedViewModel.clearFilters()
         await feedViewModel.reload()
         if let uploaded {
             feedViewModel.placeFirst(uploaded)
@@ -44,7 +46,10 @@ final class AppCoordinator {
         AppLog.info("app", "coordinator: upload complete → feed tab")
     }
 
+    /// Shows a clip chosen elsewhere (a map pin) in the feed. The filters are cleared first, since the clip may be one
+    /// the filter leaves out, and the viewer asked for it.
     func openClipInFeed(videoID: UUID) async {
+        await feedViewModel.clearFilters()
         let found = await feedViewModel.ensureVideoLoaded(videoID: videoID)
         if found {
             feedViewModel.requestFocus(on: videoID)

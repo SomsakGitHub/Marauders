@@ -559,6 +559,99 @@ struct FeedAPIClientTests {
         #expect(Self.queryValue("seed", in: request) == "123")
         #expect(request?.value(forHTTPHeaderField: "X-Viewer-Position") == nil)
     }
+
+    // MARK: The author's sex filter
+
+    /// The sex travels in a header, like the position: the URL is logged, and no log line says which sex was chosen.
+    @Test func fetchFeedSendsTheAuthorSexAsAHeaderAndNeverInTheURL() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(sex: .female) }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(request?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == "female")
+        #expect(request?.url?.absoluteString.contains("sex") == false)
+        #expect(request?.url?.absoluteString.contains("female") == false)
+    }
+
+    @Test func fetchFeedSendsNoSexHeaderUnlessItIsGiven() async throws {
+        let plain = try await requestSent { try await $0.fetchFeed() }
+        #expect(plain?.url?.path == "/v1/feed")
+        #expect(plain?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == nil)
+        // The other filters of the feed do not bring it along.
+        let others = try await requestSent {
+            try await $0.fetchFeed(country: "th", seed: 7, position: ViewerPosition(latitude: 13.76, longitude: 100.5))
+        }
+        #expect(others?.url?.path == "/v1/feed")
+        #expect(others?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == nil)
+    }
+
+    @Test func theMapNeverSendsTheSexHeader() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(country: "th", sex: .female, forMap: true) }
+        #expect(request?.url?.path == "/v1/map/clips")
+        #expect(request?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == nil)
+    }
+
+    @Test func aSexAndACountryTravelTogether() async throws {
+        let request = try await requestSent { try await $0.fetchFeed(country: "th", sex: .male) }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(Self.queryValue("country", in: request) == "TH")
+        #expect(request?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == "male")
+    }
+
+    /// The repository is the way the sex gets from the view model to the client; a default that dropped it would leave
+    /// every test above green and the feed unfiltered.
+    @Test func theRepositoryPassesTheSexOnToTheWorker() async throws {
+        let request = try await requestSent {
+            try await DefaultFeedRepository(apiClient: $0)
+                .fetchFeed(limit: 20, cursor: nil, country: "th", sex: .other, seed: 123, position: nil)
+        }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(request?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == "other")
+        #expect(Self.queryValue("country", in: request) == "TH")
+        #expect(Self.queryValue("seed", in: request) == "123")
+    }
+
+    /// What the view model holds is a `FetchFeedUseCase` over `any FeedRepository`: the sex has to survive that seam too.
+    /// A witness that drifted from the protocol requirement would take the extension's default, which drops it, and the
+    /// tests above, which call the concrete client and repository, would stay green while the real feed went unfiltered.
+    @Test func theUseCaseReachesTheWireThroughTheRepositoryProtocol() async throws {
+        let request = try await requestSent {
+            try await FetchFeedUseCase(repository: DefaultFeedRepository(apiClient: $0))
+                .execute(country: "th", sex: .other, seed: 5)
+        }
+        #expect(request?.url?.path == "/v1/feed")
+        #expect(request?.value(forHTTPHeaderField: "X-Feed-Author-Sex") == "other")
+        #expect(Self.queryValue("country", in: request) == "TH")
+        #expect(Self.queryValue("seed", in: request) == "5")
+    }
+
+    /// The Worker rejects a bad session even on this public read, so the clips are read again as a guest: the same
+    /// request without the token, which must still carry the filter, or the viewer would see every sex under a button
+    /// that names one.
+    @Test func theGuestRetryKeepsTheSexHeader() async throws {
+        let videoID = UUID(uuidString: "77777777-7777-7777-7777-777777777777")!
+        let body = FeedAPIClientTests.feedResponseJSON(items: [
+            (id: videoID, streamURL: "https://cdn.example.com/v/guest.mp4")
+        ])
+        nonisolated(unsafe) var sent: [(authorization: String?, sex: String?)] = []
+        let session = StubURLSessionFactory.make { request in
+            let authorization = request.value(forHTTPHeaderField: "Authorization")
+            sent.append((authorization, request.value(forHTTPHeaderField: "X-Feed-Author-Sex")))
+            if authorization != nil {
+                return (
+                    StubURLSessionFactory.httpResponse(for: request, statusCode: 401),
+                    Data(#"{"error":"invalid session"}"#.utf8)
+                )
+            }
+            return (StubURLSessionFactory.httpResponse(for: request, statusCode: 200), body)
+        }
+        defer { StubURLSessionFactory.reset(session) }
+        let client = FeedAPIClient(session: session, authorization: SignedInAuthorization())
+
+        let page = try await client.fetchFeed(sex: .female)
+
+        #expect(page.items.map(\.id) == [videoID])
+        #expect(sent.map { $0.authorization } == ["Bearer test-session-token-1234567890", nil])
+        #expect(sent.map { $0.sex } == ["female", "female"])
+    }
 }
 
 /// A `URLProtocol` that takes every request and never answers it, like a request the system has lost. It counts the
