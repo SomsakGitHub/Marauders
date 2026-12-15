@@ -144,6 +144,16 @@
         }
       }
     },
+    "Add sex" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่มเพศ"
+          }
+        }
+      }
+    },
     "AI audio in %@ · Change audio" : {
       "localizations" : {
         "th" : {
@@ -230,6 +240,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "เสียง AI อ่านคำแปลบน iPhone · จังหวะอาจต่างจากต้นฉบับ"
+          }
+        }
+      }
+    },
+    "All" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทั้งหมด"
           }
         }
       }
@@ -1166,6 +1186,16 @@
         }
       }
     },
+    "Couldn't update sex" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึกเพศไม่สำเร็จ"
+          }
+        }
+      }
+    },
     "Couldn't update status" : {
       "localizations" : {
         "th" : {
@@ -1466,6 +1496,16 @@
         }
       }
     },
+    "Everyone who opens your profile can see your sex." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทุกคนที่เปิดโปรไฟล์ของคุณเห็นเพศของคุณได้"
+          }
+        }
+      }
+    },
     "Everything in it was removed from Marauders." : {
       "localizations" : {
         "th" : {
@@ -1482,6 +1522,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ฟีด"
+          }
+        }
+      }
+    },
+    "Female" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หญิง"
+          }
+        }
+      }
+    },
+    "Filter by sex" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กรองตามเพศ"
           }
         }
       }
@@ -1836,6 +1896,16 @@
         }
       }
     },
+    "Male" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ชาย"
+          }
+        }
+      }
+    },
     "Map" : {
       "localizations" : {
         "th" : {
@@ -2025,6 +2095,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ยังไม่มีผู้ติดตาม"
+          }
+        }
+      }
+    },
+    "No friends match this filter" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่มีเพื่อนที่ตรงกับตัวกรองนี้"
           }
         }
       }
@@ -2309,6 +2389,16 @@
         }
       }
     },
+    "Other" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อื่น ๆ"
+          }
+        }
+      }
+    },
     "Pause" : {
       "localizations" : {
         "th" : {
@@ -2455,6 +2545,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "โพสต์ความคิดเห็น"
+          }
+        }
+      }
+    },
+    "Prefer not to say" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่ระบุ"
           }
         }
       }
@@ -2815,6 +2915,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "การตั้งค่า"
+          }
+        }
+      }
+    },
+    "Sex" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพศ"
           }
         }
       }

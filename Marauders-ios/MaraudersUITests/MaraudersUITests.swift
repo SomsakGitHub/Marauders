@@ -292,6 +292,40 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertEqual(status.label, "Ready for sex")
     }
 
+    /// "Sex" is a menu under the country: "Not set" until the person picks, a pick shows at once, and "Prefer not to
+    /// say" takes it off.
+    @MainActor
+    func testProfileLetsTheUserPickASexAndTakeItOff() throws {
+        let app = launchApp()
+
+        let profileTab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15))
+        profileTab.tap()
+
+        let sex = app.buttons["profile.sex"]
+        XCTAssertTrue(sex.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(sex.label, "Sex")
+        XCTAssertEqual(sex.value as? String, "Not set")
+
+        chooseFromMore(app, button: "profile.sex", identifier: "profile.sex.female", label: "Female")
+        XCTAssertTrue(waitUntilValue(sex, is: "Female"), app.debugDescription)
+
+        chooseFromMore(app, button: "profile.sex", identifier: "profile.sex.clear", label: "Prefer not to say")
+        XCTAssertTrue(waitUntilValue(sex, is: "Not set"), app.debugDescription)
+    }
+
+    /// Another person's profile says their sex under the country (the stand-in makes the fixture clip's author,
+    /// @traveler, Female).
+    @MainActor
+    func testAPublicProfileShowsTheSexOfAPerson() throws {
+        let app = launchApp()
+        openTravelersProfile(app)
+
+        let sex = app.staticTexts["publicProfile.sex"]
+        XCTAssertTrue(sex.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(sex.label, "Female")
+    }
+
     @MainActor
     func testStreamingFeedForwardAndReverseSwipes() throws {
         let app = launchApp(extraArguments: ["UITEST_STREAMING_FEED"])
@@ -1440,6 +1474,66 @@ final class MaraudersUITests: XCTestCase {
         attachFeedScreenshot(app, name: "map-friend-last-seen")
     }
 
+    /// The Map's filter button narrows the friends to one sex. @traveler (the only friend) is Female: Male takes the
+    /// pin off and the pill says why, Female and All bring it back. The button's value says the choice meanwhile.
+    @MainActor
+    func testTheMapSexFilterShowsOnlyTheFriendsWhoMatch() throws {
+        let app = launchApp()
+        _ = followTheFriendAndShareLocation(app)
+        let friend = app.descendants(matching: .any)["map.friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        let filter = app.buttons["map.sexFilter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(filter.label, "Filter by sex")
+        XCTAssertEqual(filter.value as? String, "All")
+
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.male", label: "Male")
+        XCTAssertTrue(waitUntilValue(filter, is: "Male"), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(friend), app.debugDescription)
+        let none = app.staticTexts["map.friendsNoMatch"]
+        XCTAssertTrue(none.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(none.label, "No friends match this filter")
+        XCTAssertFalse(app.descendants(matching: .any)["map.friendsEmpty"].exists)
+        attachFeedScreenshot(app, name: "map-sex-filter-no-match")
+
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.female", label: "Female")
+        XCTAssertTrue(waitUntilValue(filter, is: "Female"), app.debugDescription)
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(none), app.debugDescription)
+
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.all", label: "All")
+        XCTAssertTrue(waitUntilValue(filter, is: "All"), app.debugDescription)
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// The camera follows the filter: a friend far away who does not match leaves the view with the pin (the map falls
+    /// back to the viewer's surroundings), and is in view again as soon as the filter matches them. The last steps tell
+    /// the camera from the pin: the pin of a friend who matches comes back in the frame it left, so the locate button
+    /// first centers the map on the viewer alone, where the far friend is off the edge, and only a camera that frames
+    /// the friends again brings them back.
+    @MainActor
+    func testTheMapFramesTheFriendsWhoMatchWhenTheFilterChanges() throws {
+        let app = launchApp(extraArguments: ["UITEST_FAR_FRIEND"])
+        _ = followTheFriendAndShareLocation(app)
+        let friend = app.descendants(matching: .any)["map.friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 10), app.debugDescription)
+
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.male", label: "Male")
+        XCTAssertTrue(waitUntilGone(friend), app.debugDescription)
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.female", label: "Female")
+        XCTAssertTrue(
+            friend.waitForExistence(timeout: 10), "the camera frames the friend again: \(app.debugDescription)")
+
+        let locate = app.buttons["map.currentLocation"]
+        XCTAssertTrue(waitUntilHittable(locate), app.debugDescription)
+        locate.tap()
+        XCTAssertTrue(waitUntilGone(friend), "the locate button centers on the viewer alone: \(app.debugDescription)")
+        chooseFromMore(app, button: "map.sexFilter", identifier: "map.sexFilter.all", label: "All")
+        XCTAssertTrue(
+            friend.waitForExistence(timeout: 10),
+            "a change of the choice frames the friends it shows: \(app.debugDescription)")
+    }
+
     /// Sharing alone shows nobody: only someone the viewer follows who follows them back can appear.
     @MainActor
     func testSharingWithoutAMutualFollowShowsNobody() throws {
@@ -1459,6 +1553,9 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["map.friendsEmpty"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.descendants(matching: .any)["map.friend"].exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["map.friendsNoMatch"].exists,
+            "with no friend at all the filter has nothing to say")
     }
 
     /// Settings has the same switch, so sharing can be stopped even when location access is off and the map stays shut.

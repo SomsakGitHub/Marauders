@@ -25,6 +25,9 @@ final class ProfileViewModel {
     private(set) var readyForSexErrorMessage: String?
     /// A save of the "ready for sex" status is out: its switch stays off until it answers.
     private(set) var isUpdatingReadyForSex = false
+    private(set) var sexErrorMessage: String?
+    /// A save of the sex is out: its menu stays off until it answers.
+    private(set) var isUpdatingSex = false
 
     /// Bumped whenever the session ends, so a request that was still out then can tell its answer is stale.
     private var sessionGeneration = 0
@@ -45,19 +48,22 @@ final class ProfileViewModel {
     private let changeHandle: UpdateUserHandleUseCase
     private let changeAvatar: UpdateAvatarUseCase
     private let changeReadyForSex: SetReadyForSexUseCase
+    private let changeSex: SetSexUseCase
 
     init(
         loadProfile: LoadUserProfileUseCase,
         deleteClip: DeleteUserClipUseCase,
         updateHandle: UpdateUserHandleUseCase,
         updateAvatar: UpdateAvatarUseCase,
-        setReadyForSex: SetReadyForSexUseCase
+        setReadyForSex: SetReadyForSexUseCase,
+        setSex: SetSexUseCase
     ) {
         self.loadProfile = loadProfile
         self.deleteClip = deleteClip
         self.changeHandle = updateHandle
         self.changeAvatar = updateAvatar
         self.changeReadyForSex = setReadyForSex
+        self.changeSex = setSex
     }
 
     var clips: [FeedVideo] {
@@ -82,6 +88,10 @@ final class ProfileViewModel {
 
     func clearReadyForSexError() {
         readyForSexErrorMessage = nil
+    }
+
+    func clearSexError() {
+        sexErrorMessage = nil
     }
 
     func loadIfNeeded() async {
@@ -127,7 +137,8 @@ final class ProfileViewModel {
             videos: profile.videos,
             followerCount: profile.followerCount,
             followingCount: followingCount,
-            readyForSex: profile.readyForSex
+            readyForSex: profile.readyForSex,
+            sex: profile.sex
         )
     }
 
@@ -142,7 +153,24 @@ final class ProfileViewModel {
             videos: profile.videos,
             followerCount: profile.followerCount,
             followingCount: profile.followingCount,
-            readyForSex: readyForSex
+            readyForSex: readyForSex,
+            sex: profile.sex
+        )
+    }
+
+    private static func profile(_ profile: UserProfile, sex: ProfileSex?) -> UserProfile {
+        UserProfile(
+            handle: profile.handle,
+            country: profile.country,
+            avatarURL: profile.avatarURL,
+            latitude: profile.latitude,
+            longitude: profile.longitude,
+            videoCount: profile.videoCount,
+            videos: profile.videos,
+            followerCount: profile.followerCount,
+            followingCount: profile.followingCount,
+            readyForSex: profile.readyForSex,
+            sex: sex
         )
     }
 
@@ -159,6 +187,8 @@ final class ProfileViewModel {
         isUpdatingAvatar = false
         readyForSexErrorMessage = nil
         isUpdatingReadyForSex = false
+        sexErrorMessage = nil
+        isUpdatingSex = false
     }
 
     private static func userFacingMessage(for error: Error) -> String {
@@ -187,7 +217,8 @@ final class ProfileViewModel {
                     videos: current.videos,
                     followerCount: current.followerCount,
                     followingCount: current.followingCount,
-                    readyForSex: current.readyForSex
+                    readyForSex: current.readyForSex,
+                    sex: current.sex
                 )
             }
             handleErrorMessage = nil
@@ -224,7 +255,8 @@ final class ProfileViewModel {
                     videos: current.videos,
                     followerCount: current.followerCount,
                     followingCount: current.followingCount,
-                    readyForSex: current.readyForSex
+                    readyForSex: current.readyForSex,
+                    sex: current.sex
                 )
             }
             onAvatarChanged?(url, profile?.handle ?? "")
@@ -272,6 +304,40 @@ final class ProfileViewModel {
         }
     }
 
+    /// Picks the sex the profile shows, or takes it off with nil; returns true on success. It works like the status
+    /// above, for a value that can be empty: the profile shows the new sex at once, the Worker's answer is what stays
+    /// (it is put on the profile as it is by then, so a status saved meanwhile is kept), and a failure puts the old one
+    /// back. One save at a time, and nothing is saved before the profile has loaded. The log never says which sex.
+    @discardableResult
+    func setSex(_ sex: ProfileSex?) async -> Bool {
+        guard !isUpdatingSex, let current = profile else { return false }
+        let generation = sessionGeneration
+        let before = current.sex
+        isUpdatingSex = true
+        sexErrorMessage = nil
+        profile = Self.profile(current, sex: sex)
+        // After a session change the flag belongs to the next session's save, which this one must not free.
+        defer { if generation == sessionGeneration { isUpdatingSex = false } }
+
+        do {
+            let saved = try await changeSex.execute(sex)
+            guard generation == sessionGeneration else { return true }
+            if let shown = profile {
+                profile = Self.profile(shown, sex: saved)
+            }
+            AppLog.info("profile", "sex updated")
+            return true
+        } catch {
+            guard generation == sessionGeneration else { return false }
+            if let shown = profile {
+                profile = Self.profile(shown, sex: before)
+            }
+            sexErrorMessage = Self.userFacingMessage(for: error)
+            AppLog.warning("profile", "sex update failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     /// Deletes a clip the user owns, removing it optimistically on success.
     func delete(_ clip: FeedVideo) async {
         let generation = sessionGeneration
@@ -290,7 +356,8 @@ final class ProfileViewModel {
                 videos: current.videos.filter { $0.id != clip.id },
                 followerCount: current.followerCount,
                 followingCount: current.followingCount,
-                readyForSex: current.readyForSex
+                readyForSex: current.readyForSex,
+                sex: current.sex
             )
         } catch {
             guard generation == sessionGeneration else { return }

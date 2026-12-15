@@ -167,11 +167,14 @@ final class StubUserProfileRepository: UserProfileRepository, @unchecked Sendabl
     var updateAvatarResult: Result<URL, Error>?
     /// What a "ready for sex" change answers; without one the answer is the status that was asked for.
     var setReadyForSexResult: Result<Bool, Error>?
+    /// What a sex change answers; without one the answer is the sex that was asked for (nil takes it off).
+    var setSexResult: Result<ProfileSex?, Error>?
     private(set) var fetchCount = 0
     private(set) var deletedIDs: [UUID] = []
     private(set) var requestedHandles: [String] = []
     private(set) var updatedHandles: [String] = []
     private(set) var requestedReadiness: [Bool] = []
+    private(set) var requestedSexes: [ProfileSex?] = []
     private(set) var updatedAvatars: [(imageData: Data, mimeType: String)] = []
 
     init(result: Result<UserProfile, Error>) {
@@ -218,6 +221,14 @@ final class StubUserProfileRepository: UserProfileRepository, @unchecked Sendabl
             return try setReadyForSexResult.get()
         }
         return isReady
+    }
+
+    func setSex(_ sex: ProfileSex?) async throws -> ProfileSex? {
+        requestedSexes.append(sex)
+        if let setSexResult {
+            return try setSexResult.get()
+        }
+        return sex
     }
 }
 

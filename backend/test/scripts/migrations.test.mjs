@@ -50,11 +50,12 @@ const REAL_NAMES = [
   "026_chat_voice.sql",
   "027_app_users_ready_for_sex.sql",
   "028_feed_video_photo_urls.sql",
+  "029_app_users_sex.sql",
 ];
 
 // Statements per real file: 001 to 023 measured on 2026-11-19 with the inline algorithm of the old migrate.mjs,
-// 024, 025, 026, 027 and 028 counted when they were added.
-const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8, 5, 5, 1, 3];
+// 024, 025, 026, 027, 028 and 029 counted when they were added.
+const REAL_STATEMENT_COUNTS = [3, 0, 1, 6, 4, 3, 1, 5, 2, 6, 1, 1, 3, 1, 1, 2, 2, 2, 1, 2, 3, 2, 8, 5, 5, 1, 3, 3];
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -118,7 +119,7 @@ function recordedLike(files) {
   return files.map(({ name, sha256 }) => ({ name, sha256 }));
 }
 
-test("lists the 27 real files in numeric order and never 004", async () => {
+test("lists the 28 real files in numeric order and never 004", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   assert.deepEqual(files.map((entry) => entry.name), REAL_NAMES);
   assert.deepEqual(NEVER_MIGRATED, ["004_purge_feed_videos.sql"]);
@@ -139,7 +140,7 @@ test("splits statements as the old script did", async () => {
   const files = await listMigrationFiles(SQL_DIR);
   const statementsPerFile = files.map((entry) => statementsFromSql(entry.text));
   assert.deepEqual(statementsPerFile.map((statements) => statements.length), REAL_STATEMENT_COUNTS);
-  assert.equal(statementsPerFile.flat().length, 74);
+  assert.equal(statementsPerFile.flat().length, 77);
   for (const statement of statementsPerFile.flat()) {
     assert.ok(!statement.includes("--"), "comments are stripped");
     assert.equal(statement, statement.trim());
@@ -282,6 +283,31 @@ test("028 adds the photo list and its check, and can run twice", async () => {
   // comments included.
   assert.doesNotMatch(
     entry.text.replace("DROP CONSTRAINT IF EXISTS feed_videos_photo_urls_check", ""),
+    /\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i,
+  );
+});
+
+test("029 adds the nullable sex column and its check, and can run twice", async () => {
+  const files = await listMigrationFiles(SQL_DIR);
+  const entry = files.find((candidate) => candidate.name === "029_app_users_sex.sql");
+  assert.ok(entry, "029_app_users_sex.sql exists");
+  const names = files.map((candidate) => candidate.name);
+  assert.equal(names.indexOf(entry.name), names.indexOf("028_feed_video_photo_urls.sql") + 1, "029 comes right after 028");
+
+  // Plain TEXT, nullable with no default, so every account that exists reads as having none and nobody has one until they
+  // pick it: a NOT NULL or a DEFAULT would change the first statement. The check lets NULL through and holds exactly the
+  // three codes the Worker takes. The order is what lets the file run twice: the column is added IF NOT EXISTS, and the
+  // check is dropped IF EXISTS before it is added.
+  assert.deepEqual(statementsFromSql(entry.text), [
+    "ALTER TABLE app_users ADD COLUMN IF NOT EXISTS sex TEXT",
+    "ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_sex_check",
+    "ALTER TABLE app_users ADD CONSTRAINT app_users_sex_check CHECK (sex IS NULL OR sex IN ('male', 'female', 'other'))",
+  ]);
+
+  // Additive: the one thing dropped is the file's own check, and no row is deleted or changed. Read from the whole file,
+  // comments included.
+  assert.doesNotMatch(
+    entry.text.replace("DROP CONSTRAINT IF EXISTS app_users_sex_check", ""),
     /\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i,
   );
 });

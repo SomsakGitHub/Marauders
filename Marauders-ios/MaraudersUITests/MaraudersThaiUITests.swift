@@ -239,6 +239,44 @@ final class MaraudersThaiUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Location required"].exists, "the title is not translated")
     }
 
+    /// The two controls that carry the sex are Thai and can be reached at the largest text size: the chip on the own
+    /// profile (the Profile tab is the third) and the filter button on the Map (the second). Thai text is taller than
+    /// English at the same size, and the Map's button shares its row with the sharing capsule, which grows with it.
+    @MainActor
+    func testTheSexControlsAreThaiAndReachableAtTheLargestTextSize() throws {
+        let app = launchInThai(extraArguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+
+        let profileTab = app.tabBars.buttons.element(boundBy: 2)
+        XCTAssertTrue(profileTab.waitForExistence(timeout: 15), app.debugDescription)
+        profileTab.tap()
+        let sex = app.buttons["profile.sex"]
+        XCTAssertTrue(sex.waitForExistence(timeout: 15), app.debugDescription)
+        var swipes = 0
+        while !sex.isHittable, swipes < 5 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(sex.isHittable, app.debugDescription)
+        assertLabelIsThai(sex, "the sex chip", not: "Sex")
+        assertValueIsThai(sex, "the sex chip's choice", not: "Not set")
+
+        let mapTab = app.tabBars.buttons.element(boundBy: 1)
+        XCTAssertTrue(mapTab.waitForExistence(timeout: 5), app.debugDescription)
+        mapTab.tap()
+        let filter = app.buttons["map.sexFilter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(filter.isHittable, app.debugDescription)
+        assertLabelIsThai(filter, "the filter button", not: "Filter by sex")
+        assertValueIsThai(filter, "the filter's choice", not: "All")
+
+        let look = XCTAttachment(screenshot: app.screenshot())
+        look.name = "map-sex-filter-thai-largest-text"
+        look.lifetime = .keepAlways
+        add(look)
+    }
+
     // MARK: - Helpers
 
     @MainActor

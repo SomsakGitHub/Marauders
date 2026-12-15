@@ -364,6 +364,23 @@ struct PublicProfileViewModelTests {
         #expect(viewModel.profile?.readyForSex == true)
     }
 
+    /// And it would take the sex off the screen of someone who has one, without a word from them.
+    @Test func applyingAHiddenClipKeepsTheSex() async {
+        let clips = [clip("a"), clip("b")]
+        let (viewModel, _) = makeSUT(
+            result: .success(
+                PublicUserProfile(
+                    handle: "@friend", videoCount: 2, videos: clips, followedByViewer: true, isViewer: false,
+                    sex: .female)))
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.profile?.sex == .female)
+
+        viewModel.apply([.clip(clips[0].id)])
+
+        #expect(viewModel.clips.map(\.id) == [clips[1].id])
+        #expect(viewModel.profile?.sex == .female)
+    }
+
     @Test func effectsThatNameNoClipOfTheGridChangeNothing() async {
         let clips = [clip("a"), clip("b")]
         let profile = PublicUserProfile(handle: "@friend", videoCount: 2, videos: clips)
@@ -406,6 +423,7 @@ private final class OverlappingProfileRepository: UserProfileRepository, @unchec
     }
     func deleteClip(id: UUID) async throws {}
     func setReadyForSex(_ isReady: Bool) async throws -> Bool { isReady }
+    func setSex(_ sex: ProfileSex?) async throws -> ProfileSex? { sex }
 }
 
 private actor ProfileLoadGate {

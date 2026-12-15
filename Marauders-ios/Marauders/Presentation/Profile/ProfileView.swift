@@ -99,6 +99,11 @@ struct ProfileView: View {
             } message: {
                 Text(viewModel.readyForSexErrorMessage ?? "")
             }
+            .alert("Couldn't update sex", isPresented: sexErrorBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(viewModel.sexErrorMessage ?? "")
+            }
         }
         .accessibilityIdentifier("profile.root")
         .task {
@@ -154,6 +159,13 @@ struct ProfileView: View {
         Binding(
             get: { viewModel.readyForSexErrorMessage != nil },
             set: { if !$0 { viewModel.clearReadyForSexError() } }
+        )
+    }
+
+    private var sexErrorBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.sexErrorMessage != nil },
+            set: { if !$0 { viewModel.clearSexError() } }
         )
     }
 
@@ -227,6 +239,8 @@ struct ProfileView: View {
                     .accessibilityIdentifier("profile.country")
             }
 
+            sexMenu
+
             readyForSexSwitch
 
             HStack(spacing: 24) {
@@ -253,6 +267,76 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+
+    /// The sex: a menu of Male, Female and Other, a tick on the current one, and while there is one "Prefer not to
+    /// say", which takes it off. It is empty until the user picks, and then on the profile of everyone who opens it,
+    /// guests too, which the line under it says. A pick shows at once and the menu waits, off, for the Worker.
+    private var sexMenu: some View {
+        VStack(spacing: 4) {
+            Menu {
+                ForEach(ProfileSex.allCases, id: \.self) { sex in
+                    Button {
+                        Task { await viewModel.setSex(sex) }
+                    } label: {
+                        if sex == viewModel.profile?.sex {
+                            Label(sex.title, systemImage: "checkmark")
+                        } else {
+                            Text(sex.title)
+                        }
+                    }
+                    .accessibilityIdentifier("profile.sex.\(sex.rawValue)")
+                }
+                if viewModel.profile?.sex != nil {
+                    Button("Prefer not to say") {
+                        Task { await viewModel.setSex(nil) }
+                    }
+                    .accessibilityIdentifier("profile.sex.clear")
+                }
+            } label: {
+                sexChip
+            }
+            .disabled(viewModel.isUpdatingSex)
+            .accessibilityLabel("Sex")
+            .accessibilityValue(sexValue)
+            .accessibilityIdentifier("profile.sex")
+
+            Text("Everyone who opens your profile can see your sex.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: 280)
+    }
+
+    /// What the menu shows: "Add sex" while there is none, the choice once there is, and a chevron. A menu's label is
+    /// measured on one line and cannot grow taller afterwards, so at the largest text sizes the text shrinks to fit the
+    /// chip instead of wrapping out of it.
+    private var sexChip: some View {
+        HStack(spacing: 6) {
+            sexTitle
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Image(systemName: "chevron.down")
+                .font(.caption)
+                .accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.semibold))
+        // The vertical padding keeps the marks above Thai letters inside the chip at the largest text sizes.
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
+        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var sexTitle: Text {
+        if let sex = viewModel.profile?.sex { Text(sex.title) } else { Text("Add sex") }
+    }
+
+    /// What the menu says to VoiceOver after its name: the choice, or "Not set".
+    private var sexValue: Text {
+        if let sex = viewModel.profile?.sex { Text(sex.title) } else { Text("Not set") }
     }
 
     /// "Ready for sex": off until the user turns it on, and then on the profile of everyone who opens it, guests too, which

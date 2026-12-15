@@ -188,6 +188,56 @@ struct UserProfileAPIClient: Sendable {
         }
     }
 
+    /// Picks the sex the signed-in user's profile shows, or takes it off with nil, and returns it as the Worker has it
+    /// afterwards. Only the sex goes, so a handle or a status changed on another device is not undone by an older copy
+    /// of it, and nil is sent as a JSON null, because a key that is left out changes nothing. The log never says which
+    /// sex: the value is the user's own business.
+    func setSex(_ sex: ProfileSex?) async throws -> ProfileSex? {
+        guard let authHeader = authorization?.bearerAuthorizationHeader() else {
+            throw UserProfileAPIError.notAuthenticated
+        }
+
+        let requestURL = try APIConfiguration.userProfileURL()
+        AppLog.info("api.profile", "PATCH \(requestURL.host ?? "?")/v1/users/me (sex)")
+
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        let code: Any = sex?.rawValue ?? NSNull()
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["sex": code])
+
+        let response = try await client.data(request)
+        switch response.statusCode {
+        case 401:
+            throw UserProfileAPIError.notAuthenticated
+        case 200...299:
+            break
+        default:
+            throw UserProfileAPIError.serverError(response.statusCode)
+        }
+
+        // A null says the sex was taken off; a missing key says nothing, so it is refused like any answer that cannot
+        // be read, and a save never reports a state the Worker did not confirm. (The profile reads still take a
+        // missing key for "no sex": a profile with none must load.)
+        struct UpdateResponse: Decodable {
+            let sex: String?
+
+            private enum CodingKeys: String, CodingKey { case sex }
+
+            init(from decoder: Decoder) throws {
+                sex = try decoder.container(keyedBy: CodingKeys.self).decode(String?.self, forKey: .sex)
+            }
+        }
+        do {
+            return ProfileSex.decoded(try JSONDecoder().decode(UpdateResponse.self, from: response.data).sex)
+        } catch {
+            throw UserProfileAPIError.invalidResponse
+        }
+    }
+
     func deleteClip(id: UUID) async throws {
         guard let authHeader = authorization?.bearerAuthorizationHeader() else {
             throw UserProfileAPIError.notAuthenticated
@@ -285,6 +335,7 @@ struct UserProfileAPIClient: Sendable {
         let followerCount: Int?
         let followingCount: Int?
         let readyForSex: Bool?
+        let sex: String?
 
         var profile: UserProfile {
             UserProfile(
@@ -297,7 +348,8 @@ struct UserProfileAPIClient: Sendable {
                 videos: videos,
                 followerCount: followerCount.map { max(0, $0) },
                 followingCount: followingCount.map { max(0, $0) },
-                readyForSex: readyForSex ?? false
+                readyForSex: readyForSex ?? false,
+                sex: ProfileSex.decoded(sex)
             )
         }
     }
@@ -314,6 +366,7 @@ struct UserProfileAPIClient: Sendable {
         let followsViewer: Bool?
         let isViewer: Bool?
         let readyForSex: Bool?
+        let sex: String?
 
         var profile: PublicUserProfile {
             PublicUserProfile(
@@ -327,7 +380,8 @@ struct UserProfileAPIClient: Sendable {
                 followedByViewer: followedByViewer,
                 followsViewer: followsViewer,
                 isViewer: isViewer,
-                readyForSex: readyForSex ?? false
+                readyForSex: readyForSex ?? false,
+                sex: ProfileSex.decoded(sex)
             )
         }
     }

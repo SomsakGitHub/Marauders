@@ -73,6 +73,18 @@ struct MapViewModelTests {
         #expect(viewModel.countryFilter == nil)
     }
 
+    /// The friends' sex filter is All when the Map is made (it is not remembered between launches) and keeps what is
+    /// chosen while the view model lives.
+    @Test func theSexFilterStartsOnAllAndKeepsWhatIsChosen() {
+        let viewModel = MapViewModel()
+        #expect(viewModel.sexFilter == nil)
+
+        viewModel.sexFilter = .female
+        #expect(viewModel.sexFilter == .female)
+
+        #expect(MapViewModel().sexFilter == nil)
+    }
+
     @Test func reportsLocationOncePerSession() async {
         let locationManager = FakeLocationManager(authorizationStatus: .authorizedWhenInUse)
         let repository = RecordingUserLocationRepository()

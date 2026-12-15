@@ -166,15 +166,29 @@ export function parseHandle(raw: unknown): string {
   return `@${normalizedBody}`;
 }
 
-/** What a PATCH /v1/users/me changes. A key is there only when the request changes it: a missing key and false differ. */
+/** The codes of the sex a user can show on their profile. No code at all is `null`: nobody has one until they pick it. */
+export const SEX_VALUES = ["male", "female", "other"] as const;
+
+export type Sex = (typeof SEX_VALUES)[number];
+
+function isSex(value: unknown): value is Sex {
+  return typeof value === "string" && (SEX_VALUES as readonly string[]).includes(value);
+}
+
+/**
+ * What a PATCH /v1/users/me changes. A key is there only when the request changes it: a missing key differs from `false`
+ * and from `null`, which turns the sex off.
+ */
 export type ProfileUpdate = {
   handle?: string;
   readyForSex?: boolean;
+  sex?: Sex | null;
 };
 
 /**
- * Reads the body of PATCH /v1/users/me: any of `handle` and `readyForSex`, and at least one of them. `readyForSex` must
- * be a real boolean: a string, a number or null is a mistake worth a 400. The message never repeats what was sent.
+ * Reads the body of PATCH /v1/users/me: any of `handle`, `readyForSex` and `sex`, and at least one of them. `readyForSex`
+ * must be a real boolean: a string, a number or null is a mistake worth a 400. `sex` must be one of `SEX_VALUES`, written
+ * exactly so, or `null` to take it off; anything else is a 400. The messages never repeat what was sent.
  */
 export function parseProfileUpdate(body: unknown): ProfileUpdate {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -190,6 +204,13 @@ export function parseProfileUpdate(body: unknown): ProfileUpdate {
       throw new FeedValidationError("readyForSex must be true or false");
     }
     update.readyForSex = record.readyForSex;
+  }
+  if (record.sex !== undefined) {
+    if (record.sex !== null && !isSex(record.sex)) {
+      throw new FeedValidationError("sex must be male, female, other or null");
+    }
+    // The key is set even for null: a body of only `{ "sex": null }` is a change, and it is counted below.
+    update.sex = record.sex;
   }
   if (Object.keys(update).length === 0) {
     throw new FeedValidationError("nothing to update");

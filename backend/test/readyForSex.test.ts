@@ -97,28 +97,28 @@ describe("PATCH /v1/users/me: ready for sex", () => {
     const res = await patch({ readyForSex: true });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("cache-control"), "private, max-age=0, no-store");
-    assert.deepEqual(await res.json(), { handle: "@mara", readyForSex: true });
+    assert.deepEqual(await res.json(), { handle: "@mara", readyForSex: true, sex: null });
     const update = statement(/UPDATE app_users/);
     assert.ok(update, "a change runs an UPDATE");
-    assert.match(folded(update.text), /RETURNING handle, ready_for_sex/);
+    assert.match(folded(update.text), /RETURNING handle, ready_for_sex, sex/);
     // The flags say which columns the request changes: here only the status.
-    assert.deepEqual(update.values, [false, null, true, true, ME]);
+    assert.deepEqual(update.values, [false, null, true, true, false, null, ME]);
   });
 
   it("turns it off, and false is not the same as leaving it out", async () => {
     script({ updateRow: { handle: "@mara", ready_for_sex: false } });
     const res = await patch({ readyForSex: false });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { handle: "@mara", readyForSex: false });
-    assert.deepEqual(statement(/UPDATE app_users/)?.values, [false, null, true, false, ME]);
+    assert.deepEqual(await res.json(), { handle: "@mara", readyForSex: false, sex: null });
+    assert.deepEqual(statement(/UPDATE app_users/)?.values, [false, null, true, false, false, null, ME]);
   });
 
   it("still changes the handle on its own, as an app that predates the status does, and leaves the status as it is", async () => {
     script({ updateRow: { handle: "@mara_x", ready_for_sex: true } });
     const res = await patch({ handle: " Mara_X " });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { handle: "@mara_x", readyForSex: true });
-    assert.deepEqual(statement(/UPDATE app_users/)?.values, [true, "@mara_x", false, null, ME]);
+    assert.deepEqual(await res.json(), { handle: "@mara_x", readyForSex: true, sex: null });
+    assert.deepEqual(statement(/UPDATE app_users/)?.values, [true, "@mara_x", false, null, false, null, ME]);
   });
 
   it("saves both in one statement", async () => {
@@ -126,7 +126,7 @@ describe("PATCH /v1/users/me: ready for sex", () => {
     const res = await patch({ handle: "@mara_x", readyForSex: true });
     assert.equal(res.status, 200);
     assert.equal(queries.filter((query) => /UPDATE app_users/.test(query.text)).length, 1);
-    assert.deepEqual(statement(/UPDATE app_users/)?.values, [true, "@mara_x", true, true, ME]);
+    assert.deepEqual(statement(/UPDATE app_users/)?.values, [true, "@mara_x", true, true, false, null, ME]);
   });
 
   it("answers 409 for a handle that is already taken", async () => {

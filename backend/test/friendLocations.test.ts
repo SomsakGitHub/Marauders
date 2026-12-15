@@ -57,7 +57,7 @@ const folded = (text: string) => text.replace(/\s+/g, " ");
 function friendRow(overrides: Record<string, unknown> = {}) {
   return {
     handle: "@alice", avatar_url: "https://media.test/a.jpg", latitude: 13.75, longitude: 100.5,
-    location_updated_at: "2026-11-01T10:00:00.000Z", ...overrides,
+    location_updated_at: "2026-11-01T10:00:00.000Z", sex: null, ...overrides,
   };
 }
 
@@ -65,7 +65,7 @@ describe("GET /v1/users/me/friend-locations", () => {
   beforeEach(() => resetFakeNeon());
 
   it("lists where the mutual followers who share are, newest first", async () => {
-    script({ friendRows: [friendRow(), friendRow({ handle: "@bob", avatar_url: null, latitude: "-33.86", longitude: "151.2", location_updated_at: null })] });
+    script({ friendRows: [friendRow({ sex: "female" }), friendRow({ handle: "@bob", avatar_url: null, latitude: "-33.86", longitude: "151.2", location_updated_at: null })] });
     const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("cache-control"), "no-store");
@@ -73,8 +73,8 @@ describe("GET /v1/users/me/friend-locations", () => {
       sharing: true,
       located: true,
       items: [
-        { handle: "@alice", avatarURL: "https://media.test/a.jpg", latitude: 13.75, longitude: 100.5, locationUpdatedAt: "2026-11-01T10:00:00.000Z" },
-        { handle: "@bob", avatarURL: null, latitude: -33.86, longitude: 151.2, locationUpdatedAt: null },
+        { handle: "@alice", avatarURL: "https://media.test/a.jpg", latitude: 13.75, longitude: 100.5, locationUpdatedAt: "2026-11-01T10:00:00.000Z", sex: "female" },
+        { handle: "@bob", avatarURL: null, latitude: -33.86, longitude: 151.2, locationUpdatedAt: null, sex: null },
       ],
     });
   });
@@ -84,6 +84,19 @@ describe("GET /v1/users/me/friend-locations", () => {
     const body = (await (await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER))).json()) as
       { items: { latitude: number; longitude: number }[] };
     assert.deepEqual(body.items.map(i => [i.latitude, i.longitude]), [[13.757, 100.501]]);
+  });
+
+  // Each item says what its account picked for its profile, a code or null, and holds exactly these six keys (no id).
+  it("sends each pin's sex as a code or null and nothing more", async () => {
+    const sexes = ["male", "female", "other", null];
+    script({ friendRows: sexes.map((sex, index) => friendRow({ handle: `@friend${index}`, sex })) });
+    const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
+    assert.equal(res.status, 200);
+    const { items } = (await res.json()) as { items: Record<string, unknown>[] };
+    assert.deepEqual(items.map(item => item.sex), sexes);
+    for (const item of items) {
+      assert.deepEqual(Object.keys(item), ["handle", "avatarURL", "latitude", "longitude", "locationUpdatedAt", "sex"]);
+    }
   });
 
   it("asks only for accounts that follow the viewer back and share, and never for anyone's id", async () => {
@@ -99,10 +112,11 @@ describe("GET /v1/users/me/friend-locations", () => {
     assert.match(text, /ORDER BY u\.location_updated_at DESC NULLS LAST, u\.handle LIMIT \?/);
     // The viewer for the follow's filter, then in each direction of the block test (test/moderation/people.test.ts), then the limit.
     assert.deepEqual(friends.values, [VIEWER, VIEWER, VIEWER, FRIEND_LOCATION_LIMIT]);
-    // The select list, up to the first FROM, holds no id. (The block rule below it reads u.id, to compare, not to send.)
+    // The select list, up to the first FROM, holds the sex and no id. (The block rule below it reads u.id, to compare, not to send.)
     const selected = /^\s*SELECT (.*?) FROM /.exec(text)?.[1];
     assert.ok(selected, "the statement selects columns");
     assert.doesNotMatch(selected, /\bid\b/, "no account id is sent back");
+    assert.match(selected, /\bu\.sex\b/, "each pin's sex is read");
   });
 
   it("shows nothing to a viewer who does not share, and does not even look", async () => {

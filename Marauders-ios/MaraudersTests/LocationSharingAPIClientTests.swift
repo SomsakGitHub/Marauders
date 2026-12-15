@@ -68,6 +68,26 @@ struct LocationSharingAPIClientTests {
         #expect(result.friends.map(\.handle) == ["@carol"])
     }
 
+    /// The Map filters on it. A friend with none, or with a code this app does not know, still has a pin.
+    @Test func aFriendCarriesTheirSexAndAnUnknownCodeNeverDropsAPin() async throws {
+        let body = """
+            {"sharing":true,"items":[
+              {"handle":"@alice","latitude":13.75,"longitude":100.5,"locationUpdatedAt":null,"sex":"female"},
+              {"handle":"@bob","latitude":13.76,"longitude":100.51,"locationUpdatedAt":null,"sex":null},
+              {"handle":"@carol","latitude":13.77,"longitude":100.52,"locationUpdatedAt":null},
+              {"handle":"@dave","latitude":13.78,"longitude":100.53,"locationUpdatedAt":null,"sex":"nonbinary"}
+            ]}
+            """
+        let session = Self.session(body: body)
+        defer { StubURLSessionFactory.reset(session) }
+
+        let result = try await LocationSharingAPIClient(session: session, authorization: Self.authorization)
+            .friendLocations()
+
+        #expect(result.friends.map(\.handle) == ["@alice", "@bob", "@carol", "@dave"])
+        #expect(result.friends.map(\.sex) == [.female, nil, nil, nil])
+    }
+
     @Test func turningSharingOnSendsAPutWithTheChoice() async throws {
         var captured: URLRequest?
         let session = Self.session(body: #"{"sharesLocation":true}"#) { captured = $0 }

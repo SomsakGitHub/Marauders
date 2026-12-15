@@ -1,6 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 
-import type { ProfileUpdate } from "../validation";
+import type { ProfileUpdate, Sex } from "../validation";
 
 type UserRow = { id: string };
 
@@ -10,6 +10,8 @@ type UserProfileRow = {
   country: string | null;
   avatar_url: string | null;
   ready_for_sex: boolean;
+  /** The CHECK of migration 029 keeps the column to the three codes and NULL. */
+  sex: Sex | null;
   latitude: number | null;
   longitude: number | null;
   location_updated_at: string | null;
@@ -26,6 +28,8 @@ export type UserProfileJson = {
   avatarURL: string | null;
   /** Whether the user shows "ready for sex" on their profile (off until they turn it on). */
   readyForSex: boolean;
+  /** The sex the user shows on their profile: a code, or null until they pick one (and again after they take it off). */
+  sex: Sex | null;
   latitude: number | null;
   longitude: number | null;
   locationUpdatedAt: string | null;
@@ -43,6 +47,8 @@ export type PublicAccountJson = {
   avatarURL: string | null;
   /** Whether the account shows "ready for sex" on its profile (off until its owner turns it on). */
   readyForSex: boolean;
+  /** The sex the account shows on its profile: a code, or null until its owner picks one (and again after they take it off). */
+  sex: Sex | null;
   videoCount: number;
   followerCount: number;
   followingCount: number;
@@ -135,15 +141,16 @@ export async function updateUserLocation(
 }
 
 /**
- * Changes what `update` names and leaves the rest of the row as it is: a key that is not there changes nothing, and
- * `readyForSex: false` turns the status off. One statement, so a request that changes both fields changes both or
- * neither (a handle that is taken stops the status too). Answers the two fields as they are afterwards.
+ * Changes what `update` names and leaves the rest of the row as it is: a key that is not there changes nothing,
+ * `readyForSex: false` turns the status off and `sex: null` takes the sex off. One statement, so a request that changes
+ * more than one field changes all of them or none (a handle that is taken stops the status and the sex too). Answers the
+ * three fields as they are afterwards.
  */
 export async function updateUserProfile(
   databaseUrl: string,
   userId: string,
   update: ProfileUpdate,
-): Promise<{ handle: string; readyForSex: boolean }> {
+): Promise<{ handle: string; readyForSex: boolean; sex: Sex | null }> {
   const sql = neon(databaseUrl);
   try {
     // Every expression reads the row as it was, so a column that is not named is written back with its own value.
@@ -151,16 +158,18 @@ export async function updateUserProfile(
       UPDATE app_users
       SET handle = CASE WHEN ${update.handle !== undefined} THEN ${update.handle ?? null} ELSE handle END,
           ready_for_sex = CASE WHEN ${update.readyForSex !== undefined}
-            THEN ${update.readyForSex ?? null} ELSE ready_for_sex END
+            THEN ${update.readyForSex ?? null} ELSE ready_for_sex END,
+          sex = CASE WHEN ${update.sex !== undefined}
+            THEN ${update.sex ?? null} ELSE sex END
       WHERE id = ${userId}::uuid
-      RETURNING handle, ready_for_sex
-    `) as { handle: string; ready_for_sex: boolean }[];
+      RETURNING handle, ready_for_sex, sex
+    `) as { handle: string; ready_for_sex: boolean; sex: Sex | null }[];
 
     const row = rows[0];
     if (!row?.handle) {
       throw new Error("user not found");
     }
-    return { handle: row.handle, readyForSex: row.ready_for_sex === true };
+    return { handle: row.handle, readyForSex: row.ready_for_sex === true, sex: row.sex ?? null };
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new HandleConflictError();
@@ -181,6 +190,7 @@ export async function getUserProfile(
       u.country,
       u.avatar_url,
       u.ready_for_sex,
+      u.sex,
       u.latitude,
       u.longitude,
       u.location_updated_at,
@@ -203,6 +213,7 @@ export async function getUserProfile(
     country: row.country,
     avatarURL: row.avatar_url,
     readyForSex: row.ready_for_sex === true,
+    sex: row.sex ?? null,
     latitude: row.latitude,
     longitude: row.longitude,
     locationUpdatedAt: row.location_updated_at,
@@ -233,6 +244,7 @@ export async function getPublicAccountByHandle(
       u.country,
       u.avatar_url,
       u.ready_for_sex,
+      u.sex,
       (SELECT COUNT(*) FROM feed_videos v WHERE v.owner_user_id = u.id) AS video_count,
       (SELECT count(*) FROM user_follows f WHERE f.followed_user_id = u.id)::int AS follower_count,
       (SELECT count(*) FROM user_follows f WHERE f.follower_user_id = u.id)::int AS following_count,
@@ -251,6 +263,7 @@ export async function getPublicAccountByHandle(
     country: string | null;
     avatar_url: string | null;
     ready_for_sex: boolean;
+    sex: Sex | null;
     video_count: number;
     follower_count: number;
     following_count: number;
@@ -269,6 +282,7 @@ export async function getPublicAccountByHandle(
     country: row.country,
     avatarURL: row.avatar_url,
     readyForSex: row.ready_for_sex === true,
+    sex: row.sex ?? null,
     videoCount: Number(row.video_count),
     followerCount: Number(row.follower_count ?? 0),
     followingCount: Number(row.following_count ?? 0),
