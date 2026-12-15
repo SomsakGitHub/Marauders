@@ -355,6 +355,25 @@ final class MaraudersAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    /// The feed when a filter leaves nothing: the answer with its Show all button, under the two filter buttons. The
+    /// fixture clip is a woman's, so Male leaves nothing.
+    @MainActor
+    func testTheFeedEmptyAnswerPassesTheStableAudits() throws {
+        let app = launch()
+        XCTAssertTrue(toFeed(app), app.debugDescription)
+        let filter = app.buttons["feed.sexFilter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10), app.debugDescription)
+        filter.tap()
+        let male = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "feed.sexFilter.male", "Male")
+        ).firstMatch
+        XCTAssertTrue(male.waitForExistence(timeout: 10), app.debugDescription)
+        male.tap()
+        XCTAssertTrue(app.buttons["feed.showAll"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["feed.noMatch"].exists, app.debugDescription)
+        try audit(app)
+    }
+
     /// A long caption is cut and offers "more": that button needs a name, a role and a hit area of its own.
     @MainActor
     func testTheFeedWithALongCaptionPassesTheStableAudits() throws {

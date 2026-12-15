@@ -1536,6 +1536,16 @@
         }
       }
     },
+    "Filter by country" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กรองตามประเทศ"
+          }
+        }
+      }
+    },
     "Filter by sex" : {
       "localizations" : {
         "th" : {
@@ -2145,6 +2155,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ไม่พบสถานที่ — ลองค้นด้วยชื่อ เมือง หรือที่อยู่"
+          }
+        }
+      }
+    },
+    "No posts match this filter" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่มีโพสต์ที่ตรงกับตัวกรองนี้"
           }
         }
       }
@@ -2986,6 +3006,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "กำลังแชร์ตำแหน่ง"
+          }
+        }
+      }
+    },
+    "Show all" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดงทั้งหมด"
           }
         }
       }

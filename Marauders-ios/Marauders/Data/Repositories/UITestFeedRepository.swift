@@ -92,4 +92,22 @@ struct UITestFeedRepository: FeedRepository {
         let photoPosts = includesPhotoPost ? [UITestPhotoFixture.post(by: "@traveler")] : []
         return FeedPage(items: photoPosts + clips, hasMore: false)
     }
+
+    /// The posts of the fixture count as `@traveler`'s: from TH, and female in `UITestUserProfileRepository`. A filter
+    /// they do not fit, another sex or another country, leaves nothing, as the Worker would answer.
+    ///
+    /// With `UITEST_SLOW_FILTERED_FEED` a request that carries a filter is answered 8 seconds late, whether it matches
+    /// or not, so a test can open the filter controls while the filtered page is still out (XCUITest takes about 4.5 s
+    /// from the tap on a filter to seeing a control it then opens); a request with no filter is never held back.
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
+        if sex != nil || country != nil, arguments.contains("UITEST_SLOW_FILTERED_FEED") {
+            try await Task.sleep(for: .seconds(8))
+        }
+        guard sex == nil || sex == .female, country == nil || country == "TH" else {
+            return FeedPage(items: [], hasMore: false)
+        }
+        return try await fetchFeed(limit: limit, cursor: cursor, country: country)
+    }
 }

@@ -69,6 +69,10 @@ struct VideoFeedView: View {
         installedValue(installedThumbnailLoader, forKey: "\\.videoThumbnailLoader") { VideoThumbnailLoader() }
     }
     @State private var resumeAfterComments = false
+    /// Whether the list of countries of the country filter is up: it keeps the clip stopped, as the comments do.
+    @State private var isChoosingCountry = false
+    /// Set when opening the list of countries stops a clip that was playing: it plays again once the list is gone.
+    @State private var resumeAfterCountry = false
     /// The report sheet and the block alert for a clip: each keeps the clip stopped while it is up.
     @State private var reportRoute: ReportRoute?
     @State private var blockRoute: BlockRoute?
@@ -120,7 +124,20 @@ struct VideoFeedView: View {
         _playerEngine = State(initialValue: engine)
     }
 
+    /// The filter bar sits over the screen, outside the `Group` of `feedScreen`: a modifier on that `Group` lands on its
+    /// live branch, so a bar hung there was rebuilt each time the screen flipped between the clips, the spinner, the empty
+    /// answer and the error view, and a sex menu opened from it closed at the instant a filtered page landed. `filterBar`
+    /// itself decides when it shows (once the first page has loaded, and while a filter is on).
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            feedScreen
+            filterBar
+        }
+    }
+
+    /// The feed's screen with every modifier the whole screen depends on (`.task`, `.onChange`, the sheets). The `Group`
+    /// stays a `Group`: a `ZStack` there would change when those fire.
+    private var feedScreen: some View {
         Group {
             if viewModel.videos.isEmpty {
                 switch viewModel.loadState {
@@ -129,12 +146,16 @@ struct VideoFeedView: View {
                 case .failed(let message):
                     errorView(message: message)
                 case .loaded:
-                    ContentUnavailableView(
-                        "No clips to show yet", systemImage: "play.rectangle",
-                        description: Text("Check back later for new clips.")
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.black)
+                    if viewModel.isFiltering {
+                        noMatchView
+                    } else {
+                        ContentUnavailableView(
+                            "No clips to show yet", systemImage: "play.rectangle",
+                            description: Text("Check back later for new clips.")
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black)
+                    }
                 }
             } else {
                 feedScroll(videos: viewModel.videos)
@@ -179,6 +200,9 @@ struct VideoFeedView: View {
             .presentationDragIndicator(.visible)
             // A solid sheet: the glass one let the clip show through the comments' text.
             .presentationBackground(Color(uiColor: .systemBackground))
+        }
+        .sheet(isPresented: $isChoosingCountry, onDismiss: handleCountryFilterDismissed) {
+            CountryFilterSheet(selection: countryFilterSelection, identifierPrefix: "feed.country")
         }
         // The feed's own screen needs nothing from a finished report or block: the container's callbacks already take
         // the clip, or the author, off the feed, the map's pins and the saved copy.
@@ -282,6 +306,49 @@ struct VideoFeedView: View {
                 .tint(.white)
         }
         .accessibilityIdentifier("feed.loading")
+    }
+
+    /// The answer of a filter that matches nothing: the posts are fine, none of them fits. It is not the empty feed
+    /// above, which is the feed itself with nothing in it. The filter buttons are over it, so the viewer can choose
+    /// again; Show all takes both filters off.
+    private var noMatchView: some View {
+        ContentUnavailableView {
+            Label("No posts match this filter", systemImage: "line.3.horizontal.decrease.circle")
+                .accessibilityIdentifier("feed.noMatch")
+        } actions: {
+            Button("Show all") {
+                Task { await viewModel.clearFilters() }
+            }
+            .buttonStyle(.gold)
+            .accessibilityIdentifier("feed.showAll")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+    }
+
+    /// The two buttons that narrow the feed by the author's sex and country. They are there once a page has loaded and
+    /// for as long as a filter is on (`isFiltering`), not only while the state is `.loaded`: every change of a filter
+    /// reloads, and the buttons must not blink away for it, the change back to All included.
+    @ViewBuilder
+    private var filterBar: some View {
+        if viewModel.hasLoadedFirstPage || viewModel.isFiltering {
+            FeedFilterBar(
+                sexFilter: viewModel.sexFilter,
+                countryFilter: viewModel.countryFilter,
+                onSelectSex: { sex in Task { await viewModel.setSexFilter(sex) } },
+                onOpenCountries: openCountryFilter
+            )
+            .padding(.top, 8)
+            .padding(.trailing, 12)
+        }
+    }
+
+    /// What the list of countries shows and sets. A choice goes to the view model, which reloads the feed with it.
+    private var countryFilterSelection: Binding<String?> {
+        Binding(
+            get: { viewModel.countryFilter },
+            set: { code in Task { await viewModel.setCountryFilter(code) } }
+        )
     }
 
     private func errorView(message: String) -> some View {
@@ -563,6 +630,32 @@ struct VideoFeedView: View {
         applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
     }
 
+    /// Opens the list of countries. The clip stops for it, as it does for the comments.
+    private func openCountryFilter() {
+        guard !isChoosingCountry else { return }
+        // A tap while the last sheet is still closing finds the clip paused by that sheet; keep what it noted.
+        // An empty list (the spinner of a filter change) has its engine paused by `applyPlayback`, not by the viewer: the
+        // page that lands under the sheet is then the one to start when the sheet closes. Left out, the engine would stay
+        // paused on the old list's clip, and a tap would play that one.
+        resumeAfterCountry =
+            resumeAfterCountry || playerEngine.phase.shouldResumeAfterInterruption || viewModel.videos.isEmpty
+        playerEngine.pause()
+        isChoosingCountry = true
+    }
+
+    private func handleCountryFilterDismissed() {
+        resumeAfterCountryIfNeeded()
+        // This sheet is over, whatever the guards said; the next one decides afresh.
+        resumeAfterCountry = false
+    }
+
+    private func resumeAfterCountryIfNeeded() {
+        guard resumeAfterCountry, !isChoosingCountry, !isWaitingForSignIn, isFeedTabSelected, scenePhase == .active
+        else { return }
+        resumeAfterCountry = false
+        applyPlayback(for: viewModel.videos, pageIndex: currentPageIndex)
+    }
+
     /// Opens the report sheet for `clip`. The clip stops for it, as it does for the comments.
     private func openReport(for clip: FeedVideo) {
         guard reportRoute == nil, blockRoute == nil else { return }
@@ -606,7 +699,7 @@ struct VideoFeedView: View {
         // The sign-in screen the viewer is on the way to covers the feed like a sheet does. Coming back from a system
         // alert or the Apple sign-in sheet would otherwise start the clip, sound and all, behind it.
         guard audioRoute == nil, !isChoosingAudio, commentsRoute == nil, reportRoute == nil, blockRoute == nil,
-            !isWaitingForSignIn
+            !isWaitingForSignIn, !isChoosingCountry
         else {
             playerEngine.pause()
             return

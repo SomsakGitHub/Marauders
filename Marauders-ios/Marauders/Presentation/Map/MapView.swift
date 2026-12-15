@@ -164,7 +164,7 @@ struct MapView: View {
             )
         }
         .sheet(isPresented: $isCountryFilterPresented) {
-            MapCountryFilterSheet(selection: $viewModel.countryFilter)
+            CountryFilterSheet(selection: $viewModel.countryFilter)
         }
         .onChange(of: viewModel.cameraCenterGeneration) { _, _ in
             if isLocatingViewer {
@@ -307,10 +307,9 @@ struct MapView: View {
         let isFiltering = viewModel.sexFilter != nil
         let glyph = isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
         return Menu {
-            sexFilterItem(nil)
-            ForEach(ProfileSex.allCases, id: \.self) { sex in
-                sexFilterItem(sex)
-            }
+            SexFilterItems(
+                selection: viewModel.sexFilter, identifierPrefix: "map.sexFilter",
+                onSelect: { viewModel.sexFilter = $0 })
         } label: {
             Image(systemName: glyph)
                 .font(.headline)
@@ -326,27 +325,8 @@ struct MapView: View {
                     edgeWidth: isFiltering ? 1.5 : 0.5)
         }
         .accessibilityLabel("Filter by sex")
-        .accessibilityValue(sexFilterTitle(viewModel.sexFilter))
+        .accessibilityValue(ProfileSex.filterTitle(viewModel.sexFilter))
         .accessibilityIdentifier("map.sexFilter")
-    }
-
-    /// One choice of the sex filter, with a tick when it is the current one; nil is All.
-    private func sexFilterItem(_ sex: ProfileSex?) -> some View {
-        Button {
-            viewModel.sexFilter = sex
-        } label: {
-            if viewModel.sexFilter == sex {
-                Label(sexFilterTitle(sex), systemImage: "checkmark")
-            } else {
-                Text(sexFilterTitle(sex))
-            }
-        }
-        .accessibilityIdentifier("map.sexFilter.\(sex?.rawValue ?? "all")")
-    }
-
-    /// The name of a choice of the filter in the viewer's language, for the menu and for VoiceOver: All for nil.
-    private func sexFilterTitle(_ sex: ProfileSex?) -> LocalizedStringKey {
-        sex?.title ?? LocalizedStringKey("All")
     }
 
     private var sharingErrorBinding: Binding<Bool> {

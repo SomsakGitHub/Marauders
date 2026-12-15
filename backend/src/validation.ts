@@ -231,6 +231,21 @@ export function parseProfileUpdate(body: unknown): ProfileUpdate {
   return trimmed.toUpperCase();
 }
 
+/**
+ * Optional filter of the feed by the sex of a post's author, read from the header `X-Feed-Author-Sex`: one of `SEX_VALUES`,
+ * written exactly so (no other case, no space, no list), or nothing at all, which is no filter. Anything else is a 400 whose
+ * message never repeats what was sent.
+ */
+export function parseFeedAuthorSex(raw: string | null): Sex | null {
+  if (raw === null || raw === "") {
+    return null;
+  }
+  if (!isSex(raw)) {
+    throw new FeedValidationError("author sex must be male, female or other");
+  }
+  return raw;
+}
+
 type MultipartField = string | File | null;
 
 export function resolveVideoMime(file: File): string {

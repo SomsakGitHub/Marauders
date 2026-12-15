@@ -11,7 +11,20 @@ import Observation
 final class VideoFeedViewModel {
     private(set) var sessionGeneration = 0
     var videos: [FeedVideo] = []
-    var loadState: FeedLoadState = .idle
+    var loadState: FeedLoadState = .idle {
+        // Every way the feed becomes loaded sets the latch below (the saved clips, a page, an empty answer, a failed
+        // reload that keeps its clips), so none of them can forget it.
+        didSet { if loadState == .loaded { hasLoadedFirstPage = true } }
+    }
+    /// Whether a page of the feed has loaded in this session, from the network or from the startup cache. It stays true
+    /// through every later reload, failure and filter change, so the buttons that choose the filters stay up while a
+    /// change empties the list and loads it again; a session change starts it over.
+    private(set) var hasLoadedFirstPage = false
+    /// The filters of the feed: the sex and the country of a post's author, nil for All. Every feed request of the model
+    /// carries them (`fetchPage`). They are All at every launch, and a sign-in or sign-out clears them.
+    private(set) var sexFilter: ProfileSex?
+    private(set) var countryFilter: String?
+    var isFiltering: Bool { sexFilter != nil || countryFilter != nil }
     private(set) var isLoadingMore = false
     private(set) var restoredStartupCache = false
     /// Clips fetched for a specific country (Map tab). Empty when no filter is active.
@@ -72,8 +85,12 @@ final class VideoFeedViewModel {
         hasMorePages = false
         isLoadingMore = false
         isLoadingMoreInFlight = false
-        // Another viewer follows other people and likes other clips: a new order, as for a new launch.
+        // Another viewer follows other people and likes other clips: a new order, as for a new launch, and the filters
+        // the last viewer chose start over at All.
         feedSeed = seedProvider()
+        sexFilter = nil
+        countryFilter = nil
+        hasLoadedFirstPage = false
         loadState = .idle
     }
 
@@ -147,6 +164,9 @@ final class VideoFeedViewModel {
 
     /// Fill shortly after playback starts; loop transitions must not cancel the download.
     func prepareStartupCache(currentIndex: Int) {
+        // The saved clips are what the next launch opens with, and a launch is never filtered: nothing of a filtered feed
+        // is saved. This returns before the session's one fill is spent, so the feed the viewer goes back to fills it.
+        guard !isFiltering else { return }
         guard !didScheduleStartupCache, let startupCache, videos.indices.contains(currentIndex) else { return }
         let candidates = Self.startupCacheCandidates(in: videos, currentIndex: currentIndex)
         // Nothing to fill with (a photo post with only photo posts after it) keeps the one fill of the session for a
@@ -175,8 +195,7 @@ final class VideoFeedViewModel {
 
     private func refreshAfterCachedStart(_ cached: [FeedVideo], generation: Int) async {
         do {
-            let page = try await fetchFeed.execute(
-                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
+            let page = try await fetchPage(cursor: nil)
             guard reloadGeneration == generation else { return }
             // Keep the displayed cached clip at the same index while refreshing the tail, but show what the
             // server says about it now (a new @handle, avatar or caption).
@@ -199,9 +218,11 @@ final class VideoFeedViewModel {
     /// Puts a post at the top of the feed. A ranked page may not hold the post the viewer has just uploaded, and would
     /// not put it first if it did, so the upload hands the post here. The copy the list already holds wins over the one
     /// given, since it is the server's latest word on the post. A feed that has not loaded is left alone: there is no
-    /// list for the post to lead, and the next load brings it in.
+    /// list for the post to lead, and the next load brings it in. So is a filtered list: the post may not match the
+    /// filter, and a post that does not match must not be on the screen, the viewer's own new upload included. (The
+    /// upload clears the filters first, so this is for a filter the viewer chose while the upload was finishing.)
     func placeFirst(_ video: FeedVideo) {
-        guard loadState == .loaded else { return }
+        guard loadState == .loaded, !isFiltering else { return }
         let first = videos.first { $0.id == video.id } ?? video
         videos = [first] + videos.filter { $0.id != video.id }
     }
@@ -339,6 +360,51 @@ final class VideoFeedViewModel {
         }
     }
 
+    /// Keeps only the posts whose author shows `sex` on their profile (nil: every author, those who show none included).
+    /// Choosing the sex that is already chosen does nothing.
+    func setSexFilter(_ sex: ProfileSex?) async {
+        guard sex != sexFilter else { return }
+        sexFilter = sex
+        await reloadForChangedFilter()
+    }
+
+    /// Keeps only the posts whose author is from the country `code` (ISO 3166-1 alpha-2; nil: every country). Choosing the
+    /// country that is already chosen does nothing.
+    func setCountryFilter(_ code: String?) async {
+        guard code != countryFilter else { return }
+        countryFilter = code
+        await reloadForChangedFilter()
+    }
+
+    /// Both filters back to All with one request, whichever of them was on; nothing to do when neither is.
+    func clearFilters() async {
+        guard isFiltering else { return }
+        sexFilter = nil
+        countryFilter = nil
+        await reloadForChangedFilter()
+    }
+
+    /// What every change of a filter does: the posts of the old filter go at once, so none is on the screen under the new
+    /// one even for a moment, and the first page of the new filter is loaded with the launch's seed and position. A page
+    /// of the old filter that is still on its way when this runs is dropped when it comes back, because `reload()` starts
+    /// a new generation, and it is the only place that does: after the launch gate's first answer it returns from the
+    /// gate without suspending, so the change and the new generation are one step and no old page can be applied between
+    /// them. Keep it so: no `await` between the store of a filter and this call.
+    private func reloadForChangedFilter() async {
+        videos = []
+        AppLog.info("feed", "filter changed")
+        await reload()
+    }
+
+    /// Every request for a page of the feed goes through here: the reload, the next page, the head sync and the refresh
+    /// that follows a cached start. It adds what they all share, the launch's seed and position and the filters that are
+    /// on, so that none of them can leave one out.
+    private func fetchPage(cursor: UUID?) async throws -> FeedPage {
+        try await fetchFeed.execute(
+            limit: pageSize, cursor: cursor, country: countryFilter, sex: sexFilter, seed: feedSeed,
+            position: viewerPosition)
+    }
+
     func reload() async {
         // A reload before the gate has answered (a clip whose upload finished while the app was closed reloads the feed
         // as the app opens) waits for the launch's position like the first load: a page asked for without it is the pure
@@ -355,8 +421,7 @@ final class VideoFeedViewModel {
         isLoadingMoreInFlight = false
 
         do {
-            let page = try await fetchFeed.execute(
-                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
+            let page = try await fetchPage(cursor: nil)
             AppLog.timing("feed.fetch.completed", since: fetchStarted)
             guard generation == reloadGeneration else { return }
             guard !page.items.isEmpty else {
@@ -394,8 +459,7 @@ final class VideoFeedViewModel {
 
         let generation = reloadGeneration
         do {
-            let page = try await fetchFeed.execute(
-                limit: pageSize, cursor: nil, seed: feedSeed, position: viewerPosition)
+            let page = try await fetchPage(cursor: nil)
             guard generation == reloadGeneration else { return }
             mergeHead(page.items)
             hasMorePages = page.hasMore || videos.count > page.items.count
@@ -459,8 +523,7 @@ final class VideoFeedViewModel {
             // page at every swipe and the feed would stop growing, so the next request goes on from that page's own last
             // post, a few times at most.
             for _ in 0...maxRepeatedPagesInARow {
-                let page = try await fetchFeed.execute(
-                    limit: pageSize, cursor: cursor, seed: feedSeed, position: viewerPosition)
+                let page = try await fetchPage(cursor: cursor)
                 guard generation == reloadGeneration else { return }
                 let held = Set(videos.map(\.id))
                 let bringsSomethingNew = page.items.contains { !held.contains($0.id) }

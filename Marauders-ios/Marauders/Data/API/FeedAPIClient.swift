@@ -93,17 +93,20 @@ struct FeedAPIClient: Sendable {
     /// `position` is where the viewer was when the app opened: with a seed, the Worker puts the clips people like most
     /// near that place first. It travels in a header, never in the URL (which is logged), only with a seed and never to
     /// the map.
+    ///
+    /// `sex` keeps only the posts of authors of that sex. It travels in a header too (`X-Feed-Author-Sex`, the raw
+    /// value of the sex), never in the URL, and never to the map.
     func fetchFeed(
-        limit: Int = 20, cursor: UUID? = nil, country: String? = nil, forMap: Bool = false, seed: UInt32? = nil,
-        position: ViewerPosition? = nil
+        limit: Int = 20, cursor: UUID? = nil, country: String? = nil, sex: ProfileSex? = nil, forMap: Bool = false,
+        seed: UInt32? = nil, position: ViewerPosition? = nil
     ) async throws -> FeedPage {
         var lastError: Error?
 
         for attempt in 0..<maxAttempts {
             do {
                 return try await performFetchFeedWithinDeadline(
-                    attempt: attempt, limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed,
-                    position: position)
+                    attempt: attempt, limit: limit, cursor: cursor, country: country, sex: sex, forMap: forMap,
+                    seed: seed, position: position)
             } catch {
                 lastError = error
                 guard attempt < maxAttempts - 1, FeedAPIRetryPolicy.isRetryable(error) else {
@@ -129,13 +132,14 @@ struct FeedAPIClient: Sendable {
     /// neither answers nor fails, so without a limit of our own the screen would wait for it for good. It is read as a
     /// timeout, which is retried like any other.
     private func performFetchFeedWithinDeadline(
-        attempt: Int, limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?,
+        attempt: Int, limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, forMap: Bool, seed: UInt32?,
         position: ViewerPosition?
     ) async throws -> FeedPage {
         do {
             return try await withDeadline(attemptDeadline) {
                 try await performFetchFeed(
-                    limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed, position: position)
+                    limit: limit, cursor: cursor, country: country, sex: sex, forMap: forMap, seed: seed,
+                    position: position)
             }
         } catch is DeadlineExceededError {
             let milliseconds = Int(attemptDeadline / .milliseconds(1))
@@ -146,7 +150,8 @@ struct FeedAPIClient: Sendable {
     }
 
     private func performFetchFeed(
-        limit: Int, cursor: UUID?, country: String?, forMap: Bool, seed: UInt32?, position: ViewerPosition?
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, forMap: Bool, seed: UInt32?,
+        position: ViewerPosition?
     ) async throws -> FeedPage {
         let requestURL = try APIConfiguration.feedRequestURL(
             limit: limit, cursor: cursor, country: country, forMap: forMap, seed: seed)
@@ -161,6 +166,12 @@ struct FeedAPIClient: Sendable {
         // The Worker reads it only on the ranked feed, so it is not sent without a seed or to the map. Nothing logs it.
         if let position, seed != nil, !forMap {
             request.setValue(position.headerValue, forHTTPHeaderField: "X-Viewer-Position")
+        }
+        // The Worker reads it on the feed only, so it is not sent to the map. A header and not a query item, because
+        // the URL is logged and nothing may log which sex is chosen. The request is copied for the guest read, so the
+        // filter stays on it.
+        if let sex, !forMap {
+            request.setValue(sex.rawValue, forHTTPHeaderField: "X-Feed-Author-Sex")
         }
         request.timeoutInterval = 30
 

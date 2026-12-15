@@ -77,13 +77,14 @@ const RANKED = /AS rank_key/;
 const UNRANKED_ORDER = /ORDER BY v\.sort_order DESC, v\.created_at DESC, v\.id DESC LIMIT \?\s*$/;
 const NEAR_ORDER = "ORDER BY p\\.lead_slot, p\\.dist_key, p\\.recent_key, p\\.id";
 const L = FEED_NEAR.leadCount;
-// What the near statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW, POSITION), in the order the SQL
-// writes them: the lead places, the two inner rings, the outer ring and the minimum of likes, the viewer's position, the country twice,
-// the viewer three times (the hidden rule), and for a page after a cursor the cursor's own place (its position again, then its id).
+// What the near statements bind for listFeedVideos(env.DATABASE_URL, 2, cursor, "TH", viewer, SEED, NOW, POSITION), which names no sex,
+// in the order the SQL writes them: the lead places, the two inner rings, the outer ring and the minimum of likes, the viewer's position,
+// the country twice, the author's sex twice (null), the viewer three times (the hidden rule), and for a page after a cursor the cursor's
+// own place (its position again, then its id).
 // The rings are read inside the function, so a module that fails to load can never hide a test that was meant to run.
 const base = (viewer: string | null) => {
   const [r1, r2, r3] = FEED_NEAR.ringsKm;
-  return [r1, r2, r3, FEED_NEAR.minLikes, 13.76, 13.76, 100.5, "TH", "TH", viewer, viewer, viewer];
+  return [r1, r2, r3, FEED_NEAR.minLikes, 13.76, 13.76, 100.5, "TH", "TH", null, null, viewer, viewer, viewer];
 };
 const valuesOfNear = (viewer: string | null, cursor: string | null) =>
   cursor === null
@@ -244,8 +245,8 @@ describe("the near statements", () => {
       assert.deepEqual(
         near.values,
         cursor === null
-          ? [3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", VIEWER, VIEWER, VIEWER, 2]
-          : [3, 3, cursor, 3, 3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", VIEWER, VIEWER, VIEWER, 13.76, 13.76, 100.5, cursor, 2],
+          ? [3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", null, null, VIEWER, VIEWER, VIEWER, 2]
+          : [3, 3, cursor, 3, 3, 3, 1, 2, 4, 7, 13.76, 13.76, 100.5, "TH", "TH", null, null, VIEWER, VIEWER, VIEWER, 13.76, 13.76, 100.5, cursor, 2],
       );
     });
   }

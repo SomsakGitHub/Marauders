@@ -26,11 +26,13 @@ import { handleVideoDelete } from "./routes/deleteVideo";
 import { handleVideoUpload } from "./routes/upload";
 import {
   FeedValidationError,
+  parseFeedAuthorSex,
   parseFeedCountry,
   parseFeedCursor,
   parseFeedLimit,
   parseFeedSeed,
   parseViewerPosition,
+  type Sex,
   type ViewerPosition,
 } from "./validation";
 
@@ -128,6 +130,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
   let country: string | null;
   let seed: string | null;
   let position: ViewerPosition | null;
+  let sex: Sex | null;
 
   try {
     limit = parseFeedLimit(url.searchParams.get("limit"));
@@ -138,6 +141,9 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     // The same goes for where the viewer is (`X-Viewer-Position`): it only orders the ranked feed, nearest first, so the
     // map never reads it, and a bad one is a 400 on the feed whether or not the request carries a seed.
     position = url.pathname === "/v1/feed" ? parseViewerPosition(request.headers.get("X-Viewer-Position")) : null;
+    // And the sex of the post's author to filter by (`X-Feed-Author-Sex`: a header and not a query parameter, so that no URL,
+    // and no log of one, carries it): the map never reads it, and a bad one is a 400 before any query, with or without a seed.
+    sex = url.pathname === "/v1/feed" ? parseFeedAuthorSex(request.headers.get("X-Feed-Author-Sex")) : null;
   } catch (error) {
     if (error instanceof FeedValidationError) {
       return errorResponse(error.status, error.message);
@@ -156,7 +162,9 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     }
     // The viewer's own clips are in the feed. What the viewer blocked or reported is not, and neither is what an
     // account that blocked the viewer posted: the query hides those for the viewer it is given, and a guest has none.
-    const items = await listFeedVideos(env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null, seed, undefined, position);
+    const items = await listFeedVideos(
+      env.DATABASE_URL, limit, cursor, country, auth?.userId ?? null, seed, undefined, position, undefined, sex,
+    );
     // Which clips the viewer likes, and what each author is to them, are further questions, so the feed query itself
     // differs only by those hidden clips.
     if (auth) {

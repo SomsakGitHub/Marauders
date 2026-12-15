@@ -93,6 +93,12 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
     private(set) var lastLimit: Int?
     private(set) var lastCursor: UUID?
     private(set) var lastCountry: String?
+    /// The cursor of each feed request, in order (`nil` for a first page).
+    private(set) var cursors: [UUID?] = []
+    /// The country of each feed request, in order (`nil` for a request that asked for every country).
+    private(set) var countries: [String?] = []
+    /// The author's sex of each feed request, in order (`nil` for a request that asked for every author).
+    private(set) var sexes: [ProfileSex?] = []
     /// The seed of each feed request, in order (`nil` for a request that sent none).
     private(set) var seeds: [UInt32?] = []
     /// The position of each feed request, in order (`nil` for a request that sent none).
@@ -114,14 +120,23 @@ final class RecordingFeedRepository: FeedRepository, @unchecked Sendable {
         try await fetchFeed(limit: limit, cursor: cursor, country: country, seed: seed, position: nil)
     }
 
-    /// The method that records: the shorter ones forward here, so each request is counted once.
     func fetchFeed(limit: Int, cursor: UUID?, country: String?, seed: UInt32?, position: ViewerPosition?) async throws
         -> FeedPage
     {
+        try await fetchFeed(limit: limit, cursor: cursor, country: country, sex: nil, seed: seed, position: position)
+    }
+
+    /// The method that records: the shorter ones forward here, so each request is counted once.
+    func fetchFeed(
+        limit: Int, cursor: UUID?, country: String?, sex: ProfileSex?, seed: UInt32?, position: ViewerPosition?
+    ) async throws -> FeedPage {
         fetchCount += 1
         lastLimit = limit
         lastCursor = cursor
         lastCountry = country
+        cursors.append(cursor)
+        countries.append(country)
+        sexes.append(sex)
         seeds.append(seed)
         positions.append(position)
         if let country, let scoped = resultForCountry[country] {
