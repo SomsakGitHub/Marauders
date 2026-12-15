@@ -17,6 +17,10 @@ final class MapViewModel {
     /// Selected country filter for map pins (`nil` shows every country).
     var countryFilter: String?
 
+    /// The sex the friends' pins are narrowed to (`nil` is All, which shows every friend). It is All at every launch:
+    /// nothing remembers it.
+    var sexFilter: ProfileSex?
+
     var showLocationDeniedAlert = false
 
     private let locationManager: LocationManaging

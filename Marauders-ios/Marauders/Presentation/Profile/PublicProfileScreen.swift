@@ -172,6 +172,14 @@ struct PublicProfileScreen: View {
                     .accessibilityIdentifier("publicProfile.country")
             }
 
+            // Shown to everyone who opens the profile, guests too, and only while the account has picked one.
+            if let sex = viewModel.profile?.sex {
+                Text(sex.title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("publicProfile.sex")
+            }
+
             // Shown to everyone who opens the profile, guests too, and only while the account has it on.
             if viewModel.profile?.readyForSex == true {
                 Text("Ready for sex")

@@ -487,6 +487,140 @@ struct UserProfileAPIClientTests {
         }
     }
 
+    // MARK: - Sex
+
+    @Test func fetchProfileDecodesTheSex() async throws {
+        let payload = #"{"handle":"@me","sex":"female","videoCount":0,"videos":[]}"#
+
+        let profile = try await UserProfileAPIClient(
+            client: scripted(payload), authorization: Self.authorization
+        ).fetchProfile()
+
+        #expect(profile.sex == .female)
+    }
+
+    /// A person who never picked one, a Worker that predates the sex and a code this app does not know all read as
+    /// none, and the profile still loads.
+    @Test func aProfileWithoutASexOrWithACodeTheAppDoesNotKnowHasNone() async throws {
+        for payload in [
+            #"{"handle":"@me","videoCount":0,"videos":[]}"#,
+            #"{"handle":"@me","sex":null,"videoCount":0,"videos":[]}"#,
+            #"{"handle":"@me","sex":"nonbinary","videoCount":0,"videos":[]}"#,
+            #"{"handle":"@me","sex":"Female","videoCount":0,"videos":[]}"#,
+            #"{"handle":"@me","sex":"","videoCount":0,"videos":[]}"#,
+        ] {
+            let profile = try await UserProfileAPIClient(
+                client: scripted(payload), authorization: Self.authorization
+            ).fetchProfile()
+
+            #expect(profile.sex == nil, "\(payload)")
+            #expect(profile.handle == "@me", "the rest of the profile still decodes: \(payload)")
+        }
+    }
+
+    @Test func aPublicProfileDecodesTheSexAndReadsAnUnknownCodeAsNone() async throws {
+        let known = #"{"handle":"@friend","sex":"male","videoCount":0,"videos":[]}"#
+        let unknown = #"{"handle":"@friend","sex":"x","videoCount":0,"videos":[]}"#
+
+        let decoded = try await UserProfileAPIClient(client: scripted(known), authorization: nil)
+            .fetchPublicProfile(handle: "@friend")
+        let ignored = try await UserProfileAPIClient(client: scripted(unknown), authorization: nil)
+            .fetchPublicProfile(handle: "@friend")
+
+        #expect(decoded.sex == .male)
+        #expect(ignored.sex == nil)
+        #expect(ignored.handle == "@friend", "the rest of the profile still decodes")
+    }
+
+    /// Only the sex goes, so a handle or a status changed on another device is not undone by a stale copy of it.
+    @Test func setSexSendsOnlyTheSexAndAnswersTheSavedOne() async throws {
+        let transport = scripted(#"{"handle":"@me","readyForSex":false,"sex":"female"}"#)
+        let client = UserProfileAPIClient(client: transport, authorization: Self.authorization)
+
+        let saved = try await client.setSex(.female)
+
+        #expect(saved == .female)
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.path().hasSuffix("/v1/users/me") == true)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let sent = try sentBody(of: request)
+        #expect(sent.count == 1)
+        #expect(sent["sex"] as? String == "female")
+    }
+
+    /// Taking it off sends a null that is there, which is not the same as a key that is left out: that changes nothing.
+    @Test func setSexSendsANullToTakeItOff() async throws {
+        let transport = scripted(#"{"handle":"@me","readyForSex":false,"sex":null}"#)
+        let client = UserProfileAPIClient(client: transport, authorization: Self.authorization)
+
+        let saved = try await client.setSex(nil)
+
+        #expect(saved == nil)
+        let sent = try sentBody(of: try #require(transport.requests.first))
+        #expect(sent.count == 1)
+        #expect(sent["sex"] is NSNull)
+    }
+
+    /// The answer is what the Worker has afterwards, not an echo of the request: another code comes back as it is, and
+    /// a code this app does not know reads as none.
+    @Test func setSexAnswersWhatTheWorkerSavedNotWhatWasAsked() async throws {
+        let anotherCode = scripted(#"{"handle":"@me","readyForSex":false,"sex":"male"}"#)
+        let futureCode = scripted(#"{"handle":"@me","readyForSex":false,"sex":"nonbinary"}"#)
+
+        let answered = try await UserProfileAPIClient(client: anotherCode, authorization: Self.authorization)
+            .setSex(.female)
+        let unreadable = try await UserProfileAPIClient(client: futureCode, authorization: Self.authorization)
+            .setSex(.female)
+
+        #expect(answered == .male)
+        #expect(unreadable == nil)
+    }
+
+    @Test func setSexThrowsWhenUnauthenticated() async {
+        let transport = scripted("{}")
+        let client = UserProfileAPIClient(client: transport, authorization: nil)
+
+        await #expect(throws: UserProfileAPIError.notAuthenticated) {
+            _ = try await client.setSex(.other)
+        }
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test func setSexMapsAnExpiredSession() async {
+        let client = UserProfileAPIClient(
+            client: scripted("{}", statusCode: 401), authorization: Self.authorization)
+
+        await #expect(throws: UserProfileAPIError.notAuthenticated) {
+            _ = try await client.setSex(.other)
+        }
+    }
+
+    /// 400 is what a Worker that predates the sex answers to a body it has nothing to do with.
+    @Test func setSexMapsAnyOtherFailureToItsStatus() async {
+        for status in [400, 500] {
+            let client = UserProfileAPIClient(
+                client: scripted("{}", statusCode: status), authorization: Self.authorization)
+
+            await #expect(throws: UserProfileAPIError.serverError(status)) {
+                _ = try await client.setSex(.other)
+            }
+        }
+    }
+
+    /// An answer that is not JSON, that has no sex in it, or whose sex is neither text nor null is never taken for "no
+    /// sex": a null says it was taken off, and a missing key says nothing.
+    @Test func setSexRejectsAnAnswerItCannotRead() async {
+        for payload in ["not json", #"{"handle":"@me"}"#, #"{"sex":5}"#] {
+            let client = UserProfileAPIClient(client: scripted(payload), authorization: Self.authorization)
+
+            await #expect(throws: UserProfileAPIError.invalidResponse, "\(payload)") {
+                _ = try await client.setSex(.female)
+            }
+        }
+    }
+
     private func sentBody(of request: URLRequest) throws -> [String: Any] {
         let body = try #require(request.httpBody)
         return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])

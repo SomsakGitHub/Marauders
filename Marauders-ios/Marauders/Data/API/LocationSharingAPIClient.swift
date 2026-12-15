@@ -89,6 +89,7 @@ struct LocationSharingAPIClient: Sendable {
             let latitude: Double
             let longitude: Double
             let locationUpdatedAt: String?
+            let sex: String?
 
             /// Nil for a point that is not on Earth, which the map could not place.
             var location: FriendLocation? {
@@ -98,7 +99,8 @@ struct LocationSharingAPIClient: Sendable {
                     avatarURL: avatarURL,
                     latitude: latitude,
                     longitude: longitude,
-                    updatedAt: locationUpdatedAt.flatMap(WorkerDateParser.date(from:))
+                    updatedAt: locationUpdatedAt.flatMap(WorkerDateParser.date(from:)),
+                    sex: ProfileSex.decoded(sex)
                 )
             }
         }

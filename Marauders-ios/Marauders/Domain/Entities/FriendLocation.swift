@@ -15,6 +15,19 @@ struct FriendLocation: Identifiable, Equatable, Sendable {
     let longitude: Double
     /// When their iPhone last sent it; nil when the Worker has no time for it.
     let updatedAt: Date?
+    /// The sex they show on their profile; nil when they have none, or the Worker sent a code this app does not know.
+    let sex: ProfileSex?
+
+    nonisolated init(
+        handle: String, avatarURL: URL?, latitude: Double, longitude: Double, updatedAt: Date?, sex: ProfileSex? = nil
+    ) {
+        self.handle = handle
+        self.avatarURL = avatarURL
+        self.latitude = latitude
+        self.longitude = longitude
+        self.updatedAt = updatedAt
+        self.sex = sex
+    }
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

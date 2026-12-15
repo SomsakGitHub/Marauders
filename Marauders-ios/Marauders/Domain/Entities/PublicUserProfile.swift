@@ -26,6 +26,8 @@ struct PublicUserProfile: Equatable, Sendable {
     let isViewer: Bool?
     /// Whether the account shows "ready for sex" on its profile; off from a Worker that predates it.
     let readyForSex: Bool
+    /// The sex the account shows on its profile; nil when it has none, or from a Worker that predates it.
+    let sex: ProfileSex?
 
     init(
         handle: String,
@@ -38,7 +40,8 @@ struct PublicUserProfile: Equatable, Sendable {
         followedByViewer: Bool? = nil,
         followsViewer: Bool? = nil,
         isViewer: Bool? = nil,
-        readyForSex: Bool = false
+        readyForSex: Bool = false,
+        sex: ProfileSex? = nil
     ) {
         self.handle = handle
         self.country = country
@@ -51,5 +54,6 @@ struct PublicUserProfile: Equatable, Sendable {
         self.followsViewer = followsViewer
         self.isViewer = isViewer
         self.readyForSex = readyForSex
+        self.sex = sex
     }
 }

@@ -40,4 +40,8 @@ struct DefaultUserProfileRepository: UserProfileRepository {
     func setReadyForSex(_ isReady: Bool) async throws -> Bool {
         try await apiClient.setReadyForSex(isReady)
     }
+
+    func setSex(_ sex: ProfileSex?) async throws -> ProfileSex? {
+        try await apiClient.setSex(sex)
+    }
 }

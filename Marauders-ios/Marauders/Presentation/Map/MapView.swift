@@ -54,6 +54,11 @@ struct MapView: View {
         MapClipClustering.clusters(from: mapClips, in: visibleRegion)
     }
 
+    /// The friends the map draws and frames: the ones the Worker sent, narrowed to the sex the filter button chose.
+    private var shownFriends: [FriendLocation] {
+        FriendSexFilter.friends(friendLocations?.friends ?? [], matching: viewModel.sexFilter)
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             Map(position: $position) {
@@ -69,7 +74,7 @@ struct MapView: View {
                         }
                     }
                 }
-                ForEach(friendLocations?.friends ?? []) { friend in
+                ForEach(shownFriends) { friend in
                     Annotation("", coordinate: friend.coordinate) {
                         FriendPinView(friend: friend) {
                             onOpenProfile(friend.handle)
@@ -169,9 +174,14 @@ struct MapView: View {
                 applyOverviewCamera()
             }
         }
-        .onChange(of: friendLocations?.friends ?? []) { old, new in
-            // The first friends to show, as the map opens or as the viewer turns sharing on: bring them into view.
+        .onChange(of: shownFriends) { old, new in
+            // The first friends to show, as the map opens, as the viewer turns sharing on or as the sex filter lets
+            // some through: bring them into view.
             guard old.isEmpty, !new.isEmpty else { return }
+            applyOverviewCamera()
+        }
+        .onChange(of: viewModel.sexFilter) { _, _ in
+            // Frame the friends the new choice leaves, or the viewer alone when it leaves none.
             applyOverviewCamera()
         }
         .alert("Location Access Off", isPresented: $viewModel.showLocationDeniedAlert) {
@@ -200,6 +210,7 @@ struct MapView: View {
                 }
                 if friendLocations != nil {
                     sharingButton
+                    sexFilterMenu
                 }
                 if showsClips {
                     filtersMenu
@@ -215,6 +226,12 @@ struct MapView: View {
                     .multilineTextAlignment(.center)
                     .floatingStatusPill()
                     .accessibilityIdentifier("map.friendsEmpty")
+            } else if friendLocations?.sharing == true, shownFriends.isEmpty {
+                // Friends exist (the case above is nobody at all) and the sex filter lets none of them through.
+                Text("No friends match this filter")
+                    .multilineTextAlignment(.center)
+                    .floatingStatusPill()
+                    .accessibilityIdentifier("map.friendsNoMatch")
             }
 
             if showsClips, visibleClips.isEmpty, !allClips.isEmpty {
@@ -283,6 +300,55 @@ struct MapView: View {
         .sensoryFeedback(.selection, trigger: isSharing)
     }
 
+    /// Narrows the friends to one sex: a menu of All, Male, Female and Other, a tick on the current choice, in a round
+    /// glass button like the locate button. While a sex is chosen the glyph is filled and the edge is gold, so a map
+    /// with no friend left on it says why.
+    private var sexFilterMenu: some View {
+        let isFiltering = viewModel.sexFilter != nil
+        let glyph = isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+        return Menu {
+            sexFilterItem(nil)
+            ForEach(ProfileSex.allCases, id: \.self) { sex in
+                sexFilterItem(sex)
+            }
+        } label: {
+            Image(systemName: glyph)
+                .font(.headline)
+                // `Color.primary`, not the hierarchical `.primary`: in a control that one follows the tint.
+                .foregroundStyle(Color.primary)
+                // The glyph stops growing at the largest size that is not an accessibility size, as the tab bar does,
+                // or it would outgrow its 44-point circle.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44)
+                .floatingChrome(
+                    in: Circle(),
+                    edge: isFiltering ? Color.brandGold : Color.brandGold.opacity(0.35),
+                    edgeWidth: isFiltering ? 1.5 : 0.5)
+        }
+        .accessibilityLabel("Filter by sex")
+        .accessibilityValue(sexFilterTitle(viewModel.sexFilter))
+        .accessibilityIdentifier("map.sexFilter")
+    }
+
+    /// One choice of the sex filter, with a tick when it is the current one; nil is All.
+    private func sexFilterItem(_ sex: ProfileSex?) -> some View {
+        Button {
+            viewModel.sexFilter = sex
+        } label: {
+            if viewModel.sexFilter == sex {
+                Label(sexFilterTitle(sex), systemImage: "checkmark")
+            } else {
+                Text(sexFilterTitle(sex))
+            }
+        }
+        .accessibilityIdentifier("map.sexFilter.\(sex?.rawValue ?? "all")")
+    }
+
+    /// The name of a choice of the filter in the viewer's language, for the menu and for VoiceOver: All for nil.
+    private func sexFilterTitle(_ sex: ProfileSex?) -> LocalizedStringKey {
+        sex?.title ?? LocalizedStringKey("All")
+    }
+
     private var sharingErrorBinding: Binding<Bool> {
         Binding(
             get: { sharingError != nil },
@@ -332,10 +398,11 @@ struct MapView: View {
         position = .region(MapClipProximity.region(centeredOn: user))
     }
 
-    /// The viewer and their friends in one view, so no friend is off the edge; with no friend to show, the near-me region.
+    /// The viewer and the friends the map shows in one view, so no friend is off the edge; with no friend to show, the
+    /// near-me region.
     private func applyOverviewCamera() {
         guard let user = viewModel.userCoordinate else { return }
-        let friends = (friendLocations?.friends ?? []).map(\.coordinate)
+        let friends = shownFriends.map(\.coordinate)
         guard let region = MapOverviewRegion.region(viewer: user, friends: friends) else {
             applyNearMeCamera()
             return

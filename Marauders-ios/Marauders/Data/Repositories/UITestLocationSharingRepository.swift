@@ -7,6 +7,7 @@ import Foundation
 
 /// In-memory location sharing for UI tests — no network. Sharing starts off. `@traveler`, the author of the UI-test
 /// feed clip, follows the viewer back and shares, so they show on the map once the viewer follows them and shares too.
+/// They are Female, as their profile says (`UITestUserProfileRepository`).
 final class UITestLocationSharingRepository: LocationSharingRepository, @unchecked Sendable {
     static let friendHandle = "@traveler"
 
@@ -35,7 +36,8 @@ final class UITestLocationSharingRepository: LocationSharingRepository, @uncheck
             avatarURL: nil,
             latitude: friendIsFarAway ? 14.05 : 13.7700,
             longitude: friendIsFarAway ? 100.85 : 100.5150,
-            updatedAt: Date().addingTimeInterval(friendIsStale ? -3 * 60 * 60 : -5 * 60)
+            updatedAt: Date().addingTimeInterval(friendIsStale ? -3 * 60 * 60 : -5 * 60),
+            sex: .female
         )
         return FriendLocations(sharing: true, friends: [friend])
     }

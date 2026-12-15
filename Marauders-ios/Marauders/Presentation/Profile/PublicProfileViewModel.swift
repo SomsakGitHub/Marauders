@@ -116,7 +116,8 @@ final class PublicProfileViewModel {
             followedByViewer: current.followedByViewer,
             followsViewer: current.followsViewer,
             isViewer: current.isViewer,
-            readyForSex: current.readyForSex
+            readyForSex: current.readyForSex,
+            sex: current.sex
         )
     }
 

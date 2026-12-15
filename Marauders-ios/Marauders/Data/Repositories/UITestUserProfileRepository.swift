@@ -13,6 +13,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
     private var avatarURL: URL?
     /// The viewer's own "ready for sex" status, off until a UI test turns it on.
     private var readyForSex = false
+    /// The viewer's own sex, empty until a UI test picks one.
+    private var sex: ProfileSex?
     /// The follows the Follow buttons made, so a profile opened afterwards says the same.
     private let follows: UITestUserFollowRepository?
 
@@ -50,7 +52,8 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             videos: videos,
             followerCount: 0,
             followingCount: follows?.followedCount ?? 0,
-            readyForSex: readyForSex
+            readyForSex: readyForSex,
+            sex: sex
         )
     }
 
@@ -73,7 +76,10 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
             isViewer: isViewer,
             // The fixture clip's author (@traveler) shows the status and no other account does, so a UI test can read both
             // states on a profile that is not the viewer's. The viewer's own profile says what the viewer chose.
-            readyForSex: isViewer ? readyForSex : UserHandle.normalized(handle) == UserHandle.normalized("@traveler")
+            readyForSex: isViewer ? readyForSex : UserHandle.normalized(handle) == UserHandle.normalized("@traveler"),
+            // The same author is Female, as their pin on the Map says (`UITestLocationSharingRepository`); nobody else
+            // has a sex, and the viewer's own profile says what the viewer picked.
+            sex: isViewer ? sex : (UserHandle.normalized(handle) == UserHandle.normalized("@traveler") ? .female : nil)
         )
     }
 
@@ -112,5 +118,10 @@ final class UITestUserProfileRepository: UserProfileRepository, @unchecked Senda
     func setReadyForSex(_ isReady: Bool) async throws -> Bool {
         readyForSex = isReady
         return readyForSex
+    }
+
+    func setSex(_ sex: ProfileSex?) async throws -> ProfileSex? {
+        self.sex = sex
+        return self.sex
     }
 }

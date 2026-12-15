@@ -38,8 +38,8 @@ export async function handleUserProfileGet(
 }
 
 /**
- * Changes what the body names of the signed-in user's profile: the public @handle and whether the profile shows "ready
- * for sex" (each optional, at least one). Answers the two as they are afterwards.
+ * Changes what the body names of the signed-in user's profile: the public @handle, whether the profile shows "ready for
+ * sex" and the sex it shows, `null` taking it off (each optional, at least one). Answers the three as they are afterwards.
  */
 export async function handleUserProfileUpdate(
   request: Request,

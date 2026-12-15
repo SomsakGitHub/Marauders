@@ -294,7 +294,8 @@ final class AppDependencyContainer {
                 repository: resolveProfileRepository,
                 imagePreparer: DefaultAvatarImagePreparer()
             ),
-            setReadyForSex: SetReadyForSexUseCase(repository: resolveProfileRepository)
+            setReadyForSex: SetReadyForSexUseCase(repository: resolveProfileRepository),
+            setSex: SetSexUseCase(repository: resolveProfileRepository)
         )
 
         if let commentRepository {

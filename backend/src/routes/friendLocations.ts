@@ -22,6 +22,7 @@ type FriendRow = {
   latitude: number | string;
   longitude: number | string;
   location_updated_at: string | Date | null;
+  sex: string | null;
 };
 
 /** Coordinates go out rounded to three decimals, about 100 m: the precision the app asks its iPhone for. */
@@ -38,6 +39,9 @@ function rounded(value: number | string): number {
  * the spec's section 7 for a person). A block removes the follows between the two, but a follow that was in flight can
  * survive it, and a blocked person must never receive the blocker's location: the read is the guarantee, the removal is
  * cleanup. The rule is a `NOT EXISTS` in the WHERE, before the LIMIT, so the limit counts only pins the viewer may see.
+ *
+ * Each pin carries the sex its account picked for its profile, a code or null until it picks one. A profile shows it to
+ * every reader, so a pin may too, and the app can filter the pins it already has by it without another request.
  */
 export async function handleFriendLocations(env: Env, viewerID: string): Promise<Response> {
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
@@ -53,7 +57,7 @@ export async function handleFriendLocations(env: Env, viewerID: string): Promise
       return json({ sharing: viewer[0].shares_location === true, located, items: [] });
     }
     const rows = (await sql`
-      SELECT u.handle, u.avatar_url, u.latitude, u.longitude, u.location_updated_at
+      SELECT u.handle, u.avatar_url, u.latitude, u.longitude, u.location_updated_at, u.sex
       FROM user_follows mine
       JOIN user_follows theirs
         ON theirs.follower_user_id = mine.followed_user_id AND theirs.followed_user_id = mine.follower_user_id
@@ -74,6 +78,7 @@ export async function handleFriendLocations(env: Env, viewerID: string): Promise
         latitude: rounded(row.latitude),
         longitude: rounded(row.longitude),
         locationUpdatedAt: row.location_updated_at === null ? null : new Date(row.location_updated_at).toISOString(),
+        sex: row.sex ?? null,
       })),
     });
   } catch (error) {
