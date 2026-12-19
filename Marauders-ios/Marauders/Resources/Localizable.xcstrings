@@ -2669,6 +2669,23 @@
         }
       }
     },
+    "push.follow.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ started following you"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ เริ่มติดตามคุณ"
+          }
+        }
+      }
+    },
     "Reading in: %@" : {
       "localizations" : {
         "th" : {

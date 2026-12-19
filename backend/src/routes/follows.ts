@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import type { Env } from "../index";
+import { notifyNewFollower } from "../push/followPush";
 import { parseHandle } from "../validation";
 
 function json(body: unknown, status = 200): Response {
@@ -9,7 +10,16 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-type FollowRow = { target_id: string | null; follower_count: number; viewer_following_count: number };
+/**
+ * `new_follow` is the number of rows the follow statement inserted (1 for a new follow, 0 for a repeat); the unfollow statement
+ * has no such column.
+ */
+type FollowRow = {
+  target_id: string | null;
+  follower_count: number;
+  viewer_following_count: number;
+  new_follow?: number | null;
+};
 
 function logDatabaseFailure(action: string, error: unknown): void {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
@@ -21,8 +31,19 @@ function logDatabaseFailure(action: string, error: unknown): void {
  * viewer's state, the account's follower count and the viewer's own following count after the change, so the app can
  * show the server's numbers instead of its own guesses. An account with a block between it and the viewer is
  * `profile not found` for both, and nothing says why.
+ *
+ * A follow that is new (the statement inserted a row) also tells the followed account's phones, through `ctx.waitUntil`, once
+ * this answer is built: the push is no part of the answer, nothing that goes wrong in it reaches the caller (it never rejects),
+ * and the status codes, their order and the bodies are what they were without it. A repeat follow, an unfollow and a call with
+ * no `ctx` send nothing.
  */
-export async function handleFollowChange(env: Env, rawHandle: string, viewerID: string, following: boolean): Promise<Response> {
+export async function handleFollowChange(
+  env: Env,
+  rawHandle: string,
+  viewerID: string,
+  following: boolean,
+  ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<Response> {
   let handle: string;
   try { handle = parseHandle(rawHandle); } catch { return json({ error: "invalid handle" }, 400); }
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
@@ -47,7 +68,8 @@ export async function handleFollowChange(env: Env, rawHandle: string, viewerID: 
             ((SELECT count(*) FROM user_follows WHERE followed_user_id = (SELECT id FROM target))
               + (SELECT count(*) FROM changed))::int AS follower_count,
             ((SELECT count(*) FROM user_follows WHERE follower_user_id = ${viewerID}::uuid)
-              + (SELECT count(*) FROM changed))::int AS viewer_following_count`
+              + (SELECT count(*) FROM changed))::int AS viewer_following_count,
+            (SELECT count(*) FROM changed)::int AS new_follow`
       : await sql`
           WITH target AS (SELECT u.id FROM app_users u WHERE u.handle = ${handle}
             AND NOT EXISTS (SELECT 1 FROM user_blocks b
@@ -65,11 +87,15 @@ export async function handleFollowChange(env: Env, rawHandle: string, viewerID: 
     const row = rows[0];
     if (!row?.target_id) return json({ error: "profile not found" }, 404);
     if (row.target_id.toLowerCase() === viewerID.toLowerCase()) return json({ error: "cannot follow yourself" }, 422);
-    return json({
+    const response = json({
       following,
       followerCount: Number(row.follower_count),
       viewerFollowingCount: Number(row.viewer_following_count),
     });
+    // Only a follow that inserted a row is new, and only a follow can be: a row without the field counts as none. A self-follow and
+    // a missing or blocked target have returned above, and a failed statement is in the catch, so none of them gets here.
+    if (following && Number(row.new_follow ?? 0) > 0) ctx?.waitUntil(notifyNewFollower(env, viewerID, row.target_id));
+    return response;
   } catch (error) {
     const { code, constraint } = (error ?? {}) as { code?: unknown; constraint?: unknown };
     // The session token is checked without a database lookup, so it can outlive its account; the other account can

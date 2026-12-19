@@ -3738,4 +3738,87 @@ final class MaraudersUITests: XCTestCase {
         app.launch()
         return app
     }
+
+    // MARK: - A tap on a follow notification
+
+    // A real notification cannot be delivered to a UI test, so `UITEST_PUSH_TAP=<handle>` stands in for the tap: the
+    // app delegate parks the handle at launch and reads it the way it reads a real notice's payload. Under UI tests
+    // nothing else of iOS's notification system runs: no question, no token request, no call to the Worker.
+
+    /// A tapped follow notice opens the follower's profile, once. The delegate parks the tap at launch, before the main
+    /// screen exists, so this is also the proof of the delegate adaptor in `MaraudersApp`, of the delegate's plain
+    /// `init()` filling the app's one inbox, and that a tap that arrives early is not lost and opens its profile once.
+    /// It does not prove that the tap waits for the splash: that rule is unit-tested, on `PushMainScreenState`, in
+    /// `PushNotificationsViewModelTests`.
+    /// `@traveler` is the account the UI-test world has a profile for.
+    @MainActor
+    func testATappedFollowNoticeOpensTheFollowersProfile() throws {
+        let app = launchApp(extraArguments: ["UITEST_PUSH_TAP=@traveler"])
+
+        let profile = app.descendants(matching: .any)["publicProfile.root"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 15), app.debugDescription)
+        let handle = app.staticTexts["publicProfile.handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(handle.label, "@traveler")
+
+        // The profile does not come back by itself once it is closed (the second check below tells a tap that was kept
+        // from one that was taken).
+        let close = app.buttons["publicProfile.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10), app.debugDescription)
+        close.tap()
+        XCTAssertTrue(waitUntilGone(profile), app.debugDescription)
+        XCTAssertFalse(
+            profile.waitForExistence(timeout: 3), "the profile came back after it was closed: \(app.debugDescription)")
+
+        // A change on the main screen makes the app look for a tap again, and it finds none: the delete-account sheet
+        // opens and closes. (Nothing else changes once the profile is closed, so the check above cannot tell a tap
+        // that was kept from one that was taken.)
+        try openDeleteAccountSheet(app)
+        let cancel = app.buttons["deleteAccount.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(waitUntilGone(app.descendants(matching: .any)["deleteAccount.sheet"]), app.debugDescription)
+        XCTAssertFalse(
+            profile.waitForExistence(timeout: 3), "the profile came back when a sheet closed: \(app.debugDescription)")
+    }
+
+    /// A tap whose handle is not a handle opens nothing. The delegate reads the stand-in the way it reads a real
+    /// notice's payload, and `javascript:alert(1)` is no handle (a colon and parentheses are in no handle), so nothing
+    /// is parked and the app stays on the feed. A system dialog would keep the app inactive and the wait below would pass
+    /// for that reason alone, so the test looks for one after the wait.
+    @MainActor
+    func testAHostileTapOpensNothing() throws {
+        let app = launchApp(extraArguments: ["UITEST_PUSH_TAP=javascript:alert(1)"])
+
+        XCTAssertTrue(app.otherElements["feed.root"].waitForExistence(timeout: 15), app.debugDescription)
+        // A tap that is taken opens its profile within a moment of the main screen showing.
+        XCTAssertFalse(
+            app.descendants(matching: .any)["publicProfile.root"].waitForExistence(timeout: 5),
+            "a hostile tap opened a profile: \(app.debugDescription)")
+        assertNoSystemDialog("a system dialog is up, so the wait above proved nothing about the tap")
+    }
+
+    /// The system's notification question never shows under UI tests: it would stop every test behind it. A system
+    /// dialog is SpringBoard's, not the app's, so it is looked for there, once the main screen has been up long enough
+    /// for the question to be asked (it is asked when the main screen is ready and someone is signed in). Any system
+    /// alert fails it, the app's or not: a dialog that an earlier launch without `UITEST` left on the simulator does,
+    /// and keeps the app inactive too.
+    @MainActor
+    func testNoNotificationDialogShowsUnderUITests() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.otherElements["feed.root"].waitForExistence(timeout: 15), app.debugDescription)
+
+        pause(4)
+        assertNoSystemDialog(
+            "a system dialog is up: answer it on the simulator; a launch without UITEST, such as the hosted unit tests, "
+                + "can leave the notification question")
+    }
+
+    /// Fails when a system dialog is up. A system dialog is SpringBoard's, not the app's, so it is looked for there.
+    @MainActor
+    private func assertNoSystemDialog(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertEqual(
+            springboard.alerts.count, 0, "\(message): \(springboard.alerts.debugDescription)", file: file, line: line)
+    }
 }

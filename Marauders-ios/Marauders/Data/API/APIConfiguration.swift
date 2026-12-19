@@ -130,6 +130,16 @@ enum APIConfiguration {
         return url
     }
 
+    /// The viewer's iPhone for push notifications: PUT `{ token, environment }` registers its device token, DELETE
+    /// `{ token }` removes it (Bearer).
+    static func pushDeviceURL() throws -> URL {
+        let base = try apiBaseURL()
+        guard let url = URL(string: "v1/users/me/push-device", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
     /// The viewer's follow of the account with `handle`: PUT follows it, DELETE stops following it.
     static func followURL(handle: String) throws -> URL {
         let base = try apiBaseURL()

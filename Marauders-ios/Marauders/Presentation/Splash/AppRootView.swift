@@ -34,6 +34,7 @@ struct AppRootView: View {
                         languageModelsViewModel: container.languageModelsViewModel,
                         accountDeletionViewModel: container.accountDeletionViewModel,
                         chat: container.chat,
+                        pushNotifications: container.pushNotifications,
                         isSplashShowing: isShowingSplash
                     )
                     .opacity(isShowingSplash ? 0 : 1)
