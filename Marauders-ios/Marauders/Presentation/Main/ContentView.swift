@@ -23,6 +23,7 @@ struct ContentView: View {
     let languageModelsViewModel: LanguageModelsViewModel
     let accountDeletionViewModel: AccountDeletionViewModel
     let chat: ChatServices
+    let pushNotifications: PushNotificationsViewModel
     /// True while the splash is over the app: the feed holds its clip back until the splash is gone.
     var isSplashShowing = false
 
@@ -189,6 +190,29 @@ struct ContentView: View {
             // `reload()`) left the spinner on for good.
             feedViewModel.restartForSessionChange()
         }
+        // Notifications. The viewer is asked once, and this iPhone's token is asked of iOS again at every foreground, only
+        // when they are signed in and nothing is in front of the question: the system's question is shown once and a "Don't
+        // Allow" is final. The task starts again whenever one of the five facts changes, and the rule is checked inside it.
+        .task(id: pushState) {
+            guard pushState.mayAsk else { return }
+            await pushNotifications.mainScreenIsReady()
+        }
+        // iOS hands the token to the app delegate, which drops it in the inbox; it goes to the Worker once someone is signed
+        // in. A token that is handed over again, the same one, counts as a new delivery: that is how a put that failed is
+        // tried again at the next foreground, and a sign-in puts the token the inbox already holds.
+        .task(
+            id: PushTokenKey(deliveries: pushNotifications.deviceTokenDeliveries, isSignedIn: authViewModel.isSignedIn)
+        ) {
+            guard authViewModel.isSignedIn, pushNotifications.deviceToken != nil else { return }
+            await pushNotifications.deviceTokenArrived()
+        }
+        // A tap on a follow notice opens the profile of the person who followed. It waits, parked, until the app is active
+        // and the splash and the two sheets this view owns are gone, and it is taken only then, so it opens once. It needs
+        // no session: a public profile is public.
+        .task(id: PushTapKey(handle: pushNotifications.tappedHandle, state: pushState)) {
+            guard pushState.mayOpenTappedProfile, let handle = pushNotifications.takeTappedHandle() else { return }
+            router.openPublicProfile(handle: handle)
+        }
         .sheet(isPresented: $showingSignIn, onDismiss: { signInDismissalID += 1 }) {
             SignInSheet(authViewModel: authViewModel, onClose: { showingSignIn = false })
         }
@@ -226,6 +250,31 @@ struct ContentView: View {
     private var savedSessionRestore: SavedSessionRestore {
         SavedSessionRestore(authViewModel: authViewModel, friendLocationsViewModel: friendLocationsViewModel)
     }
+
+    /// What decides whether notifications may be asked about and a tapped profile may open (`PushMainScreenState`).
+    private var pushState: PushMainScreenState {
+        PushMainScreenState(
+            isSignedIn: authViewModel.isSignedIn,
+            isActive: scenePhase == .active,
+            isSplashShowing: isSplashShowing,
+            showingSignIn: showingSignIn,
+            showingDeleteAccount: showingDeleteAccount
+        )
+    }
+}
+
+/// What starts the task that puts the token on the Worker again: another delivery of a token, or a change of who is signed
+/// in.
+private struct PushTokenKey: Equatable {
+    let deliveries: Int
+    let isSignedIn: Bool
+}
+
+/// What starts the task that opens a tapped profile again: a tap that arrived, or a change in anything that decides
+/// whether it may open.
+private struct PushTapKey: Equatable {
+    let handle: String?
+    let state: PushMainScreenState
 }
 
 private extension View {
@@ -254,7 +303,8 @@ private extension View {
         friendLocationsViewModel: container.friendLocationsViewModel,
         languageModelsViewModel: container.languageModelsViewModel,
         accountDeletionViewModel: container.accountDeletionViewModel,
-        chat: container.chat
+        chat: container.chat,
+        pushNotifications: container.pushNotifications
     )
     .environment(\.dubbingViewModelFactory, DubbingViewModelFactory(make: { container.makeDubbingViewModel() }))
     .environment(\.listeningLanguageAvailability, container.listeningLanguageAvailability)

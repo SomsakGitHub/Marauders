@@ -74,6 +74,22 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_STALE_FRIEND")
     }
 
+    /// The handle a UI test taps, as if it had tapped a follow notice: the text after `UITEST_PUSH_TAP=` in a launch
+    /// argument, with nothing checked about it here (the app delegate reads it the way it reads a real notice's, so a
+    /// handle that is not one opens nothing). A real notice cannot be delivered to a UI test, so this stands in for it.
+    /// Nil unless the run is a UI test and carries the argument.
+    static var uiTestPushTapHandle: String? {
+        pushTapHandle(in: ProcessInfo.processInfo.arguments, isUITesting: isUITesting)
+    }
+
+    /// `uiTestPushTapHandle` for the given launch `arguments`: the text after `UITEST_PUSH_TAP=` in the first argument
+    /// that has it, and nil when none does or the run is not a UI test.
+    static func pushTapHandle(in arguments: [String], isUITesting: Bool) -> String? {
+        guard isUITesting else { return nil }
+        let prefix = "UITEST_PUSH_TAP="
+        return arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+    }
+
     static var uiTestUsesEmptyFeed: Bool {
         UITestFeedMode.current == .mockEmpty
     }

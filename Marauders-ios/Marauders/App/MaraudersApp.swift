@@ -8,6 +8,8 @@ import SwiftUI
 
 @main
 struct MaraudersApp: App {
+    /// Hands iOS's device token and a tap on a notice to the inbox the main screen reads (`AppDelegate`).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     /// Whether this build is too old to keep working (docs/adr/012-force-update.md). Built before `init()` runs, from
     /// what the last launch kept: it reads UserDefaults and starts no request, so a build without the pass is still

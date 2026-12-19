@@ -67,6 +67,9 @@ final class AppDependencyContainer {
     /// The unread count, the outbox, the translations, the reading language and the voice services that every chat screen
     /// shares. `AppRootView` hands them to the app shell and puts the unread count in the environment.
     let chat: ChatServices
+    /// Asks the viewer about notifications, puts this iPhone's token on the Worker and holds the tap that opens a profile.
+    /// `ContentView` drives it.
+    let pushNotifications: PushNotificationsViewModel
     /// What this iPhone translated of the clips' captions, one model for the feed and the full-screen player, so a clip
     /// translated in one is translated in the other. `AppRootView` puts it in the environment.
     let captionTranslation: CaptionTranslationModel
@@ -89,6 +92,9 @@ final class AppDependencyContainer {
         accountDeletionRepository: AccountDeletionRepository? = nil,
         reportRepository: ReportRepository? = nil,
         userBlockRepository: UserBlockRepository? = nil,
+        pushDeviceRepository: PushDeviceRepository? = nil,
+        pushSystem: PushDeviceSystem? = nil,
+        pushEvents: PushEvents = .shared,
         chatRepository: (ChatRepository & ChatVoiceRepository)? = nil,
         chatVoiceDevices: ChatVoiceDevices? = nil,
         chatVoiceCache: ChatVoiceCache? = nil,
@@ -262,6 +268,36 @@ final class AppDependencyContainer {
         // clear. Set here, not in the initializer: the repository talks through the transport, which reports back to it.
         authViewModel.stopSharingOnSignOut = StopLocationSharingOnSignOutUseCase(
             repository: resolveLocationSharingRepository)
+        // This iPhone's push notifications. One repository and one system serve what asks and registers and what takes the
+        // token back at sign out, so what one writes the other reads. A sign out removes the token while the session still
+        // works, and the hook must exist before the first `restoreSession()`, which may find the session ended and have the
+        // phone forget what it registered: both are set here, beside the sharing hook.
+        let resolvePushDeviceRepository: PushDeviceRepository
+        if let pushDeviceRepository {
+            resolvePushDeviceRepository = pushDeviceRepository
+        } else if AppRuntimeConfiguration.isUITesting {
+            // Nothing is registered anywhere under UI tests, the rejected-session ones included.
+            resolvePushDeviceRepository = UITestPushDeviceRepository()
+        } else {
+            resolvePushDeviceRepository = DefaultPushDeviceRepository(
+                apiClient: PushDeviceAPIClient(client: transport, authorization: apiAuthorization)
+            )
+        }
+        // Building it calls nothing of iOS: the system's question and the token request wait for the rules to ask.
+        let resolvePushSystem: PushDeviceSystem = pushSystem ?? PushRegistrar(defaults: viewerDefaults)
+        authViewModel.removePushDeviceOnSignOut = UnregisterPushDeviceOnSignOutUseCase(
+            repository: resolvePushDeviceRepository, system: resolvePushSystem)
+        pushNotifications = PushNotificationsViewModel(
+            events: pushEvents,
+            register: RegisterPushDeviceUseCase(
+                repository: resolvePushDeviceRepository, system: resolvePushSystem,
+                // Read from the saved session each time it is needed, never once here: nobody signed in is nil. Apple's user
+                // id is hashed on the way, so the id itself reaches neither the registration nor a log.
+                accountKey: {
+                    guard case .value(let userID) = sessionStore.readUserID() else { return nil }
+                    return PushRegistrar.accountKey(forUserID: userID)
+                }
+            ))
         // A sign out drops the viewer's pending upload; a sign in has the uploader check it against the account that
         // signed in. Presentation cannot name the uploader, so they come here as use cases.
         authViewModel.discardUploadOnSignOut = uploads.discard

@@ -393,6 +393,171 @@ struct AppDependencyContainerWiringTests {
 
         #expect(list.visibleEntries == [carol])
     }
+
+    // MARK: - Push notifications
+
+    /// A device token of the shape of an iPhone's, and an Apple user id of the shape of a real one.
+    private static let pushToken = "ab12cd34ef56ab78cd90ef12ab34cd56ef78ab90cd12ef34ab56cd78ef90ab12"
+    private static let appleUserID = "001234.0a1b2c3d4e5f60718293a4b5c6d7e8f9.1234"
+
+    /// A container over a saved session of the test's own, a Worker and an iPhone that are doubles, and an inbox of its
+    /// own: nothing reaches the Keychain, the app's defaults, the shared inbox, the process-wide uploader or a URL.
+    private func makePushContainer(
+        repository: RecordingPushDeviceRepository, system: FakePushDeviceSystem, events: PushEvents = PushEvents(),
+        storage: SignOutSessionStorage, kit: UploaderKit
+    ) -> AppDependencyContainer {
+        AppDependencyContainer(
+            pushDeviceRepository: repository, pushSystem: system, pushEvents: events,
+            sessionStores: (session: storage, accessToken: storage, refreshToken: MemoryRefreshTokenStore()),
+            clipUploader: kit.uploader, viewerDefaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!)
+    }
+
+    @Test func signOutRemovesThePhoneThroughTheInjectedRepository() async throws {
+        let kit = UploaderKit()
+        defer { kit.cleanUp() }
+        let repository = RecordingPushDeviceRepository()
+        let system = FakePushDeviceSystem(
+            registration: PushRegistration(token: Self.pushToken, accountKey: "account-key"))
+        let storage = SignOutSessionStorage(userID: Self.appleUserID, accessToken: UploaderKit.validToken())
+        let container = makePushContainer(repository: repository, system: system, storage: storage, kit: kit)
+
+        // Presentation cannot name the use case, so a view model left without its hook would sign out and leave the
+        // phone's token on the Worker for the account that signed out. It is set before the first session restore.
+        let hook = try #require(container.authViewModel.removePushDeviceOnSignOut)
+        let outcome = await hook.execute(within: .seconds(30))
+
+        #expect(outcome == .removed)
+        #expect(repository.calls == [.unregister(token: Self.pushToken)])
+        #expect(system.registration == nil, "and the phone forgets it")
+    }
+
+    /// The registration is what the Worker last accepted, kept under a key of the account. The Apple user id is the one
+    /// thing that identifies a person across apps, so it is hashed before it reaches the registration, which the phone
+    /// keeps and a log may show: 64 lowercase hexadecimal characters, never the id.
+    @Test func theAccountKeyThePhoneRegistersUnderIsAHashNotTheAppleId() async throws {
+        let kit = UploaderKit()
+        defer { kit.cleanUp() }
+        let repository = RecordingPushDeviceRepository()
+        let system = FakePushDeviceSystem(registration: nil)
+        let events = PushEvents()
+        let storage = SignOutSessionStorage(userID: Self.appleUserID, accessToken: UploaderKit.validToken())
+        let container = makePushContainer(
+            repository: repository, system: system, events: events, storage: storage, kit: kit)
+
+        events.receive(deviceToken: Self.pushToken)
+        #expect(
+            container.pushNotifications.deviceToken == Self.pushToken,
+            "the view model reads the inbox the container was given")
+        await container.pushNotifications.deviceTokenArrived()
+
+        let registration = try #require(system.registration, "the token was put and remembered")
+        #expect(repository.calls == [.register(token: Self.pushToken, environment: .sandbox)])
+        #expect(registration.token == Self.pushToken)
+        #expect(registration.accountKey.count == 64)
+        #expect(registration.accountKey.allSatisfy { "0123456789abcdef".contains($0) }, "lowercase hexadecimal")
+        #expect(!registration.accountKey.contains(Self.appleUserID))
+        #expect(registration.accountKey != Self.appleUserID)
+        #expect(
+            registration.accountKey == PushRegistrar.accountKey(forUserID: Self.appleUserID),
+            "the hash of the id the saved session holds")
+    }
+
+    /// The sign-out hook and the registration rules read and write one registration. A hook given an iPhone of its own
+    /// would find nothing to take back, and the account that signed out would go on getting notices on this phone.
+    @Test func theSignOutHookSharesTheSystemWithTheRegisterUseCase() async throws {
+        let kit = UploaderKit()
+        defer { kit.cleanUp() }
+        let repository = RecordingPushDeviceRepository()
+        let system = FakePushDeviceSystem(environment: .production, registration: nil)
+        let events = PushEvents()
+        let storage = SignOutSessionStorage(userID: Self.appleUserID, accessToken: UploaderKit.validToken())
+        let container = makePushContainer(
+            repository: repository, system: system, events: events, storage: storage, kit: kit)
+        events.receive(deviceToken: Self.pushToken)
+        await container.pushNotifications.deviceTokenArrived()
+        try #require(system.registration != nil, "the registration rules wrote the registration")
+
+        let hook = try #require(container.authViewModel.removePushDeviceOnSignOut)
+        let outcome = await hook.execute(within: .seconds(30))
+
+        #expect(outcome == .removed, "the hook found the token the registration rules put")
+        #expect(
+            repository.calls == [
+                .register(token: Self.pushToken, environment: .production), .unregister(token: Self.pushToken),
+            ])
+        #expect(system.registration == nil)
+    }
+
+    /// What this launch has put on the Worker is one memory: the registration rules write and read it, the sign-out
+    /// removal clears it, and so does an ended session through the view model's own forgetting. Each of the three reaches
+    /// it through the one phone the container was given. One that was given a phone of its own would leave a put
+    /// remembered that its account no longer has, and the same account signing in again would find its token skipped.
+    @Test func theRegisterRulesTheSignOutRemovalAndAnEndedSessionShareOneMemoryOfThisLaunchsPut() async throws {
+        let kit = UploaderKit()
+        defer { kit.cleanUp() }
+        let repository = RecordingPushDeviceRepository()
+        let system = FakePushDeviceSystem(registration: nil)
+        let events = PushEvents()
+        let accessToken = UploaderKit.validToken()
+        let storage = SignOutSessionStorage(userID: Self.appleUserID, accessToken: accessToken)
+        let container = makePushContainer(
+            repository: repository, system: system, events: events, storage: storage, kit: kit)
+        events.receive(deviceToken: Self.pushToken)
+        let put: RecordingPushDeviceRepository.Call = .register(token: Self.pushToken, environment: .sandbox)
+        let removal: RecordingPushDeviceRepository.Call = .unregister(token: Self.pushToken)
+
+        // The registration rules write it, and read it: the second delivery of the token puts nothing.
+        await container.pushNotifications.deviceTokenArrived()
+        await container.pushNotifications.deviceTokenArrived()
+        #expect(repository.calls == [put], "one put in all")
+        try #require(system.registrationPutThisLaunch != nil, "the registration rules wrote it")
+
+        // The sign-out removal clears it: the same token is put again.
+        let hook = try #require(container.authViewModel.removePushDeviceOnSignOut)
+        let outcome = await hook.execute(within: .seconds(30))
+        #expect(outcome == .removed)
+        #expect(system.registrationPutThisLaunch == nil, "the removal cleared it")
+        await container.pushNotifications.deviceTokenArrived()
+        #expect(repository.calls == [put, removal, put], "and the registration rules put the token again")
+
+        // An ended session clears it through the view model's forgetting, which asks the Worker nothing.
+        try #require(system.registrationPutThisLaunch != nil)
+        container.authViewModel.handleRejectedAccessToken(accessToken)
+        #expect(system.registrationPutThisLaunch == nil, "the ended session cleared it")
+        #expect(system.registration == nil)
+        #expect(repository.calls == [put, removal, put], "and the Worker was asked nothing")
+    }
+
+    /// Read from the saved session each time it is needed, never once when the container is made: a viewer who signs in
+    /// after the app opened is the account the token is put under, and nobody signed in puts nothing.
+    @Test func theAccountIsReadFromTheSavedSessionEachTimeItIsNeeded() async {
+        let kit = UploaderKit()
+        defer { kit.cleanUp() }
+        let repository = RecordingPushDeviceRepository()
+        let system = FakePushDeviceSystem(registration: nil)
+        let events = PushEvents()
+        let storage = SignOutSessionStorage(accessToken: UploaderKit.validToken())
+        let container = makePushContainer(
+            repository: repository, system: system, events: events, storage: storage, kit: kit)
+        events.receive(deviceToken: Self.pushToken)
+
+        await container.pushNotifications.deviceTokenArrived()
+
+        #expect(repository.calls.isEmpty, "nobody is signed in, so nothing is put")
+        #expect(system.registration == nil)
+
+        storage.userID = Self.appleUserID
+        await container.pushNotifications.deviceTokenArrived()
+
+        #expect(repository.calls == [.register(token: Self.pushToken, environment: .sandbox)])
+        #expect(system.registration?.accountKey == PushRegistrar.accountKey(forUserID: Self.appleUserID))
+
+        storage.userID = nil
+        events.receive(deviceToken: String(Self.pushToken.reversed()))
+        await container.pushNotifications.deviceTokenArrived()
+
+        #expect(repository.calls.count == 1, "signed out again, nothing more is put")
+    }
 }
 
 /// A deletion that succeeds, or fails the way the test says; it remembers the codes it was asked with.

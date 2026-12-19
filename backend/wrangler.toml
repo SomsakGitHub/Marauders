@@ -11,6 +11,13 @@ compatibility_flags = ["nodejs_compat"]
 #   wrangler secret put APPLE_TEAM_ID  (10 characters, developer.apple.com, Membership details)
 #   wrangler secret put APPLE_KEY_ID  (10 characters, the id of the key)
 #   wrangler secret put APPLE_PRIVATE_KEY < AuthKey_XXXXXXXXXX.p8
+# Apple, to send push notifications (docs/adr/025-follow-push-notifications.md): a key made in Keys with Apple Push Notifications
+# service enabled. The names are apart from the three above, so each key can be replaced without the other, and the topic is
+# APPLE_CLIENT_ID. Without all three below and APPLE_CLIENT_ID the Worker sends no push (it still takes the phones' registrations).
+# The key file goes in through stdin and is never pasted into a chat, a file or a command line.
+#   wrangler secret put APNS_TEAM_ID  (10 characters, developer.apple.com, Membership details)
+#   wrangler secret put APNS_KEY_ID  (10 characters, the id of the push key)
+#   wrangler secret put APNS_PRIVATE_KEY < AuthKey_XXXX.p8
 
 # Which environment this Worker is. `/health` reports it. The top level of this file is production; staging is
 # [env.staging] at the end of the file and repeats everything it needs (a wrangler environment inherits nothing).

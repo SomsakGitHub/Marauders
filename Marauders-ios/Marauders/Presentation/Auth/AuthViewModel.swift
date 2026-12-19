@@ -24,6 +24,12 @@ final class AuthViewModel {
     /// the repositories exist: they talk through a transport that reports a rejected token back to this view model.
     @ObservationIgnored var stopSharingOnSignOut: StopLocationSharingOnSignOutUseCase?
 
+    /// Takes this iPhone's push token off the Worker when they sign out, so the account that signed out stops getting
+    /// "someone started following you" on a phone that is no longer theirs. The composition root sets it once the push
+    /// device repository exists: it talks through a transport that reports a rejected token back to this view model.
+    /// Whenever the stored session is cleared (`clearStoredSession()`), the phone also forgets its registration here.
+    @ObservationIgnored var removePushDeviceOnSignOut: UnregisterPushDeviceOnSignOutUseCase?
+
     /// Drops the viewer's pending upload (its clip, its record and its task) when they sign out, so nothing of the
     /// account stays on the phone. The composition root sets it once the uploader exists.
     @ObservationIgnored var discardUploadOnSignOut: DiscardClipUploadUseCase?
@@ -49,7 +55,8 @@ final class AuthViewModel {
     private let refreshTokenStore: APIRefreshTokenStore
     private let signInWithApple: SignInWithAppleUseCase
     private let revokeRefreshTokenOnSignOut: RevokeRefreshTokenOnSignOutUseCase
-    /// How long a sign out waits for the Worker in all: the location sharing call and the refresh token revoke share it.
+    /// How long a sign out waits for the Worker in all: the location sharing call, the refresh token revoke and the push
+    /// token removal share it.
     private let signOutWindow: Duration
     #if DEBUG || targetEnvironment(simulator)
         private let signInAsDevUserUseCase: SignInAsDevUserUseCase?
@@ -258,10 +265,12 @@ final class AuthViewModel {
     #endif
 
     /// Ends the session the viewer asked to end. The Worker is told first, while the tokens still work: their location
-    /// sharing is switched off, so their last location stops showing on their mutual followers' maps, and then their
-    /// refresh token is revoked, so no copy of it can be traded for a session again. Both calls are best effort, share
-    /// one `signOutWindow` and never hold the sign out back. A session that ended without this (the Worker rejected the
-    /// token, or it ran out) goes through `handleRejectedAccessToken` or `restoreSession` instead and cannot make them.
+    /// sharing is switched off, so their last location stops showing on their mutual followers' maps, then their
+    /// refresh token is revoked, so no copy of it can be traded for a session again, and then this iPhone's push token
+    /// is taken off the Worker, so the account stops notifying a phone that is no longer theirs. The three calls are
+    /// best effort, share one `signOutWindow` and never hold the sign out back. A session that ended without this (the
+    /// Worker rejected the token, or it ran out) goes through `handleRejectedAccessToken` or `restoreSession` instead and
+    /// cannot make them.
     ///
     /// Then the viewer's pending upload is dropped, signed in or not, so nothing of the account stays on the phone. A
     /// session that ended without a sign out keeps its upload: the same account can sign in again and try it again.
@@ -294,19 +303,20 @@ final class AuthViewModel {
         AppLog.info("auth", "signed out after the account was deleted")
     }
 
+    /// The three calls in turn, each given what is left of the one window. A call that used the rest of it leaves the
+    /// next one no time, and a call with no time is not started.
     private func tellTheWorkerTheSessionIsEnding() async {
         let clock = ContinuousClock()
         let started = clock.now
         await switchLocationSharingOff()
         let remaining = signOutWindow - started.duration(to: clock.now)
-        guard remaining > .zero else {
+        if remaining > .zero {
+            await revokeRefreshToken(within: remaining)
+        } else if refreshTokenStore.loadRefreshToken() != nil {
             // Only worth a line for a session that has something to revoke.
-            if refreshTokenStore.loadRefreshToken() != nil {
-                AppLog.warning("auth", "refresh token not revoked before sign out: no time left")
-            }
-            return
+            AppLog.warning("auth", "refresh token not revoked before sign out: no time left")
         }
-        await revokeRefreshToken(within: remaining)
+        await removePushDevice(within: signOutWindow - started.duration(to: clock.now))
     }
 
     private func revokeRefreshToken(within timeout: Duration) async {
@@ -319,6 +329,27 @@ final class AuthViewModel {
             AppLog.warning("auth", "refresh token not revoked before sign out: \(reason)")
         case .timedOut:
             AppLog.warning("auth", "refresh token not revoked before sign out: no answer in time")
+        }
+    }
+
+    private func removePushDevice(within timeout: Duration) async {
+        guard let removePushDeviceOnSignOut else { return }
+        guard timeout > .zero else {
+            // Only worth a line for a phone that has something registered.
+            if removePushDeviceOnSignOut.hasRegistration {
+                AppLog.warning("auth", "push device not removed before sign out: no time left")
+            }
+            return
+        }
+        switch await removePushDeviceOnSignOut.execute(within: timeout) {
+        case .removed:
+            AppLog.info("auth", "push device removed before sign out")
+        case .nothingToRemove:
+            break
+        case .failed(let reason):
+            AppLog.warning("auth", "push device not removed before sign out: \(reason)")
+        case .timedOut:
+            AppLog.warning("auth", "push device not removed before sign out: no answer in time")
         }
     }
 
@@ -360,11 +391,19 @@ final class AuthViewModel {
         AppLog.warning("auth", "access token rejected by the Worker, signed out")
     }
 
+    /// Whenever the stored session is cleared it is cleared here: a sign out, a rejected token, a deleted account, an
+    /// Apple credential that was revoked, a session found ended when it is restored. (A credential Apple reports as
+    /// `.transferred` or with a state this code does not know ends the in-app sign-in without clearing, and
+    /// `InstallationSessionGuard` clears the Keychain before this view model exists.) The phone forgets its push
+    /// registration with it, whatever became of the call that would have taken the token off the Worker: the account key
+    /// is the same when the same Apple ID signs up again after its account was deleted, and a registration that was kept
+    /// would make the phone skip the put the new account needs.
     private func clearStoredSession() {
         sessionGeneration += 1
         try? sessionStore.clear()
         try? tokenStore.clearAccessToken()
         try? refreshTokenStore.clearRefreshToken()
+        removePushDeviceOnSignOut?.forgetRegistration()
     }
 
     /// What `restoreSession()` finds stored.

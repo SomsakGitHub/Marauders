@@ -19,6 +19,7 @@ import { handleLikeChange, likedVideoIDs } from "./routes/likes";
 import { parseDubbingLanguage } from "./audio/cache";
 import { handleMediaGet } from "./routes/media";
 import { handlePublicProfileGet } from "./routes/publicProfile";
+import { handlePushDeviceRegister, handlePushDeviceUnregister } from "./routes/pushDevices";
 import { handleReportCreate } from "./routes/reports";
 import { handleUserLocationUpdate } from "./routes/userLocation";
 import { handleUserProfileGet, handleUserProfileUpdate } from "./routes/userProfile";
@@ -49,6 +50,15 @@ export interface Env {
   APPLE_TEAM_ID?: string;
   APPLE_KEY_ID?: string;
   APPLE_PRIVATE_KEY?: string;
+  /**
+   * The key that sends push notifications through Apple's push service (APNs): the team id, the key id and the text of the
+   * downloaded .p8 key of a key with Apple Push Notifications service enabled. Secrets, never in the repo, and not the three
+   * `APPLE_*` above: that key is for Sign in with Apple, and each can be changed without the other. Without all three (and
+   * `APPLE_CLIENT_ID`, which is the topic) the Worker sends no push.
+   */
+  APNS_TEAM_ID?: string;
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY?: string;
   /** Turns on `/v1/auth/dev` for the debug app on the Simulator; leave unset in normal operation. */
   DEV_LOGIN_SECRET?: string;
   /** General per-IP limit for reads/writes; see wrangler.toml. */
@@ -387,6 +397,17 @@ export default {
       return withCors(await handleLocationSharingUpdate(request, env, auth.userId), request);
     }
 
+    // The follow push's device routes: one bucket for both verbs. Any other verb is no route and falls through as before.
+    if (url.pathname === "/v1/users/me/push-device" && (request.method === "PUT" || request.method === "DELETE")) {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "push-device", limit: 20, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      const handler = request.method === "PUT" ? handlePushDeviceRegister : handlePushDeviceUnregister;
+      return withCors(await handler(request, env, auth.userId), request);
+    }
+
     const followMatch = url.pathname.match(/^\/v1\/users\/([^/]+)\/follow$/);
     if (followMatch && (request.method === "PUT" || request.method === "DELETE")) {
       const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
@@ -396,7 +417,7 @@ export default {
       if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
       let rawHandle: string;
       try { rawHandle = decodeURIComponent(followMatch[1]); } catch { return withCors(errorResponse(400, "invalid handle"), request); }
-      return withCors(await handleFollowChange(env, rawHandle, auth.userId, request.method === "PUT"), request);
+      return withCors(await handleFollowChange(env, rawHandle, auth.userId, request.method === "PUT", ctx), request);
     }
 
     if (url.pathname === "/v1/reports" && request.method === "POST") {

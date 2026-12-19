@@ -331,6 +331,25 @@ final class MaraudersThaiUITests: XCTestCase {
         add(look)
     }
 
+    /// A tap on a follow notice opens the follower's profile in a Thai app, and the profile is Thai. A real notice
+    /// cannot be delivered to a UI test, so `UITEST_PUSH_TAP=` stands in for the tap. The notice's own words are made
+    /// by iOS from the catalog's `push.follow.body`, which a UI test cannot see: `PushAlertTextTests` reads that text.
+    @MainActor
+    func testATappedFollowNoticeOpensTheProfileInThai() throws {
+        let app = launchInThai(extraArguments: ["UITEST_PUSH_TAP=@traveler"])
+
+        XCTAssertTrue(
+            app.descendants(matching: .any)["publicProfile.root"].waitForExistence(timeout: 15), app.debugDescription)
+        let handle = app.staticTexts["publicProfile.handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(handle.label, "@traveler")
+
+        // The Follow button comes with the loaded profile.
+        let follow = app.buttons["publicProfile.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 15), app.debugDescription)
+        assertLabelIsThai(follow, "the Follow button", not: "Follow")
+    }
+
     // MARK: - Helpers
 
     @MainActor
