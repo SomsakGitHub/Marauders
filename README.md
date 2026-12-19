@@ -344,7 +344,7 @@ Simulator ไม่มี Apple ID: ตั้ง `DEV_LOGIN_SECRET` (≥ 32 ต�
 - [x] รายงานและบล็อก (คลิป / ความคิดเห็น / คน, หน้า Blocked accounts, เจ้าของจัดการด้วย `npm run reports`, deny list ของ Apple ID)
 - [ ] Guideline 1.2 ส่วนที่เหลือ: กรองเนื้อหาก่อนโพสต์ และข้อมูลติดต่อที่เผยแพร่ (ADR-013 บอกว่ายังไม่ครบ)
 - [ ] ฟีด Following  
-- [ ] แจ้งเตือน push เมื่อมีคนติดตาม (สร้างและเทสต์แล้วบน branch `follow-push` แต่ยังไม่ merge, ยังไม่รัน migration 030, ยังไม่ deploy และยังไม่เคยส่ง push จริง ดู [ADR-025](docs/adr/025-follow-push-notifications.md))  
+- [ ] แจ้งเตือน push เมื่อมีคนติดตาม (สร้างและเทสต์แล้ว และ merge เข้า `main` แล้ว (2026-12-20, `8919ad4`) แต่ยังไม่ push, ยังไม่รัน migration 030, ยังไม่ deploy และยังไม่เคยส่ง push จริง ดู [ADR-025](docs/adr/025-follow-push-notifications.md))  
 - [x] ซ่อนแท็บ Log และปุ่ม View Log ใน build Production  
 - [x] Jenkins → TestFlight  
 - [ ] เปิด unit test stage ใน CI อีกครั้ง + `npm run typecheck`  
