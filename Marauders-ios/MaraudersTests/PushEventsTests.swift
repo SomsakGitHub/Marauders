@@ -126,7 +126,9 @@ struct PushEventsTests {
 
     /// The app delegate and the container both reach the app's one inbox through `shared`; a test's own is never it.
     @Test func theAppSharesOneInboxAndATestsOwnIsNotIt() {
-        #expect(PushEvents.shared === PushEvents.shared)
+        let first = PushEvents.shared
+        let second = PushEvents.shared
+        #expect(first === second)
         #expect(PushEvents() !== PushEvents.shared)
     }
 

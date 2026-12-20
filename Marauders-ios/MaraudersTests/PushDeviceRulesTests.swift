@@ -55,11 +55,13 @@ struct PushDeviceRulesTests {
     /// the rules are `nonisolated`: this stops compiling if one of them is not.
     @Test func theRulesCanBeUsedOffTheMainActor() async {
         let (handle, hex, environment, sameRegistration, allowed) = await Task.detached {
-            (
+            let first = PushRegistration(token: "a", accountKey: "b")
+            let second = PushRegistration(token: "a", accountKey: "b")
+            return (
                 PushTapPayload.handle(from: ["handle": "@Alice"]),
                 PushDeviceToken.hex(from: Data([0xAB, 0x01])),
                 PushEnvironment.forBuild(isSimulator: true, hasEmbeddedProvisioningProfile: false),
-                PushRegistration(token: "a", accountKey: "b") == PushRegistration(token: "a", accountKey: "b"),
+                first == second,
                 PushPermission.allowed == .allowed
             )
         }.value
