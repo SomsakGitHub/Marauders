@@ -539,9 +539,11 @@ The pass of 2026-11-18 (design: `docs/superpowers/specs/2026-11-18-accessibility
 | Setting | Value |
 |---------|--------|
 | Language | **Swift 6** (`SWIFT_VERSION = 6.0`) |
-| Deployment target | **iOS 27.0** (`IPHONEOS_DEPLOYMENT_TARGET`, the same for the app and both test targets) |
+| Deployment target | **iOS 26.5** (`IPHONEOS_DEPLOYMENT_TARGET`, the same for the app and both test targets, and the `platforms` of the `MaraudersAuth` package) |
 | Default isolation | **MainActor** (`SWIFT_DEFAULT_ACTOR_ISOLATION`, app target only) |
 | Strictness | Approachable concurrency (`SWIFT_APPROACHABLE_CONCURRENCY`) |
+
+**The iOS floor.** It was 27.0 from 2026-11-14 and is 26.5 since 2026-12-20, on the owner's word that the app must run on iOS 26.5. The one API in the code that exists only on iOS 27 is the audio session's `didBecomeInactiveNotification` (a call, an alarm, Siri or another app's audio took the session); the voice recorder and player read it as `AVAudioSession.sessionBecameInactiveName`, declared in `ChatVoicePlayer.swift`, which answers `interruptionNotification` on iOS 26. The voice tests post that name, so the same tests run on both. A new API that exists only on iOS 27 needs the same kind of `#available` guard.
 
 **Actors.** Seven, each owning state that several callers share, or work that must stay off the main actor:
 

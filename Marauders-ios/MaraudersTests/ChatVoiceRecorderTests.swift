@@ -301,7 +301,7 @@ final class ChatVoiceRecorderTests {
     private func fileExists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
     private func postInterruption() {
-        center.post(name: AVAudioSession.didBecomeInactiveNotification, object: nil)
+        center.post(name: AVAudioSession.sessionBecameInactiveName, object: nil)
     }
 
     /// A route change; with no reason the notification carries none.
@@ -748,7 +748,7 @@ final class ChatVoiceRecorderTests {
         /// The notification the system posts for this end.
         var name: Notification.Name {
             switch self {
-            case .interruption: AVAudioSession.didBecomeInactiveNotification
+            case .interruption: AVAudioSession.sessionBecameInactiveName
             case .routeLoss: AVAudioSession.routeChangeNotification
             case .background: UIApplication.didEnterBackgroundNotification
             }

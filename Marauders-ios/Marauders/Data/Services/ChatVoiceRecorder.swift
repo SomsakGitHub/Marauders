@@ -284,7 +284,7 @@ final class ChatVoiceRecorder: VoiceRecording {
             // The audio session became inactive: a call, an alarm, Siri or another app's audio took it. This is what
             // `AVAudioSession.interruptionNotification`, deprecated in iOS 27, said.
             notificationCenter.addObserver(
-                forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: notificationQueue
+                forName: AVAudioSession.sessionBecameInactiveName, object: nil, queue: notificationQueue
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.endBySystem(take: id) }
             },

@@ -444,6 +444,20 @@ final class ChatVoicePlayerTests {
 
     // MARK: - The system takes the sound away (R97)
 
+    /// The tests below post the helper's name, so they would pass even if the helper answered the wrong notification.
+    /// This pins each system to the one it posts: iOS 27 has `didBecomeInactiveNotification`, iOS 26 only
+    /// `interruptionNotification` for the same moment.
+    @Test func theInactiveNameIsTheOneThisSystemPosts() {
+        let theSystemsOwn: Notification.Name
+        if #available(iOS 27.0, *) {
+            theSystemsOwn = AVAudioSession.didBecomeInactiveNotification
+        } else {
+            theSystemsOwn = AVAudioSession.interruptionNotification
+        }
+
+        #expect(AVAudioSession.sessionBecameInactiveName == theSystemsOwn)
+    }
+
     /// A call or Siri (the session became inactive), the app leaving the screen, or the headphones being taken away.
     /// The speaker's, the playback's and the listen model's tests post them too.
     enum SystemEnd: CaseIterable, Sendable {
@@ -453,7 +467,7 @@ final class ChatVoicePlayerTests {
 
         func post(on center: NotificationCenter) {
             switch self {
-            case .inactive: center.post(name: AVAudioSession.didBecomeInactiveNotification, object: nil)
+            case .inactive: center.post(name: AVAudioSession.sessionBecameInactiveName, object: nil)
             case .background: center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
             case .oldDeviceUnavailable: Self.postRouteChange(.oldDeviceUnavailable, on: center)
             }

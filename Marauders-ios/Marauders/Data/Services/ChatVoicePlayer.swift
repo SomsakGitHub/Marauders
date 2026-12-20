@@ -23,7 +23,7 @@ enum ChatPlaybackEnds {
         center: NotificationCenter, queue: OperationQueue?, ended: @escaping @MainActor @Sendable () -> Void
     ) -> [any NSObjectProtocol] {
         [
-            center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: queue) { _ in
+            center.addObserver(forName: AVAudioSession.sessionBecameInactiveName, object: nil, queue: queue) { _ in
                 MainActor.assumeIsolated { ended() }
             },
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: queue) {
@@ -296,5 +296,16 @@ final class SystemVoicePlaybackSession: VoicePlaybackSession {
 
     func setActive(_ active: Bool) throws {
         try session.setActive(active)
+    }
+}
+
+extension AVAudioSession {
+    /// The notification that says the audio session was taken away. iOS 27 has `didBecomeInactiveNotification`; on iOS 26
+    /// the same moment is `interruptionNotification` (its "began" and "ended" both end a sound or a recording that is
+    /// already over, which each caller ignores). `nonisolated`, because the app's default isolation is the main actor and
+    /// the tests read the name from nonisolated code.
+    nonisolated static var sessionBecameInactiveName: Notification.Name {
+        if #available(iOS 27.0, *) { return didBecomeInactiveNotification }
+        return interruptionNotification
     }
 }

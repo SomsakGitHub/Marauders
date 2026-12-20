@@ -12,7 +12,7 @@ let appSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "MaraudersAuth",
-    platforms: [.iOS("27.0"), .macOS("26.0")],
+    platforms: [.iOS("26.5"), .macOS("26.0")],
     products: [
         .library(name: "MaraudersAuth", targets: ["MaraudersAuth", "MaraudersAuthData"])
     ],
