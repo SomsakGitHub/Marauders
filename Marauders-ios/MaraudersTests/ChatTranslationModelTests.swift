@@ -236,6 +236,199 @@ struct ChatTranslationModelTests {
         #expect(model.hostedRequest == nil)
     }
 
+    // MARK: - An unsure message whose models are not installed
+
+    // A host that translates such a message makes iOS open its download sheet unasked, and the model's queue runs one
+    // request at a time: every request behind it waits until a person answers the sheet. Measured on an iPhone 16 with
+    // iOS 26.5.2 and no language models: two such messages queued ahead made a tap on Download do nothing for good.
+    // The same phone cannot place a short text such as "ok thx" at all (the framework throws
+    // `unableToIdentifyLanguage`, which the engine answers as `.unsupported`), and a host for it never returned: iOS
+    // had put its sheet up and waited for a person, with the Download tap queued behind it.
+
+    @Test func anUnsureMessageWhoseModelsAreMissingShowsTheDownloadNoteAndStartsNoHostedRequest() async {
+        let (model, engine) = makeSUT()
+        engine.textStatus = .downloadable
+        let ok = message("ok", at: 1)
+
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+
+        #expect(
+            model.result(for: ok, from: "@bob", reading: english)
+                == .notTranslated(.modelsNotInstalled(fromCode: nil)))
+        #expect(model.hostedRequest == nil)
+        #expect(engine.textStatusRequests == [.init(text: "ok", targetCode: "en")])
+        #expect(engine.calls.isEmpty)
+
+        // The note is kept, so preparing again does not ask the engine again.
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+        #expect(engine.textStatusRequests.count == 1)
+    }
+
+    @Test func aDownloadTappedBesideUnsureMessagesWhoseModelsAreMissingStartsAtOnce() async throws {
+        let (model, engine) = makeSUT()
+        engine.textStatus = .downloadable
+        engine.setStatus(.downloadable, from: "uk", to: "en")
+        // The two short messages come before the Ukrainian one, so no hint names their language.
+        let ok = message("ok", at: 1)
+        let okAgain = message("ok!", at: 2)
+        let hello = message(Self.ukrainian, at: 3)
+        await model.prepare([ok, okAgain, hello], from: "@friend", reading: english, allowsHosting: true)
+        #expect(model.hostedRequest == nil)
+
+        model.requestDownload(fromCode: "uk", reading: english)
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.downloadOnly)
+        #expect(request.sourceCode == "uk")
+        #expect(request.targetCode == "en")
+    }
+
+    @Test func theDownloadOfAnUnsureMessageAsksAHostToTranslateItOnce() async throws {
+        let (model, engine) = makeSUT()
+        engine.textStatus = .downloadable
+        let ok = message("ok", at: 1)
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+
+        // A second tap in the same moment must not queue it twice.
+        model.requestHostedTranslation(of: ok, reading: english)
+        model.requestHostedTranslation(of: ok, reading: english)
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.sourceCode == nil)
+        #expect(request.targetCode == "en")
+        #expect(request.items == [ChatTranslationItem(id: ok.id, text: "ok")])
+        #expect(!request.downloadOnly)
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .translating)
+
+        await model.completeHosted(
+            request, outcomes: [ChatTranslationOutcome(id: ok.id, text: "okay", sourceCode: "nl")])
+
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .translated(text: "okay", fromCode: "nl"))
+        #expect(model.hostedRequest == nil)
+    }
+
+    @Test func aDownloadThatFailedOffersTheDownloadAgainAfterTryAgain() async throws {
+        let (model, engine) = makeSUT()
+        engine.textStatus = .downloadable
+        let ok = message("ok", at: 1)
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+        model.requestHostedTranslation(of: ok, reading: english)
+        let request = try #require(model.hostedRequest)
+
+        model.failHosted(request)
+
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .notTranslated(.failed))
+        #expect(model.hostedRequest == nil)
+
+        await model.retry(ok, from: "@bob", reading: english)
+
+        #expect(
+            model.result(for: ok, from: "@bob", reading: english)
+                == .notTranslated(.modelsNotInstalled(fromCode: nil)))
+        #expect(model.hostedRequest == nil)
+        #expect(engine.textStatusRequests.count == 2)
+    }
+
+    @Test func anUnsureMessageTheEngineCannotPlaceStaysAsWrittenAndStartsNoHostedRequest() async {
+        let (model, engine) = makeSUT()
+        engine.textStatus = .unsupported
+        let ok = message("ok", at: 1)
+
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+
+        #expect(engine.textStatusRequests == [.init(text: "ok", targetCode: "en")])
+        #expect(model.hostedRequest == nil)
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .asWritten)
+
+        // It is decided once: preparing again does not ask the engine again, and no request appears later.
+        await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true)
+        #expect(engine.textStatusRequests.count == 1)
+        #expect(model.hostedRequest == nil)
+    }
+
+    @Test func aDownloadTappedBesideShortMessagesTheEngineCannotPlaceStartsAtOnce() async throws {
+        let (model, engine) = makeSUT()
+        // As measured: the framework cannot name the language of the short messages, and the Ukrainian pair is missing.
+        engine.textStatus = .unsupported
+        engine.setStatus(.downloadable, from: "uk", to: "en")
+        let ok = message("ok", at: 1)
+        let okAgain = message("ok!", at: 2)
+        let hello = message(Self.ukrainian, at: 3)
+
+        await model.prepare([ok, okAgain, hello], from: "@friend", reading: english, allowsHosting: true)
+
+        // Nothing is waiting for a person, so the tap on Download is the first request the host runs.
+        #expect(model.hostedRequest == nil)
+        #expect(model.result(for: ok, from: "@friend", reading: english) == .asWritten)
+        #expect(model.result(for: okAgain, from: "@friend", reading: english) == .asWritten)
+        #expect(
+            model.result(for: hello, from: "@friend", reading: english)
+                == .notTranslated(.modelsNotInstalled(fromCode: "uk")))
+
+        model.requestDownload(fromCode: "uk", reading: english)
+
+        let request = try #require(model.hostedRequest)
+        #expect(request.downloadOnly)
+        #expect(request.sourceCode == "uk")
+        #expect(request.targetCode == "en")
+    }
+
+    @Test func anUnsureMessageTheEngineCannotPlaceDoesNotHoldBackOneItCanTranslate() async throws {
+        let (model, engine) = makeSUT()
+        // Both are too short for the recognizer; the framework can name the language of only the second.
+        engine.textStatuses = ["ok": .unsupported, "ok!": .installed]
+        let ok = message("ok", at: 1)
+        let okAgain = message("ok!", at: 2)
+
+        await model.prepare([ok, okAgain], from: "@bob", reading: english, allowsHosting: true)
+
+        #expect(engine.textStatusRequests.count == 2)
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .asWritten)
+        #expect(model.result(for: okAgain, from: "@bob", reading: english) == .translating)
+        let request = try #require(model.hostedRequest)
+        #expect(request.items == [ChatTranslationItem(id: okAgain.id, text: "ok!")])
+        #expect(request.sourceCode == nil)
+        #expect(!request.downloadOnly)
+    }
+
+    @Test func aResetWhileTheEngineWorksOutAnUnsureMessageChangesNothing() async {
+        let (model, engine) = makeSUT()
+        let ok = message("ok", at: 1)
+        let gate = SignOutGate()
+        engine.beforeTextStatusReturns = { _ in await gate.wait() }
+
+        let held = Task { await model.prepare([ok], from: "@bob", reading: english, allowsHosting: true) }
+        await waitUntil { engine.textStatusRequests.count == 1 }
+        #expect(engine.textStatusRequests.count == 1)
+        model.reset()
+        await gate.open()
+        await held.value
+
+        // The answer was out when the reset ran: it queues nothing in the model that was reset.
+        #expect(model.hostedRequest == nil)
+        #expect(model.result(for: ok, from: "@bob", reading: english) == .asWritten)
+    }
+
+    @Test func aResetWhileAnUnsureMessageIsWorkedOutAlsoStopsTheMessagesWithAKnownSource() async {
+        let (model, engine) = makeSUT()
+        let ok = message("ok", at: 1)
+        let hello = message(Self.ukrainian, at: 2)
+        let gate = SignOutGate()
+        engine.beforeTextStatusReturns = { _ in await gate.wait() }
+
+        let held = Task { await model.prepare([ok, hello], from: "@bob", reading: english, allowsHosting: true) }
+        await waitUntil { engine.textStatusRequests.count == 1 }
+        #expect(engine.textStatusRequests.count == 1)
+        model.reset()
+        await gate.open()
+        await held.value
+
+        // The call that was reset asks the engine about nothing more: the Ukrainian message is left alone too.
+        #expect(engine.statusRequests.isEmpty)
+        #expect(engine.calls.isEmpty)
+        #expect(model.result(for: hello, from: "@bob", reading: english) == .asWritten)
+    }
+
     // MARK: - The conversation's language hint
 
     @Test func aShortMessageUsesTheLanguageOfThePersonsLastConfidentMessage() async throws {

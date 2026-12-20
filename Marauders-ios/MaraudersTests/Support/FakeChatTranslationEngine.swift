@@ -12,7 +12,9 @@ import Foundation
 /// scripted error is thrown by every `translate` until the test clears it. `beforeTranslateReturns` runs while a call
 /// is "in flight" (after it was recorded, before it answers) with the number of calls made so far;
 /// `beforeStatusReturns` does the same for `status`, with the number of status requests made so far. A text whose
-/// language the engine works out itself (`status(forText:to:)`) is answered with `textStatus`, whatever the text.
+/// language the engine works out itself (`status(forText:to:)`) is answered with `textStatuses[text]`, else with
+/// `textStatus`; `beforeTextStatusReturns` holds that answer the same way, with the number of such requests made so
+/// far.
 final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendable {
     struct Call: Equatable {
         let items: [ChatTranslationItem]
@@ -27,14 +29,17 @@ final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendabl
 
     /// Keyed "<source>-<target>", "th-en".
     var statuses: [String: ChatPairStatus] = [:]
-    /// What `status(forText:to:)` answers.
+    /// What `status(forText:to:)` answers for a text with no entry in `textStatuses`.
     var textStatus: ChatPairStatus = .installed
+    /// What `status(forText:to:)` answers for one exact text.
+    var textStatuses: [String: ChatPairStatus] = [:]
     /// `.failed` or `.needsHostedSession`, thrown by every call while it is set.
     var error: ChatTranslationEngineError?
     /// The language a call with no source says it detected.
     var detectedCode: String?
     var beforeTranslateReturns: (@Sendable (Int) async -> Void)?
     var beforeStatusReturns: (@Sendable (Int) async -> Void)?
+    var beforeTextStatusReturns: (@Sendable (Int) async -> Void)?
     private(set) var statusRequests: [String] = []
     private(set) var textStatusRequests: [TextStatusRequest] = []
     private(set) var calls: [Call] = []
@@ -52,7 +57,8 @@ final class FakeChatTranslationEngine: ChatTranslationEngine, @unchecked Sendabl
 
     func status(forText text: String, to targetCode: String) async -> ChatPairStatus {
         textStatusRequests.append(TextStatusRequest(text: text, targetCode: targetCode))
-        return textStatus
+        await beforeTextStatusReturns?(textStatusRequests.count)
+        return textStatuses[text] ?? textStatus
     }
 
     func translate(_ items: [ChatTranslationItem], from sourceCode: String?, to targetCode: String) async throws

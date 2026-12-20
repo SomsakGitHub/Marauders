@@ -20,7 +20,9 @@ final class ChatTranslationModel {
     }
 
     enum Reason: Equatable {
-        case modelsNotInstalled(fromCode: String)
+        /// The pair's language models are not on the iPhone. `fromCode` is nil when only the framework can say which
+        /// language the message is in, so no pair is named to download.
+        case modelsNotInstalled(fromCode: String?)
         case unsupportedPair
         case failed
     }
@@ -91,9 +93,11 @@ final class ChatTranslationModel {
     /// voice message) never reaches the engine or a host and says nothing about the conversation's language, whatever
     /// language it declares. A message with a known source (declared, recognized with confidence, or the
     /// conversation's hint for a short one) is translated when its pair is installed, in one engine call per source; a
-    /// message with no known source becomes a hosted request, or stays as written when `allowsHosting` is false. A
-    /// call that may host claims `.translating` for what it sends to the engine or a host before its first await; a
-    /// call that may not host claims nothing and shows nothing until it has a translation or a recorded reason.
+    /// message with no known source becomes a hosted request, unless the framework says its language models must be
+    /// downloaded first (it then shows the Download note and waits for the reader's tap, `requestHostedTranslation`)
+    /// or cannot place it (it then stays as written), or stays as written when `allowsHosting` is false. A call that
+    /// may host claims `.translating` for what it sends to the engine or a host before its first await; a call that
+    /// may not host claims nothing and shows nothing until it has a translation or a recorded reason.
     func prepare(_ messages: [ChatMessage], from handle: String, reading: ListeningLanguage?, allowsHosting: Bool)
         async
     {
@@ -145,7 +149,8 @@ final class ChatTranslationModel {
         }
 
         if !unknown.isEmpty, !detectsThroughEngine {
-            enqueueHosted(unknown, sourceCode: nil, targetCode: reading.code)
+            await hostUnsure(unknown, reading: reading, generation: generation)
+            guard generation == self.generation else { return }
         }
         for group in bySource {
             let status = await engine.status(from: group.code, to: reading.code)
@@ -196,6 +201,16 @@ final class ChatTranslationModel {
         queue.append(
             HostedRequest(id: UUID(), sourceCode: fromCode, targetCode: reading.code, items: [], downloadOnly: true))
         hostedRequest = queue.first
+    }
+
+    /// The Download of a message whose language only the framework can name, so no pair is known to download: a host
+    /// translates it, and iOS asks about the download as part of that. It does nothing unless the message shows that
+    /// note, so a second tap does not queue it twice.
+    func requestHostedTranslation(of message: ChatMessage, reading: ListeningLanguage) {
+        let key = Key(messageID: message.id, readingCode: reading.code)
+        guard results[key] == .notTranslated(.modelsNotInstalled(fromCode: nil)) else { return }
+        results[key] = .translating
+        enqueueHosted([message], sourceCode: nil, targetCode: reading.code)
     }
 
     /// The host's answer to `request`. An answer for a request that is no longer the head changes nothing.
@@ -284,6 +299,31 @@ final class ChatTranslationModel {
                 results[key] = .notTranslated(.failed)
             }
         }
+    }
+
+    /// Hands the messages whose language only the framework can name to a host, except those it would make iOS ask
+    /// about unasked. A host for a message whose models must be downloaded, or whose language the framework cannot
+    /// place, makes iOS put its Translation sheet up and wait for a person, and the queue runs one request at a time,
+    /// so every request behind it waits too, a tap on Download included. Measured on an iPhone 16 with iOS 26.5.2 and
+    /// no models: a host for "ok thx" (the framework throws `unableToIdentifyLanguage`) never returned. A message that
+    /// needs a download shows the Download note instead, and the person's tap asks the host
+    /// (`requestHostedTranslation`); one the framework cannot place stays as written, as a caption does.
+    private func hostUnsure(_ messages: [ChatMessage], reading: ListeningLanguage, generation: Int) async {
+        var toHost: [ChatMessage] = []
+        for message in messages {
+            let status = await engine.status(forText: message.body, to: reading.code)
+            guard generation == self.generation else { return }
+            let key = Key(messageID: message.id, readingCode: reading.code)
+            switch status {
+            case .installed:
+                toHost.append(message)
+            case .downloadable:
+                results[key] = .notTranslated(.modelsNotInstalled(fromCode: nil))
+            case .unsupported:
+                results[key] = .asWritten
+            }
+        }
+        if !toHost.isEmpty { enqueueHosted(toHost, sourceCode: nil, targetCode: reading.code) }
     }
 
     /// One request per message, so a host translates each in its own session.

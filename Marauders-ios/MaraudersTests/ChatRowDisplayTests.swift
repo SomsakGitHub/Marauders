@@ -59,6 +59,15 @@ struct ChatRowDisplayTests {
         #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .modelsNotInstalled(fromCode: "uk")))
     }
 
+    @Test func missingModelsForAMessageWhoseLanguageIsUnknownShowTheSameNoteAsAnyOther() {
+        let shown = display(.notTranslated(.modelsNotInstalled(fromCode: nil)))
+
+        #expect(shown == ChatRowDisplay(text: thaiMessage.body, caption: .modelsNotInstalled(fromCode: nil)))
+        #expect(
+            ChatRowDisplay.Caption.modelsNotInstalled(fromCode: nil).text
+                == String(localized: "Not translated: the language models aren't installed."))
+    }
+
     @Test func anUnsupportedPairShowsTheOriginalWithItsCaption() {
         let shown = display(.notTranslated(.unsupportedPair))
 
@@ -95,8 +104,8 @@ struct ChatRowDisplayTests {
         [
             .asWritten, .translating, .translated(text: "Hello", fromCode: "th"),
             .translated(text: "Hello", fromCode: nil), .translated(text: "", fromCode: "th"),
-            .notTranslated(.modelsNotInstalled(fromCode: "th")), .notTranslated(.unsupportedPair),
-            .notTranslated(.failed),
+            .notTranslated(.modelsNotInstalled(fromCode: "th")), .notTranslated(.modelsNotInstalled(fromCode: nil)),
+            .notTranslated(.unsupportedPair), .notTranslated(.failed),
         ]
     }
 

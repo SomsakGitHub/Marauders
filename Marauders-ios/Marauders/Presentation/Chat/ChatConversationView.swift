@@ -436,7 +436,12 @@ struct ChatConversationView: View {
             case .notTranslated(.modelsNotInstalled(let fromCode)) = translation.result(
                 for: message, from: viewModel.handle, reading: language)
         else { return }
-        translation.requestDownload(fromCode: fromCode, reading: language)
+        if let fromCode {
+            translation.requestDownload(fromCode: fromCode, reading: language)
+        } else {
+            // No pair is named: a host translates the message, and iOS asks about the download as part of that.
+            translation.requestHostedTranslation(of: message, reading: language)
+        }
     }
 
     private func retryTranslation(of message: ChatMessage) {

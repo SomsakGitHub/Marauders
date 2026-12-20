@@ -18,7 +18,8 @@ struct ChatRowDisplay: Equatable {
         case translating
         /// A nil code: Apple Translation did not say which language it translated from.
         case translatedFrom(code: String?)
-        case modelsNotInstalled(fromCode: String)
+        /// A nil code: only the framework knows the message's language, so no pair is named.
+        case modelsNotInstalled(fromCode: String?)
         case unsupportedPair
         case failed
 

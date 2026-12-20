@@ -98,6 +98,7 @@ final class AppDependencyContainer {
         chatRepository: (ChatRepository & ChatVoiceRepository)? = nil,
         chatVoiceDevices: ChatVoiceDevices? = nil,
         chatVoiceCache: ChatVoiceCache? = nil,
+        chatTranslationEngine: (any ChatTranslationEngine)? = nil,
         sessionStores: (
             session: AuthSessionStore, accessToken: APIAccessTokenStore, refreshToken: APIRefreshTokenStore
         )? = nil,
@@ -435,10 +436,11 @@ final class AppDependencyContainer {
         }
         self.chatRepository = resolveChatRepository
         // The simulator cannot translate, so UI tests get an engine that answers by itself, and finds the language too.
+        // A unit test hands its own engine for the same reason: the real one cannot place a short text there.
         let chatTranslation =
             AppRuntimeConfiguration.isUITesting
             ? ChatTranslationModel(engine: UITestChatTranslationEngine(), detectsThroughEngine: true)
-            : ChatTranslationModel(engine: AppleChatTranslationEngine())
+            : ChatTranslationModel(engine: chatTranslationEngine ?? AppleChatTranslationEngine())
         // The captions translate with the same engines, in a model of their own: their results are kept per clip.
         let captionEngine: any ChatTranslationEngine =
             AppRuntimeConfiguration.isUITesting ? UITestChatTranslationEngine() : AppleChatTranslationEngine()
