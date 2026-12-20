@@ -10,9 +10,10 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     /// What the sender wrote. For a voice message it is the transcript, which is `""` when the message is audio only.
     let body: String
-    /// Base language code the sender's iPhone reported for the text, when it did. A text message carries none in this
-    /// version of the app, so the reader's iPhone works its language out; a voice message carries the language of its
-    /// transcript when it has one, and none when it is audio only.
+    /// Base language code the sender's iPhone reported for the text, when it did. A text message sent from this version
+    /// of the app carries one when the text has words and the app can translate the language
+    /// (`CommentTranslation.reportedLanguage`); an older one carries none, and the reader's iPhone works its language
+    /// out. A voice message carries the language of its transcript when it has one, and none when it is audio only.
     let language: String?
     let createdAt: Date
     /// True when the signed-in viewer wrote it.

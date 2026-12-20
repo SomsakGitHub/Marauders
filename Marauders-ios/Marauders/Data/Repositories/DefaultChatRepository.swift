@@ -24,8 +24,8 @@ struct DefaultChatRepository: ChatRepository, ChatVoiceRepository {
         try await apiClient.fetchMessages(handle: handle, before: before, after: after, limit: limit)
     }
 
-    func sendMessage(handle: String, body: String, clientID: UUID) async throws -> ChatMessage {
-        try await apiClient.sendMessage(handle: handle, body: body, clientID: clientID)
+    func sendMessage(handle: String, body: String, language: String?, clientID: UUID) async throws -> ChatMessage {
+        try await apiClient.sendMessage(handle: handle, body: body, language: language, clientID: clientID)
     }
 
     func markRead(handle: String, throughMessageID: UUID) async throws {

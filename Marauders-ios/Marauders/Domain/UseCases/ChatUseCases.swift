@@ -47,16 +47,21 @@ struct LoadChatMessagesUseCase {
 
 struct SendChatMessageUseCase {
     private let repository: ChatRepository
+    private let preferredLanguages: () -> [String]
 
-    init(repository: ChatRepository) {
+    /// `preferredLanguages` are the languages the sender's iPhone is set to, the first one its own.
+    init(repository: ChatRepository, preferredLanguages: @escaping () -> [String] = { Locale.preferredLanguages }) {
         self.repository = repository
+        self.preferredLanguages = preferredLanguages
     }
 
-    /// Sends `body` after trimming it. Throws `ChatError.invalidBody` without a request when nothing a reader could see
-    /// is left or it is longer than `ChatRules.maxCharacters`.
+    /// Sends `body` after trimming it, with the language the sender's iPhone reports for it
+    /// (`CommentTranslation.reportedLanguage`). Throws `ChatError.invalidBody` without a request when nothing a reader
+    /// could see is left or it is longer than `ChatRules.maxCharacters`.
     func execute(handle: String, body: String, clientID: UUID) async throws -> ChatMessage {
         guard let text = ChatRules.normalized(body) else { throw ChatError.invalidBody }
-        return try await repository.sendMessage(handle: handle, body: text, clientID: clientID)
+        let language = CommentTranslation.reportedLanguage(forText: text, preferredLanguages: preferredLanguages())
+        return try await repository.sendMessage(handle: handle, body: text, language: language, clientID: clientID)
     }
 }
 

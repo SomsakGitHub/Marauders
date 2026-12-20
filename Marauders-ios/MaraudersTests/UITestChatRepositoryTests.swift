@@ -120,7 +120,8 @@ struct UITestChatRepositoryTests {
     @Test func aSendIsReturnedAndListed() async throws {
         let repository = UITestChatRepository()
 
-        let sent = try await repository.sendMessage(handle: "@friend", body: "See you soon", clientID: Self.clientID)
+        let sent = try await repository.sendMessage(
+            handle: "@friend", body: "See you soon", language: nil, clientID: Self.clientID)
 
         #expect(sent.body == "See you soon")
         #expect(sent.fromViewer == true)
@@ -139,10 +140,21 @@ struct UITestChatRepositoryTests {
         #expect(inbox.unreadCount == 0)
     }
 
+    /// The Worker answers the message it stored, language included.
+    @Test func aSendKeepsTheLanguageItIsSentWith() async throws {
+        let repository = UITestChatRepository()
+
+        let sent = try await repository.sendMessage(
+            handle: "@friend", body: "Hi", language: "en", clientID: Self.clientID)
+
+        #expect(sent.language == "en")
+    }
+
     @Test func aSendToAnotherHandleStartsAConversationThatTheInboxLists() async throws {
         let repository = UITestChatRepository()
 
-        let sent = try await repository.sendMessage(handle: "Stranger", body: "Hello", clientID: Self.clientID)
+        let sent = try await repository.sendMessage(
+            handle: "Stranger", body: "Hello", language: nil, clientID: Self.clientID)
 
         let page = try await repository.fetchMessages(handle: "@stranger", before: nil, after: nil, limit: 30)
         #expect(page.items == [sent])
@@ -155,14 +167,17 @@ struct UITestChatRepositoryTests {
         let repository = UITestChatRepository(failsOnce: true)
 
         await #expect(throws: ChatError.serverError(503)) {
-            _ = try await repository.sendMessage(handle: "@friend", body: "First", clientID: Self.clientID)
+            _ = try await repository.sendMessage(
+                handle: "@friend", body: "First", language: nil, clientID: Self.clientID)
         }
         // The failed send stored nothing.
         let before = try await repository.fetchMessages(handle: "@friend", before: nil, after: nil, limit: 30)
         #expect(before.items.count == 3)
 
-        let retried = try await repository.sendMessage(handle: "@friend", body: "First", clientID: Self.clientID)
-        let second = try await repository.sendMessage(handle: "@friend", body: "Second", clientID: UUID())
+        let retried = try await repository.sendMessage(
+            handle: "@friend", body: "First", language: nil, clientID: Self.clientID)
+        let second = try await repository.sendMessage(
+            handle: "@friend", body: "Second", language: nil, clientID: UUID())
 
         #expect(retried.clientID == Self.clientID)
         #expect(second.body == "Second")
@@ -173,8 +188,8 @@ struct UITestChatRepositoryTests {
     @Test func withoutFailsOnceEverySendSucceeds() async throws {
         let repository = UITestChatRepository()
 
-        _ = try await repository.sendMessage(handle: "@friend", body: "One", clientID: UUID())
-        _ = try await repository.sendMessage(handle: "@friend", body: "Two", clientID: UUID())
+        _ = try await repository.sendMessage(handle: "@friend", body: "One", language: nil, clientID: UUID())
+        _ = try await repository.sendMessage(handle: "@friend", body: "Two", language: nil, clientID: UUID())
 
         let page = try await repository.fetchMessages(handle: "@friend", before: nil, after: nil, limit: 30)
         #expect(page.items.count == 5)
@@ -289,11 +304,12 @@ struct UITestChatRepositoryTests {
         let seeded = UITestChatRepository(arguments: ["UITEST", "UITEST_CHAT_VOICE_SEED"])
         #expect(try await friendMessages(seeded).count == 5)
         // The seed does not make the first send fail.
-        _ = try await seeded.sendMessage(handle: "@friend", body: "Hello", clientID: Self.clientID)
+        _ = try await seeded.sendMessage(handle: "@friend", body: "Hello", language: nil, clientID: Self.clientID)
 
         let failing = UITestChatRepository(arguments: ["UITEST", "UITEST_CHAT_SEND_FAILS_ONCE"])
         await #expect(throws: ChatError.serverError(503)) {
-            _ = try await failing.sendMessage(handle: "@friend", body: "Hello", clientID: Self.clientID)
+            _ = try await failing.sendMessage(
+                handle: "@friend", body: "Hello", language: nil, clientID: Self.clientID)
         }
         // And that one does not seed.
         #expect(try await friendMessages(failing).count == 3)
@@ -342,7 +358,8 @@ struct UITestChatRepositoryTests {
         let repository = UITestChatRepository(failsOnce: true)
 
         await #expect(throws: ChatError.serverError(503)) {
-            _ = try await repository.sendMessage(handle: "@friend", body: "First", clientID: Self.clientID)
+            _ = try await repository.sendMessage(
+                handle: "@friend", body: "First", language: nil, clientID: Self.clientID)
         }
         // The voice message that follows is no longer the first send.
         let sent = try await repository.sendVoiceMessage(handle: "@friend", draft: Self.draft, clientID: UUID())

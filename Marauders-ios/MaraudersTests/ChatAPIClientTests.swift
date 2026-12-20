@@ -148,7 +148,13 @@ struct ChatAPIClientTests {
             ("fetchInbox", { _ = try await $0.fetchInbox() }),
             ("fetchUnreadCount", { _ = try await $0.fetchUnreadCount() }),
             ("fetchMessages", { _ = try await $0.fetchMessages(handle: "@alice") }),
-            ("sendMessage", { _ = try await $0.sendMessage(handle: "@alice", body: "Hello", clientID: Self.clientID) }),
+            (
+                "sendMessage",
+                {
+                    _ = try await $0.sendMessage(
+                        handle: "@alice", body: "Hello", language: nil, clientID: Self.clientID)
+                }
+            ),
         ]
     }
 
@@ -368,7 +374,7 @@ struct ChatAPIClientTests {
         let text = "สวัสดี 😀\n\"ok\""
 
         let message = try await ChatAPIClient(session: session, authorization: Self.authorization)
-            .sendMessage(handle: "@alice", body: text, clientID: Self.clientID)
+            .sendMessage(handle: "@alice", body: text, language: nil, clientID: Self.clientID)
 
         #expect(captured?.httpMethod == "POST")
         #expect(captured?.url?.path().hasSuffix("/v1/chats/@alice/messages") == true)
@@ -377,7 +383,7 @@ struct ChatAPIClientTests {
         #expect(captured?.value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(captured?.timeoutInterval == 15)
 
-        // The app sends no language in this version: the key is not there at all.
+        // With no language to report the key is not there at all.
         let sent = try JSONSerialization.jsonObject(with: try #require(capturedBody)) as? [String: Any]
         #expect(sent?["body"] as? String == text)
         #expect(sent?["clientId"] as? String == Self.clientID.uuidString)
@@ -391,13 +397,31 @@ struct ChatAPIClientTests {
         #expect(Self.isSameInstant(message.createdAt, Self.date(hour: 12, minute: 34, second: 56, millisecond: 789)))
     }
 
+    /// The Worker keeps the language beside the text, and the reader's iPhone starts its translation from it.
+    @Test func sendPostsTheLanguageTheSendersIPhoneReports() async throws {
+        var capturedBody: Data?
+        let session = Self.session(status: 201, body: Self.sentPayload) { request in
+            capturedBody = request.readBody()
+        }
+        defer { StubURLSessionFactory.reset(session) }
+
+        _ = try await ChatAPIClient(session: session, authorization: Self.authorization)
+            .sendMessage(handle: "@alice", body: "Hi", language: "en", clientID: Self.clientID)
+
+        let sent = try JSONSerialization.jsonObject(with: try #require(capturedBody)) as? [String: Any]
+        #expect(sent?["body"] as? String == "Hi")
+        #expect(sent?["language"] as? String == "en")
+        #expect(sent?["clientId"] as? String == Self.clientID.uuidString)
+        #expect(sent?.keys.sorted() == ["body", "clientId", "language"])
+    }
+
     /// A repeat of a client id answers the stored message with 200 instead of 201, and the app reads it the same.
     @Test func aReplayOfASendAnswersTheStoredMessageToo() async throws {
         let session = Self.session(status: 200, body: Self.sentPayload)
         defer { StubURLSessionFactory.reset(session) }
 
         let message = try await ChatAPIClient(session: session, authorization: Self.authorization)
-            .sendMessage(handle: "@alice", body: "Hello", clientID: Self.clientID)
+            .sendMessage(handle: "@alice", body: "Hello", language: nil, clientID: Self.clientID)
 
         #expect(message.id == Self.ownMessageID)
         #expect(message.clientID == Self.clientID)

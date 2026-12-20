@@ -30,7 +30,7 @@ final class StubChatRepository: ChatRepository, ChatVoiceRepository, @unchecked 
     private(set) var inboxFetchCount = 0
     private(set) var unreadFetchCount = 0
     private(set) var fetches: [(handle: String, before: UUID?, after: UUID?, limit: Int)] = []
-    private(set) var sends: [(handle: String, body: String, clientID: UUID)] = []
+    private(set) var sends: [(handle: String, body: String, language: String?, clientID: UUID)] = []
     private(set) var voiceSends: [(handle: String, draft: ChatVoiceDraft, clientID: UUID)] = []
     /// The client id of every send, text and voice together, in the order the requests went out.
     private(set) var sentClientIDs: [UUID] = []
@@ -81,9 +81,9 @@ final class StubChatRepository: ChatRepository, ChatVoiceRepository, @unchecked 
         return try result.get()
     }
 
-    func sendMessage(handle: String, body: String, clientID: UUID) async throws -> ChatMessage {
+    func sendMessage(handle: String, body: String, language: String?, clientID: UUID) async throws -> ChatMessage {
         let scripted = sendResults.isEmpty ? nil : sendResults[min(sends.count, sendResults.count - 1)]
-        sends.append((handle, body, clientID))
+        sends.append((handle, body, language, clientID))
         sentClientIDs.append(clientID)
         await beforeSendReturns?(sends.count)
         if let scripted {

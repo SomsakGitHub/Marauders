@@ -64,18 +64,19 @@ struct ChatAPIClient: Sendable {
         )
     }
 
-    /// Sends `body` as the signed-in user and returns the message as the Worker stored it. The Worker answers 201 for a
-    /// new message and 200 for a repeat of `clientID`; both carry the stored message.
-    func sendMessage(handle: String, body: String, clientID: UUID) async throws -> ChatMessage {
+    /// Sends `body` as the signed-in user, with the base language code the sender's iPhone reports for it when it has
+    /// one, and returns the message as the Worker stored it. The Worker answers 201 for a new message and 200 for a
+    /// repeat of `clientID`; both carry the stored message.
+    func sendMessage(handle: String, body: String, language: String?, clientID: UUID) async throws -> ChatMessage {
         let authHeader = try authorizationHeader()
         let requestURL = try APIConfiguration.chatMessagesURL(handle: handle)
         AppLog.info("api.chat", "POST \(requestURL.host ?? "?")/v1/chats/<handle>/messages")
 
         var request = Self.request(url: requestURL, method: "POST", authHeader: authHeader)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // The app sends no language with a text message in this version, so the body has no such key. A voice message
-        // sends the language of its transcript when it has one (`sendVoiceMessage`).
-        request.httpBody = try JSONEncoder().encode(SendBody(body: body, clientId: clientID))
+        // A text with no words has no language to report, and the body then has no such key. A voice message sends the
+        // language of its transcript the same way when it has one (`sendVoiceMessage`).
+        request.httpBody = try JSONEncoder().encode(SendBody(body: body, language: language, clientId: clientID))
 
         let data = try await send(request)
         return try Self.decode(SendResponse.self, from: data).message.message()
@@ -201,6 +202,8 @@ struct ChatAPIClient: Sendable {
 
     private struct SendBody: Encodable {
         let body: String
+        /// Left out of the JSON when nil.
+        let language: String?
         let clientId: UUID
     }
 

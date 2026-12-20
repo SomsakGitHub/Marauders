@@ -27,6 +27,34 @@ struct ChatUseCaseTests {
         #expect(repository.sends.map(\.clientID) == [Self.clientID])
     }
 
+    /// "Hi" is the case this is for: the recognizer cannot name it, so the sender's iPhone says what it is set to.
+    @Test func sendReportsTheLanguageOfTheIPhoneForAShortText() async throws {
+        let repository = StubChatRepository()
+
+        _ = try await SendChatMessageUseCase(repository: repository, preferredLanguages: { ["en-US"] })
+            .execute(handle: "@alice", body: "  Hi \n", clientID: Self.clientID)
+
+        #expect(repository.sends.map(\.language) == ["en"])
+    }
+
+    @Test func sendReportsTheLanguageOfTheWordsWhenTheRecognizerIsSureOfThem() async throws {
+        let repository = StubChatRepository()
+
+        _ = try await SendChatMessageUseCase(repository: repository, preferredLanguages: { ["en-US"] })
+            .execute(handle: "@alice", body: "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง", clientID: Self.clientID)
+
+        #expect(repository.sends.map(\.language) == ["th"])
+    }
+
+    @Test func sendReportsNoLanguageForTextWithoutWords() async throws {
+        let repository = StubChatRepository()
+
+        _ = try await SendChatMessageUseCase(repository: repository, preferredLanguages: { ["en-US"] })
+            .execute(handle: "@alice", body: "👍👍👍", clientID: Self.clientID)
+
+        #expect(repository.sends.map(\.language) == [nil])
+    }
+
     @Test func sendReturnsTheMessageTheRepositoryStored() async throws {
         let stored = ChatMessage(id: Self.messageID, body: "stored", fromViewer: true, clientID: Self.clientID)
         let repository = StubChatRepository(sendResults: [.success(stored)])

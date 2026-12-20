@@ -16,9 +16,10 @@ protocol ChatRepository: Sendable {
     /// for both. For a first or `before` answer `ChatMessagePage.hasMore` says older messages exist; for an `after`
     /// answer it says newer messages were skipped between `after` and the page, not whether older pages exist.
     func fetchMessages(handle: String, before: UUID?, after: UUID?, limit: Int) async throws -> ChatMessagePage
-    /// Sends `body` to the account `handle`. `clientID` is made by the app once per message and is the same on every
-    /// retry of it: a repeat answers the message that was stored and writes nothing.
-    func sendMessage(handle: String, body: String, clientID: UUID) async throws -> ChatMessage
+    /// Sends `body` to the account `handle`. `language` is the base language code the sender's iPhone reports for the
+    /// text, when it has one: the reader's iPhone starts its translation from it. `clientID` is made by the app once per
+    /// message and is the same on every retry of it: a repeat answers the message that was stored and writes nothing.
+    func sendMessage(handle: String, body: String, language: String?, clientID: UUID) async throws -> ChatMessage
     /// The viewer has seen the conversation up to the message `throughMessageID`. The marker never moves backward.
     func markRead(handle: String, throughMessageID: UUID) async throws
 }

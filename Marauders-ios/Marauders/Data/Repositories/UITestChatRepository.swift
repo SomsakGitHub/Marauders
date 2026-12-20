@@ -83,9 +83,9 @@ final class UITestChatRepository: ChatRepository, ChatVoiceRepository, @unchecke
         return ChatMessagePage(items: messages, hasMore: false, canSend: true)
     }
 
-    func sendMessage(handle: String, body: String, clientID: UUID) async throws -> ChatMessage {
+    func sendMessage(handle: String, body: String, language: String?, clientID: UUID) async throws -> ChatMessage {
         try failTheFirstSendIfAsked()
-        let message = ChatMessage(body: body, fromViewer: true, clientID: clientID)
+        let message = ChatMessage(body: body, language: language, fromViewer: true, clientID: clientID)
         append(message, toConversationWith: handle)
         return message
     }

@@ -152,4 +152,78 @@ struct CommentTranslationTests {
         #expect(CommentTranslation.source(forText: "hola", declaredLanguage: "es", target: nil) == nil)
         #expect(CommentTranslation.source(forText: "Gracias!", declaredLanguage: nil, target: nil) == nil)
     }
+
+    // MARK: - Chat: the language a sender's iPhone reports with a typed message
+
+    @Test func aTextTheRecognizerIsSureOfIsReportedInItsOwnLanguageWhateverTheIPhoneIsSetTo() {
+        let thaiMessage = "สวัสดีครับ วันนี้เป็นอย่างไรบ้าง"
+        let spanishMessage = "Este lugar es increíble, volveremos pronto"
+        #expect(CommentTranslation.reportedLanguage(forText: thaiMessage, preferredLanguages: ["en-US"]) == "th")
+        #expect(CommentTranslation.reportedLanguage(forText: spanishMessage, preferredLanguages: ["en-US"]) == "es")
+    }
+
+    @Test func aTextTooShortToNameIsReportedInTheLanguageTheIPhoneIsSetTo() {
+        // "Hi" is what this is for: the recognizer takes it for Catalan at 80%, a language the app cannot translate.
+        #expect(CommentTranslation.reportedLanguage(forText: "Hi", preferredLanguages: ["en-US"]) == "en")
+        #expect(CommentTranslation.reportedLanguage(forText: "Hi 😀", preferredLanguages: ["en-US"]) == "en")
+        // A guess of a language the app can translate that the recognizer is unsure of gives way to it too.
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["en-US"]) == "en")
+        #expect(CommentTranslation.reportedLanguage(forText: "nice", preferredLanguages: ["en-US"]) == "en")
+    }
+
+    @Test func theLanguageTheIPhoneIsSetToIsReportedAsABaseLanguage() {
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["en-GB"]) == "en")
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["pt-BR"]) == "pt")
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["no-NO"]) == "nb")
+    }
+
+    @Test func everyLanguageWrittenInLatinLettersIsReportedForAShortText() {
+        for code in ["da", "de", "en", "es", "fr", "id", "it", "nb", "nl", "pl", "pt", "sv", "tr", "vi"] {
+            #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: [code]) == code, "\(code)")
+        }
+    }
+
+    /// A Thai iPhone's "Hello" is English typed on it, not Thai, and reported as Thai it would be translated from Thai.
+    @Test func aLatinTextIsNotReportedInALanguageWrittenInAnotherScript() {
+        let languages = ["ar-EG", "hi-IN", "ja-JP", "ko-KR", "ru-RU", "th-TH", "uk-UA", "zh-Hans-CN", "zh-Hant-TW"]
+        for language in languages {
+            for text in ["Hi", "ok"] {
+                let reported = CommentTranslation.reportedLanguage(forText: text, preferredLanguages: [language])
+                #expect(reported == nil, "\(text) on \(language)")
+            }
+        }
+    }
+
+    @Test func aTextInAnotherScriptIsNotReportedInTheLanguageOfALatinIPhone() {
+        // "да" (Russian for "yes") is Bulgarian at 91% to the recognizer, a language the app cannot translate, and two
+        // letters are too few to believe it: the English iPhone it was typed on is no more its language.
+        #expect(CommentTranslation.reportedLanguage(forText: "да", preferredLanguages: ["en-US"]) == nil)
+    }
+
+    @Test func aLanguageTheAppCannotTranslateIsNeverReportedForTheIPhone() {
+        #expect(CommentTranslation.reportedLanguage(forText: "Hi", preferredLanguages: ["ca-ES"]) == nil)
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["xx"]) == nil)
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: []) == nil)
+    }
+
+    @Test func onlyTheFirstLanguageTheIPhoneIsSetToCounts() {
+        // Catalan first, English second: this person may well be typing Catalan, so nothing is reported.
+        #expect(CommentTranslation.reportedLanguage(forText: "ok", preferredLanguages: ["ca-ES", "en-US"]) == nil)
+    }
+
+    @Test func aTextSurelyInALanguageTheAppCannotTranslateIsReportedInNoLanguage() {
+        // The sender's English iPhone is not the language of these either; reported as English they would be
+        // translated from English.
+        let catalan = "Aquest lloc és increïble, tornarem aviat"
+        let greek = "Αυτό το μέρος είναι απίστευτο, θα επιστρέψουμε σύντομα"
+        #expect(CommentTranslation.reportedLanguage(forText: catalan, preferredLanguages: ["en-US"]) == nil)
+        #expect(CommentTranslation.reportedLanguage(forText: greek, preferredLanguages: ["en-US"]) == nil)
+    }
+
+    @Test func aTextWithoutWordsIsReportedInNoLanguage() {
+        let emoji = "👍👍👍👍👍👍👍👍👍👍👍👍👍"
+        #expect(CommentTranslation.reportedLanguage(forText: emoji, preferredLanguages: ["en-US"]) == nil)
+        #expect(CommentTranslation.reportedLanguage(forText: "555", preferredLanguages: ["en-US"]) == nil)
+        #expect(CommentTranslation.reportedLanguage(forText: " \n ", preferredLanguages: ["en-US"]) == nil)
+    }
 }
