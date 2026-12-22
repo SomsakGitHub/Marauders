@@ -1,6 +1,6 @@
 # ADR-026: An admin can see every consenting user on the Map
 
-**Status:** Accepted on the owner's word: the design was approved and the plan built on 2026-12-22. **Where it stands (2026-12-23):** built and tested on the branch `worktree-admin-map` (made from `8467f00`), then committed, merged into `main` and pushed. Nothing is migrated or deployed, and there is no TestFlight build.
+**Status:** Accepted on the owner's word: the design was approved and the plan built on 2026-12-22. **Where it stands (2026-12-23):** built and tested on the branch `worktree-admin-map` (made from `8467f00`), then committed, merged into `main` and pushed. Migration 031 was run and the Worker deployed the same day (version `7a2335a2`, label `a6087f1`; the way back is `d3be084e`, which leaves the migration in place). After the deploy the new route and the friend pins answered 401 without a token; no signed-in request has been seen. There is no TestFlight build.
 **Date:** 2026-12-22
 **Scope:** migration `backend/sql/031_admin_map.sql`; `GET /v1/admin/user-locations` (`src/routes/adminLocations.ts`); `isAdmin` and `adminConsent` on `GET /v1/users/me/friend-locations` and `adminConsent` on `PUT /v1/users/me/location-sharing` (`src/routes/friendLocations.ts`, `src/index.ts`); in the app the **Everyone** mode of the Map tab, a one-time question for people who already share, and every text that says who sees a location.
 
