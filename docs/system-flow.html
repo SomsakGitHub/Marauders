@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Marauders · ภาพรวมระบบ</title>
+<style>
+  :root {
+    --bg: #0b0b0c; --panel: #141416; --node: #1b1b1f; --line: #2e2e35;
+    --text: #ece6da; --muted: #a19b90; --gold: #d0b071; --gold-dim: #6b5c3d;
+    --req: #d0b071; --res: #f3ead8; --push: #86b7ff; --local: #8fd6a5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Sukhumvit Set", "Thonburi", system-ui, sans-serif;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 16px 32px; }
+  h1 { margin: 0; font-size: 23px; line-height: 1.35; text-wrap: balance; }
+  h1 b { color: var(--gold); }
+  .lead { margin: 2px 0 0; color: var(--muted); }
+  button, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
+  button:hover, select:hover { border-color: var(--gold-dim); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 14px; }
+  .tab { border-radius: 999px; padding: 6px 14px; }
+  .tab[aria-selected="true"] { background: var(--gold); border-color: var(--gold); color: #191306; font-weight: 600; }
+  .tab small { font-size: 11px; opacity: .75; margin-left: 6px; }
+  .main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; align-items: start; }
+  @media (max-width: 980px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  .stage { padding: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--muted); padding: 0 4px 6px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+
+  svg { display: block; width: 100%; height: auto; margin: 0 auto; --accent: var(--req); }
+  svg:not(.tall) { max-height: max(330px, calc(100vh - 390px)); }
+  svg.tall { max-width: 460px; }
+  /* On a phone the caption and the buttons stay at the bottom while the diagram is in view. */
+  @media (max-width: 640px) {
+    .dock { position: sticky; bottom: 0; background: var(--panel); border-radius: 0 0 14px 14px; padding-bottom: 6px; }
+    .dock .caption { min-height: 0; }
+  }
+  .edge { fill: none; stroke: var(--line); stroke-width: 2; }
+  .edge-on { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 9; }
+  .node .box { fill: var(--node); stroke: var(--line); stroke-width: 1.5; transition: stroke .2s; }
+  .node.on .box { stroke: var(--accent); stroke-width: 2.2; filter: drop-shadow(0 0 8px var(--accent)); }
+  .node text { fill: var(--text); text-anchor: middle; }
+  .node .title { font-size: 18px; font-weight: 600; }
+  .node .sub { font-size: 14px; fill: var(--muted); }
+  .chip rect { fill: #101613; stroke: #2c4134; }
+  .chip text { font-size: 13.5px; fill: var(--local); }
+  .chip.busy rect { stroke: var(--local); stroke-width: 2; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { fill: #1f4330; } }
+  .tag rect { fill: #0d0d0f; stroke: var(--accent); }
+  .tag text { fill: var(--accent); font: 12.5px ui-monospace, SFMono-Regular, Menlo, "Thonburi", monospace; text-anchor: middle; }
+  .dot { fill: var(--accent); }
+
+  .caption { border-top: 1px solid var(--line); margin-top: 8px; padding: 12px 6px 4px; min-height: 138px; }
+  .meta { display: flex; gap: 10px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .badge { border: 1px solid currentColor; border-radius: 999px; padding: 0 9px; }
+  .ctitle { font-size: 18px; font-weight: 600; margin-top: 4px; }
+  .ctext { margin-top: 2px; }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--gold); }
+  .api { display: inline-block; margin-top: 6px; background: #0d0d0f; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; }
+  .api[hidden] { display: none; }
+  .progress { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin: 6px 4px 10px; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--gold); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 4px 2px; }
+  .controls button, .controls select { border-radius: 10px; padding: 5px 12px; }
+  .controls #play { min-width: 90px; }
+  .controls label { color: var(--muted); font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
+
+  .steps { padding: 12px; }
+  .steps h2 { font-size: 15px; margin: 0 4px 8px; color: var(--gold); }
+  .steps .note { font-size: 12.5px; color: var(--muted); margin: -4px 4px 8px; }
+  .steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .steps button {
+    width: 100%; text-align: left; display: grid; grid-template-columns: 18px 1fr 8px; gap: 8px; align-items: center;
+    background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 5px 8px; font-size: 14px;
+  }
+  .steps button[aria-current="step"] { background: var(--node); border-color: var(--gold-dim); }
+  .steps .n { color: var(--muted); font-size: 12.5px; text-align: right; }
+  .steps .k { width: 8px; height: 8px; border-radius: 50%; }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 14px; }
+  @media (prefers-reduced-motion: reduce) { .chip.busy rect { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><b>Marauders</b> · ข้อมูลวิ่งอย่างไรทั้งระบบ</h1>
+    <p class="lead">iPhone, Cloudflare Worker, Neon, R2 และบริการของ Apple เลือกเรื่องแล้วดูทีละขั้น</p>
+  </header>
+
+  <div class="tabs" id="tabs" role="tablist" aria-label="เรื่องที่จะดู"></div>
+
+  <div class="main">
+    <section class="card stage">
+      <div class="legend">
+        <span><i style="background:var(--req)"></i>คำขอ</span>
+        <span><i style="background:var(--res)"></i>คำตอบ</span>
+        <span><i style="background:var(--push)"></i>แจ้งเตือน</span>
+        <span><i style="background:var(--local)"></i>ทำบนเครื่อง</span>
+      </div>
+      <div id="canvas"><svg id="svg" role="img" aria-label="แผนภาพการทำงานของระบบ Marauders"></svg></div>
+      <div class="dock">
+      <div class="caption" aria-live="polite">
+        <div class="meta"><span class="badge" id="kind"></span><span id="count"></span></div>
+        <div class="ctitle" id="ctitle"></div>
+        <div class="ctext" id="ctext"></div>
+        <code class="api" id="api" hidden></code>
+      </div>
+      <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+      <div class="controls">
+        <button id="prev" type="button">◀ ก่อนหน้า</button>
+        <button id="play" type="button"></button>
+        <button id="next" type="button">ถัดไป ▶</button>
+        <button id="restart" type="button">↺ เริ่มใหม่</button>
+        <label>ความเร็ว
+          <select id="speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="chain" checked> เล่นต่อเรื่องถัดไป</label>
+      </div>
+      </div>
+    </section>
+
+    <aside class="card steps">
+      <h2 id="sname"></h2>
+      <p class="note" id="snote" hidden></p>
+      <ol id="list"></ol>
+    </aside>
+  </div>
+
+  <footer>เขียนตาม <code>ARCHITECTURE.md</code> บน <code>main</code> ณ 22 ธ.ค. 2026 (บิลด์ TestFlight ล่าสุดยังเก่ากว่านี้) · คีย์ลัด: เว้นวรรค = เล่น/หยุด, ← → = ทีละขั้น</footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const TRAVEL = reduced ? 0 : 1300;
+  const HOLD = 2900;
+  const TOTAL = TRAVEL + HOLD;
+
+  const NODES = {
+    apple:  { title: 'Sign in with Apple', sub: 'ยืนยันตัวตน' },
+    apns:   { title: 'Apple APNs', sub: 'ส่งแจ้งเตือน' },
+    a:      { title: 'iPhone ของคุณ', sub: 'แอป SwiftUI', chip: true },
+    b:      { title: 'iPhone ของเพื่อน', sub: 'แอปเดียวกัน', chip: true },
+    worker: { title: 'Cloudflare Worker', sub: 'API และตรวจสิทธิ์' },
+    neon:   { title: 'Neon Postgres', sub: 'ผู้ใช้ โพสต์ แชต' },
+    r2:     { title: 'Cloudflare R2', sub: 'วิดีโอ รูป เสียง' },
+  };
+
+  // Each edge's path is drawn from the first node to the second one.
+  const EDGES = {
+    aApple: ['a', 'apple'], aWorker: ['a', 'worker'], appleWorker: ['apple', 'worker'],
+    workerApns: ['worker', 'apns'], apnsB: ['apns', 'b'], workerB: ['worker', 'b'],
+    workerNeon: ['worker', 'neon'], workerR2: ['worker', 'r2'],
+  };
+
+  const LAYOUTS = {
+    wide: {
+      vb: [880, 510],
+      nodes: {
+        apple: [104, 50, 184, 64], apns: [776, 50, 184, 64],
+        a: [104, 252, 184, 128], b: [776, 252, 184, 128], worker: [440, 252, 216, 112],
+        neon: [322, 456, 184, 84], r2: [558, 456, 184, 84],
+      },
+      edges: {
+        aApple:      ['M104 188 L104 82', 104, 135],
+        aWorker:     ['M196 252 L332 252', 264, 230],
+        appleWorker: ['M196 50 C310 50 388 100 398 196', 330, 70],
+        workerApns:  ['M482 196 C492 100 570 50 684 50', 550, 70],
+        apnsB:       ['M776 82 L776 188', 776, 135],
+        workerB:     ['M548 252 L684 252', 616, 230],
+        workerNeon:  ['M398 308 C384 350 336 364 322 414', 290, 350],
+        workerR2:    ['M482 308 C496 350 544 364 558 414', 590, 350],
+      },
+    },
+    tall: {
+      vb: [400, 644],
+      nodes: {
+        apple: [101, 44, 180, 60], apns: [299, 44, 180, 60],
+        a: [101, 182, 180, 122], b: [299, 182, 180, 122], worker: [200, 390, 250, 100],
+        neon: [101, 590, 180, 80], r2: [299, 590, 180, 80],
+      },
+      edges: {
+        aApple:      ['M101 121 L101 74', 101, 97],
+        aWorker:     ['M101 243 C101 296 140 296 140 340', 90, 292],
+        appleWorker: ['M160 74 C200 86 200 110 200 170 L200 340', 200, 266],
+        workerApns:  ['M200 340 L200 170 C200 110 200 86 240 74', 200, 266],
+        apnsB:       ['M299 74 L299 121', 299, 97],
+        workerB:     ['M260 340 C260 296 299 296 299 243', 310, 292],
+        workerNeon:  ['M140 440 C140 495 101 495 101 550', 90, 496],
+        workerR2:    ['M260 440 C260 495 299 495 299 550', 310, 496],
+      },
+    },
+  };
+
+  const KIND = {
+    request:  { label: 'คำขอ', color: 'var(--req)' },
+    response: { label: 'คำตอบ', color: 'var(--res)' },
+    push:     { label: 'แจ้งเตือน', color: 'var(--push)' },
+    local:    { label: 'ทำบนเครื่อง', color: 'var(--local)' },
+  };
+
+  const req = (from, to, title, tag, text, api) => ({ kind: 'request', from, to, title, tag, text, api });
+  const res = (from, to, title, tag, text, api) => ({ kind: 'response', from, to, title, tag, text, api });
+  const push = (from, to, title, tag, text, api) => ({ kind: 'push', from, to, title, tag, text, api });
+  const local = (at, title, tag, text) => ({ kind: 'local', at, title, tag, text });
+
+  const SCENES = [
+    { name: 'เข้าสู่ระบบ', steps: [
+      req('a', 'apple', 'กด Sign in with Apple', 'ปุ่ม Apple', 'กดปุ่มในแอป แล้ว iOS เปิดแผ่นของ Apple ให้ยืนยันตัว'),
+      res('apple', 'a', 'Apple ยืนยันตัวตน', 'identity token', 'Apple ส่ง identity token ที่เซ็นแล้วกลับมาให้แอป'),
+      req('a', 'worker', 'ส่ง token ให้ Worker', 'auth/apple', 'แอปส่ง identity token กับรหัสประเทศของเครื่องไปที่ Worker', 'POST /v1/auth/apple'),
+      req('worker', 'apple', 'ตรวจลายเซ็น', 'JWKS', 'Worker ตรวจกับกุญแจสาธารณะของ Apple ว่า token เป็นของจริง', 'Apple JWKS'),
+      req('worker', 'neon', 'สร้างหรืออัปเดตบัญชี', 'app_users', 'เช็กว่าบัญชีนี้ไม่ถูกแบน แล้วบันทึกลง Postgres', 'banned_apple_subs · app_users'),
+      res('worker', 'a', 'ได้ token กลับไป', 'tokens', 'ได้ access token อายุ 1 วัน กับ refresh token อายุ 90 วัน แอปเก็บไว้ใน Keychain และต่ออายุเองเมื่อหมด', '{ accessToken, refreshToken }'),
+    ] },
+    { name: 'เปิดฟีด', steps: [
+      local('a', 'ขอสิทธิ์ตำแหน่ง', 'ขอตำแหน่ง', 'ต้องอนุญาตตำแหน่งก่อน ถ้าไม่อนุญาตจะใช้แอปต่อไม่ได้'),
+      req('a', 'worker', 'ขอฟีด', 'GET /v1/feed', 'ส่งตำแหน่งคร่าว ๆ (ทศนิยม 2 ตำแหน่ง ราว 1 กม.) ไปด้วย Worker ใช้จัดลำดับแล้วไม่เก็บ', 'GET /v1/feed · X-Viewer-Position'),
+      req('worker', 'neon', 'จัดลำดับโพสต์', 'จัดลำดับ', 'โพสต์ใกล้ที่มีคนไลก์ขึ้นก่อน (ไม่เกิน 5) ที่เหลือเรียงจากใกล้ไปไกล โดยซ่อนคนที่บล็อกกันและโพสต์ที่เคยรายงาน', 'feed_videos · video_likes · user_blocks · reports'),
+      res('worker', 'a', 'ส่งรายการให้แอป', 'รายการโพสต์', 'ได้โพสต์ทีละหน้า พร้อมลิงก์ไฟล์ จำนวนไลก์ และชื่อคนโพสต์', '{ items, viewerID }'),
+      req('a', 'worker', 'ขอไฟล์วิดีโอ', 'GET /v1/media', 'ตัวเล่นขอไฟล์ทีละช่วง (HTTP Range) และเตรียมคลิปข้างเคียงรอไว้', 'GET /v1/media/videos/…'),
+      res('r2', 'worker', 'อ่านไฟล์จาก R2', 'ไฟล์วิดีโอ', 'Worker ดึงช่วงของไฟล์ที่ขอมาจาก R2', 'videos/{uuid}.mp4'),
+      res('worker', 'a', 'เล่นได้ทันที', '206', 'ส่งกลับแบบ 206 Partial Content เลื่อนไปคลิปถัดไปก็เล่นต่อได้เลย'),
+    ] },
+    { name: 'อัปโหลดคลิป', steps: [
+      local('a', 'เตรียมคลิปบนเครื่อง', 'แปลงเป็น 720p', 'แปลงเป็น MP4 720p อ่านพิกัดจากตัววิดีโอ และแยกว่าเป็นเสียงพูดหรือเพลง ทั้งหมดทำบนเครื่อง'),
+      req('a', 'worker', 'ส่งคลิป', 'POST /v1/videos', 'ส่งผ่าน background URLSession จึงส่งต่อได้แม้ออกจากแอป และมี Idempotency-Key กันไม่ให้ได้คลิปซ้อน', 'POST /v1/videos'),
+      req('worker', 'r2', 'เก็บไฟล์', 'ไม่เกิน 100MB', 'Worker ตรวจชนิดและขนาด แล้วเก็บไฟล์ลง R2', 'videos/{uuid}.mp4'),
+      req('worker', 'neon', 'บันทึกโพสต์', 'INSERT', 'บันทึกเจ้าของ พิกัด และคำบรรยายลง Postgres', 'feed_videos'),
+      res('worker', 'a', 'อัปโหลดสำเร็จ', '201', 'แอปได้คลิปใหม่กลับมา แล้วโหลดฟีดใหม่ให้เห็น', '{ item }'),
+    ] },
+    { name: 'แชตแปลภาษา', steps: [
+      local('a', 'พิมพ์ภาษาของคุณ', 'ระบุภาษา', 'พิมพ์ภาษาไหนก็ได้ แอปบนเครื่องคุณระบุภาษาของข้อความก่อนส่ง'),
+      req('a', 'worker', 'ส่งข้อความ', 'ส่งข้อความ', 'ส่งข้อความต้นฉบับกับรหัสภาษาไปที่ Worker', 'POST /v1/chats/{handle}/messages'),
+      req('worker', 'neon', 'ตรวจสิทธิ์แล้วเก็บ', 'chat_messages', 'ส่งได้เมื่อติดตามกันทั้งสองฝ่าย เก็บเฉพาะต้นฉบับ server ไม่แปลให้', 'chat_conversations · chat_messages'),
+      req('b', 'worker', 'เพื่อนถามข้อความใหม่', 'ดึงข้อความ', 'หน้าแชตที่เปิดอยู่ถามราวทุก 5 วินาที (ไม่ใช้ WebSocket)', 'GET /v1/chats/{handle}/messages?after=…'),
+      res('worker', 'b', 'ได้ต้นฉบับ', 'ต้นฉบับ', 'Worker ส่งข้อความต้นฉบับพร้อมภาษาที่ระบุมา'),
+      local('b', 'แปลบนเครื่องเพื่อน', 'กำลังแปล…', 'Apple Translation แปลเป็นภาษาที่เพื่อนอ่าน ถ้ายังไม่มีโมเดลภาษาจะมีปุ่มดาวน์โหลด'),
+    ] },
+    { name: 'แจ้งเตือน follow', steps: [
+      req('b', 'worker', 'เครื่องเพื่อนลงทะเบียนไว้', 'push-device', 'เมื่อเพื่อนอนุญาตการแจ้งเตือน แอปจะส่ง device token มาเก็บไว้ล่วงหน้า', 'PUT /v1/users/me/push-device'),
+      req('a', 'worker', 'คุณกดติดตาม', 'follow', 'คุณกด Follow ที่โปรไฟล์ของเพื่อน', 'PUT /v1/users/{handle}/follow'),
+      req('worker', 'neon', 'บันทึกการติดตาม', 'user_follows', 'บันทึกว่าคุณติดตามเพื่อน กดซ้ำไม่เกิดอะไรเพิ่ม', 'user_follows'),
+      res('worker', 'a', 'ตอบแอปก่อน', 'ตอบกลับ', 'ตอบจำนวนผู้ติดตามกลับมาเลย ไม่ต้องรอส่งแจ้งเตือน', '{ following, followerCount }'),
+      req('worker', 'neon', 'กันส่งซ้ำ', 'จองสิทธิ์ส่ง', 'ส่งไม่เกิน 1 ครั้งต่อคู่ใน 24 ชั่วโมง แล้วดึง token เครื่องของเพื่อน', 'follow_push_log · push_devices'),
+      req('worker', 'apns', 'ส่งไปที่ Apple', 'push', 'หลังตอบแอปแล้ว Worker ส่งตรงไป APNs ไม่ผ่านบริการอื่น', 'ctx.waitUntil → api.push.apple.com'),
+      push('apns', 'b', 'เพื่อนได้แจ้งเตือน', 'แบนเนอร์', 'เพื่อนเห็น “@ชื่อคุณ เริ่มติดตามคุณ” แม้ปิดแอปอยู่ แตะแล้วเปิดโปรไฟล์ของคุณ', 'loc-key: push.follow.body'),
+    ] },
+    { name: 'แผนที่เพื่อน', steps: [
+      req('a', 'worker', 'เปิดแชร์ตำแหน่ง', 'แชร์: เปิด', 'ค่าเริ่มต้นคือปิด ต้องเปิดเองทั้งคุณและเพื่อนจึงจะเห็นกัน', 'PUT /v1/users/me/location-sharing'),
+      req('b', 'worker', 'เพื่อนรายงานตำแหน่ง', 'ตำแหน่ง', 'ส่งราวทุก 5 นาทีตอนเปิดแอป และเมื่อย้ายราว 500 ม. ตอนปิดแอป (ถ้าอนุญาตแบบ Always)', 'POST /v1/users/me/location'),
+      req('worker', 'neon', 'เก็บตำแหน่งล่าสุด', 'ล่าสุด', 'เก็บเฉพาะตำแหน่งล่าสุดของแต่ละคน', 'app_users'),
+      req('a', 'worker', 'ขอตำแหน่งเพื่อน', 'เพื่อนอยู่ไหน', 'แผนที่ถามซ้ำทุก 60 วินาทีระหว่างที่เปิดอยู่', 'GET /v1/users/me/friend-locations'),
+      req('worker', 'neon', 'คัดเฉพาะเพื่อนกัน', 'ติดตามกัน', 'เอาเฉพาะคนที่ติดตามกันสองฝ่าย ยังแชร์อยู่ และไม่มีใครบล็อกใคร', 'user_follows · user_blocks'),
+      res('worker', 'a', 'หมุดขึ้นแผนที่', 'หมุดเพื่อน', 'พิกัดปัดเหลือราว 100 ม. วงเขียวถ้ารายงานไม่เกิน 10 นาที นานกว่านั้นเป็นสีเทาพร้อมคำว่า Last seen', '{ items }'),
+    ] },
+    { name: 'พากย์เสียง AI', tab: 'ซ่อนอยู่', note: 'ตอนนี้ปุ่มเลือกเสียงถูกซ่อนในแอป โค้ดยังอยู่ครบ', steps: [
+      req('a', 'worker', 'ถามว่ามีเสียงแล้วไหม', 'มีเสียงไหม', 'ถามก่อนว่ามีคนทำเสียงพากย์ภาษาที่คุณฟังไว้แล้วหรือยัง', 'GET /v1/videos/{id}/dubbed-audio?lang=th'),
+      res('worker', 'a', 'ยังไม่มี', 'missing', 'ถ้าคุณเป็นคนแรกของภาษานั้น จะยังไม่มีไฟล์'),
+      local('a', 'ทำเสียงพากย์บนเครื่อง', 'ถอดเสียง · แปล', 'ตรวจภาษา ถอดคำพูด แปลด้วย Apple Translation แล้วอ่านด้วยเสียงของระบบ (ต้นฉบับอังกฤษ สเปน ดัตช์)'),
+      req('a', 'worker', 'แบ่งให้คนอื่นใช้', 'อัปโหลดเสียง', 'อัปโหลดเสียงพากย์ที่เสร็จแล้วเข้า server ของเรา ไม่ส่งอะไรให้บริการ AI ภายนอก', 'POST /v1/videos/{id}/dubbed-audio'),
+      req('worker', 'r2', 'เก็บใน R2', 'translations/', 'ใครทำเสร็จก่อน ไฟล์นั้นใช้ร่วมกันทุกคน', 'translations/{id}/…-th-v1.m4a'),
+      req('b', 'worker', 'เพื่อนเปิดคลิปเดียวกัน', 'มีเสียงไหม', 'เพื่อนที่ฟังภาษาเดียวกันถามแบบเดียวกัน', 'GET …/dubbed-audio?lang=th'),
+      res('worker', 'b', 'ฟังได้เลย', 'ready', 'มีไฟล์อยู่แล้ว เล่นได้ทันทีโดยเครื่องเพื่อนไม่ต้องประมวลผลเอง', '{ status: "ready", url }'),
+    ] },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const svg = $('svg');
+  const state = { scene: 0, step: 0, t: 0, playing: !reduced };
+  let layout = $('canvas').clientWidth < 600 ? 'tall' : 'wide';
+  let nodeEls = {}, edgeOn, tagEl, tagRect, tagText, packet, dots = [];
+  let active = null;
+
+  function make(name, attrs, parent) {
+    const el = document.createElementNS(NS, name);
+    for (const key in attrs) el.setAttribute(key, attrs[key]);
+    parent.appendChild(el);
+    return el;
+  }
+
+  const scene = () => SCENES[state.scene];
+  const current = () => scene().steps[state.step];
+
+  function build() {
+    const L = LAYOUTS[layout];
+    svg.textContent = '';
+    svg.setAttribute('viewBox', `0 0 ${L.vb[0]} ${L.vb[1]}`);
+    svg.classList.toggle('tall', layout === 'tall');
+    for (const key in EDGES) make('path', { class: 'edge', d: L.edges[key][0] }, svg);
+    edgeOn = make('path', { class: 'edge-on' }, svg);
+    nodeEls = {};
+    for (const id in NODES) {
+      const node = NODES[id];
+      const [x, y, w, h] = L.nodes[id];
+      const left = x - w / 2, top = y - h / 2;
+      const group = make('g', { class: 'node' }, svg);
+      make('rect', { class: 'box', x: left, y: top, width: w, height: h, rx: 16 }, group);
+      const titleY = node.chip ? top + 33 : y - 3;
+      make('text', { class: 'title', x, y: titleY }, group).textContent = node.title;
+      make('text', { class: 'sub', x, y: titleY + 22 }, group).textContent = node.sub;
+      if (node.chip) {
+        const chip = make('g', { class: 'chip' }, group);
+        make('rect', { x: left + 14, y: top + h - 45, width: w - 28, height: 31, rx: 9 }, chip);
+        make('text', { x, y: top + h - 24.5 }, chip);
+      }
+      nodeEls[id] = group;
+    }
+    tagEl = make('g', { class: 'tag' }, svg);
+    tagRect = make('rect', { rx: 11, height: 22 }, tagEl);
+    tagText = make('text', {}, tagEl);
+    packet = make('g', {}, svg);
+    // The head of the packet is appended last so it is drawn on top of its trail.
+    dots = [3.5, 4.5, 5.5, 7].map((r) => make('circle', { class: 'dot', r }, packet)).reverse();
+  }
+
+  function findEdge(from, to) {
+    for (const key in EDGES) {
+      const [a, b] = EDGES[key];
+      if (a === from && b === to) return [key, false];
+      if (a === to && b === from) return [key, true];
+    }
+    throw new Error(`no edge from ${from} to ${to}`);
+  }
+
+  function applyStep() {
+    const step = current();
+    const kind = KIND[step.kind];
+    const isLocal = step.kind === 'local';
+    svg.style.setProperty('--accent', kind.color);
+
+    for (const id in nodeEls) {
+      const on = isLocal ? id === step.at : id === step.from || id === step.to;
+      nodeEls[id].classList.toggle('on', on);
+      const chip = nodeEls[id].querySelector('.chip');
+      if (chip) {
+        const busy = isLocal && id === step.at;
+        chip.classList.toggle('busy', busy);
+        chip.querySelector('text').textContent = busy ? step.tag : 'AI บนเครื่อง';
+      }
+    }
+
+    edgeOn.style.display = tagEl.style.display = packet.style.display = isLocal ? 'none' : '';
+    active = null;
+    if (!isLocal) {
+      const [key, reversed] = findEdge(step.from, step.to);
+      const [d, x, y] = LAYOUTS[layout].edges[key];
+      edgeOn.setAttribute('d', d);
+      active = { reversed, length: edgeOn.getTotalLength() };
+      tagText.textContent = step.tag;
+      const width = tagText.getComputedTextLength() + 18;
+      tagRect.setAttribute('x', x - width / 2);
+      tagRect.setAttribute('y', y - 11);
+      tagRect.setAttribute('width', width);
+      tagText.setAttribute('x', x);
+      tagText.setAttribute('y', y + 4.5);
+    }
+
+    $('kind').textContent = kind.label;
+    $('kind').style.color = kind.color;
+    $('count').textContent = `${scene().name} · ขั้น ${state.step + 1}/${scene().steps.length}`;
+    $('ctitle').textContent = step.title;
+    $('ctext').textContent = step.text;
+    $('api').hidden = !step.api;
+    $('api').textContent = step.api || '';
+    document.querySelectorAll('#list button').forEach((button, i) => {
+      if (i === state.step) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    });
+  }
+
+  function draw(now) {
+    const done = Math.min(state.t / TOTAL, 1);
+    $('bar').style.width = `${((state.step + done) / scene().steps.length) * 100}%`;
+    if (!active) return;
+    const raw = TRAVEL ? Math.min(state.t / TRAVEL, 1) : 1;
+    const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+    dots.forEach((dot, i) => {
+      const q = Math.max(eased - i * 0.05, 0);
+      const point = edgeOn.getPointAtLength((active.reversed ? 1 - q : q) * active.length);
+      dot.setAttribute('cx', point.x);
+      dot.setAttribute('cy', point.y);
+      dot.style.opacity = i === 0 ? 1 : raw < 1 ? 0.55 - i * 0.14 : 0;
+    });
+    if (!reduced) edgeOn.style.strokeDashoffset = (active.reversed ? 1 : -1) * ((now / 45) % 12);
+  }
+
+  function renderPlay() {
+    $('play').textContent = state.playing ? '⏸ หยุด' : '▶ เล่น';
+  }
+
+  function goStep(index) {
+    state.step = index;
+    state.t = 0;
+    applyStep();
+  }
+
+  function selectScene(index, playing, step = 0) {
+    state.scene = index;
+    state.playing = playing;
+    document.querySelectorAll('.tab').forEach((tab, i) => tab.setAttribute('aria-selected', String(i === index)));
+    $('sname').textContent = scene().name;
+    $('snote').hidden = !scene().note;
+    $('snote').textContent = scene().note || '';
+    const list = $('list');
+    list.textContent = '';
+    scene().steps.forEach((item, i) => {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      const n = Object.assign(document.createElement('span'), { className: 'n', textContent: i + 1 });
+      const title = Object.assign(document.createElement('span'), { textContent: item.title });
+      const dot = Object.assign(document.createElement('span'), { className: 'k' });
+      dot.style.background = KIND[item.kind].color;
+      button.append(n, title, dot);
+      button.addEventListener('click', () => { state.playing = false; goStep(i); renderPlay(); });
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+    goStep(step);
+    renderPlay();
+  }
+
+  function advance() {
+    if (state.step + 1 < scene().steps.length) {
+      goStep(state.step + 1);
+    } else if ($('chain').checked) {
+      selectScene((state.scene + 1) % SCENES.length, true);
+    } else {
+      state.playing = false;
+      state.t = TOTAL;
+      renderPlay();
+    }
+  }
+
+  // A manual step pauses playback; past either end it moves on to the neighbouring story.
+  function manual(delta) {
+    const next = state.step + delta;
+    if (next >= scene().steps.length) {
+      selectScene((state.scene + 1) % SCENES.length, false);
+    } else if (next < 0) {
+      const previous = (state.scene + SCENES.length - 1) % SCENES.length;
+      selectScene(previous, false, SCENES[previous].steps.length - 1);
+    } else {
+      state.playing = false;
+      goStep(next);
+      renderPlay();
+    }
+  }
+
+  function togglePlay() {
+    const atEnd = state.step === scene().steps.length - 1 && state.t >= TOTAL;
+    if (!state.playing && atEnd) goStep(0);
+    state.playing = !state.playing;
+    renderPlay();
+  }
+
+  SCENES.forEach((item, i) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'tab';
+    tab.setAttribute('role', 'tab');
+    tab.textContent = `${i + 1}. ${item.name}`;
+    if (item.tab) tab.appendChild(Object.assign(document.createElement('small'), { textContent: item.tab }));
+    tab.addEventListener('click', () => selectScene(i, !reduced));
+    $('tabs').appendChild(tab);
+  });
+
+  $('play').addEventListener('click', togglePlay);
+  $('prev').addEventListener('click', () => manual(-1));
+  $('next').addEventListener('click', () => manual(1));
+  $('restart').addEventListener('click', () => { state.playing = true; goStep(0); renderPlay(); });
+  addEventListener('keydown', (event) => {
+    if (event.target.closest && event.target.closest('select, input')) return;
+    if (event.code === 'Space' && !(event.target.closest && event.target.closest('button'))) {
+      event.preventDefault();
+      togglePlay();
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      manual(1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      manual(-1);
+    }
+  });
+
+  build();
+  selectScene(0, !reduced);
+  new ResizeObserver(([entry]) => {
+    const next = entry.contentRect.width < 600 ? 'tall' : 'wide';
+    if (next !== layout) {
+      layout = next;
+      build();
+      applyStep();
+    }
+  }).observe($('canvas'));
+
+  let last = null;
+  requestAnimationFrame(function frame(now) {
+    const elapsed = last === null ? 0 : Math.min(now - last, 100);
+    last = now;
+    const speed = Number($('speed').value);
+    if (state.playing) {
+      state.t += elapsed * speed;
+      if (state.t >= TOTAL) advance();
+    } else if (state.t < TRAVEL) {
+      state.t = Math.min(state.t + elapsed * speed, TRAVEL);
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  });
+})();
+</script>
+</body>
+</html>
