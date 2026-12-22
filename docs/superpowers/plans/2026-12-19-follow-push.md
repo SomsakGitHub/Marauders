@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** drafted 2026-12-19. Task 1 (the edge probe) ran the same day on his word and passed; Tasks 2 to 15 are not started. The owner approved the approach and the design ("ทำเลย", 2026-12-19); he has not read this plan. Nothing here is built, committed, migrated, deployed or pushed. The calls marked *(my call)* in the spec wait for his reading. The builder check of the spec (2026-12-19) found that the local connectivity probe cannot work (workerd has no HTTP/2), so Task 1 is now a probe on Cloudflare's edge that needs his word.
+**Status:** drafted 2026-12-19; built on the branch `follow-push` (committed as `b0b2101`), merged into `main` as `8919ad4`, then rolled out and pushed on 2026-12-20 (ADR-025 records where it stands; no TestFlight build yet). Task 1 (the edge probe) ran on 2026-12-19 on his word and passed; only Task 1's boxes below are ticked. The owner approved the approach and the design ("ทำเลย", 2026-12-19); he has not read this plan. The calls marked *(my call)* in the spec wait for his reading. The builder check of the spec (2026-12-19) found that the local connectivity probe cannot work (workerd has no HTTP/2), so Task 1 became a probe on Cloudflare's edge.
 
 **Goal:** When someone follows an account for the first time, the followed person's iPhone shows a push notification that says who ("@alice started following you"; on a Thai iPhone "@alice เริ่มติดตามคุณ"), and tapping it opens that person's profile.
 
