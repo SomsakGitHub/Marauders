@@ -109,6 +109,10 @@ final class SignOutSharingRepository: LocationSharingRepository, @unchecked Send
         sharing = enabled
         return enabled
     }
+
+    func everyoneLocations() async throws -> EveryoneLocations {
+        EveryoneLocations(people: [], truncated: false)
+    }
 }
 
 /// Why a call failed, with a marker that only one test's log line can carry.

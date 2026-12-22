@@ -16,7 +16,7 @@ function logDatabaseFailure(action: string, error: unknown): void {
 /** A viewer with more mutual followers who share than this sees the most recently updated ones. */
 export const FRIEND_LOCATION_LIMIT = 500;
 
-type FriendRow = {
+export type FriendRow = {
   handle: string;
   avatar_url: string | null;
   latitude: number | string;
@@ -28,6 +28,18 @@ type FriendRow = {
 /** Coordinates go out rounded to three decimals, about 100 m: the precision the app asks its iPhone for. */
 function rounded(value: number | string): number {
   return Math.round(Number(value) * 1000) / 1000;
+}
+
+/** One person on the map as the app reads them, a friend's pin here and the same for the admin view: no account id. */
+export function pinFromRow(row: FriendRow) {
+  return {
+    handle: row.handle,
+    avatarURL: row.avatar_url,
+    latitude: rounded(row.latitude),
+    longitude: rounded(row.longitude),
+    locationUpdatedAt: row.location_updated_at === null ? null : new Date(row.location_updated_at).toISOString(),
+    sex: row.sex ?? null,
+  };
 }
 
 /**
@@ -42,19 +54,26 @@ function rounded(value: number | string): number {
  *
  * Each pin carries the sex its account picked for its profile, a code or null until it picks one. A profile shows it to
  * every reader, so a pin may too, and the app can filter the pins it already has by it without another request.
+ *
+ * Every answer also says whether the viewer is an admin (`isAdmin`, never for a dev-login account) and whether they have
+ * said yes to the admin view (`adminConsent`): the app shows the admin's mode by the first and asks a sharer by the
+ * second.
  */
 export async function handleFriendLocations(env: Env, viewerID: string): Promise<Response> {
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
   try {
     const sql = neon(env.DATABASE_URL);
     const viewer = (await sql`
-      SELECT shares_location, latitude IS NOT NULL AS located FROM app_users WHERE id = ${viewerID}::uuid`) as
-      { shares_location: boolean; located: boolean }[];
+      SELECT shares_location, latitude IS NOT NULL AS located, is_admin AND apple_sub NOT LIKE 'dev:%' AS is_admin,
+        admin_consent_at IS NOT NULL AS admin_consent
+      FROM app_users WHERE id = ${viewerID}::uuid`) as
+      { shares_location: boolean; located: boolean; is_admin: boolean; admin_consent: boolean }[];
     // The session token is checked without a database lookup, so it can outlive its account.
     if (!viewer.length) return json({ error: "account not found" }, 401);
     const located = viewer[0].located === true;
+    const account = { isAdmin: viewer[0].is_admin === true, adminConsent: viewer[0].admin_consent === true };
     if (viewer[0].shares_location !== true || !located) {
-      return json({ sharing: viewer[0].shares_location === true, located, items: [] });
+      return json({ sharing: viewer[0].shares_location === true, located, items: [], ...account });
     }
     const rows = (await sql`
       SELECT u.handle, u.avatar_url, u.latitude, u.longitude, u.location_updated_at, u.sex
@@ -72,14 +91,8 @@ export async function handleFriendLocations(env: Env, viewerID: string): Promise
     return json({
       sharing: true,
       located: true,
-      items: rows.map(row => ({
-        handle: row.handle,
-        avatarURL: row.avatar_url,
-        latitude: rounded(row.latitude),
-        longitude: rounded(row.longitude),
-        locationUpdatedAt: row.location_updated_at === null ? null : new Date(row.location_updated_at).toISOString(),
-        sex: row.sex ?? null,
-      })),
+      items: rows.map(pinFromRow),
+      ...account,
     });
   } catch (error) {
     logDatabaseFailure("read", error);
@@ -88,28 +101,39 @@ export async function handleFriendLocations(env: Env, viewerID: string): Promise
 }
 
 /**
- * Turns the viewer's location sharing on or off: `{ enabled: boolean }` → `{ sharesLocation }`. Turning it on forgets
- * the location on file, which the map stored before the viewer agreed to share: mutual followers see only where the
- * viewer is from then on (the app sends a fresh one at once).
+ * Turns the viewer's location sharing on or off: `{ enabled: boolean, adminConsent?: boolean }` →
+ * `{ sharesLocation, adminConsent }`. Turning it on forgets the location on file, which the map stored before the viewer
+ * agreed to share: mutual followers see only where the viewer is from then on (the app sends a fresh one at once).
+ *
+ * `adminConsent` is the viewer's yes to the admin view: the app sends true when it turns sharing on after wording that
+ * names the admin. Sharing on with it records when (an earlier yes keeps its time). Sharing off, or on without it (an
+ * installed build, whose wording names only mutual followers), takes the yes back.
  */
 export async function handleLocationSharingUpdate(request: Request, env: Env, viewerID: string): Promise<Response> {
   let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "invalid json body" }, 400); }
-  const enabled = typeof body === "object" && body !== null ? (body as { enabled?: unknown }).enabled : undefined;
+  const { enabled, adminConsent } = (typeof body === "object" && body !== null ? body : {}) as
+    { enabled?: unknown; adminConsent?: unknown };
   if (typeof enabled !== "boolean") return json({ error: "enabled must be true or false" }, 400);
+  if (adminConsent !== undefined && typeof adminConsent !== "boolean") {
+    return json({ error: "adminConsent must be true or false" }, 400);
+  }
   if (!env.DATABASE_URL) return json({ error: "service configuration incomplete" }, 503);
   try {
     const sql = neon(env.DATABASE_URL);
+    const consent = enabled && adminConsent === true;
     // Every expression reads the row as it was, so `NOT shares_location` means "was off".
     const rows = (await sql`
       UPDATE app_users SET
         latitude = CASE WHEN ${enabled} AND NOT shares_location THEN NULL ELSE latitude END,
         longitude = CASE WHEN ${enabled} AND NOT shares_location THEN NULL ELSE longitude END,
         location_updated_at = CASE WHEN ${enabled} AND NOT shares_location THEN NULL ELSE location_updated_at END,
-        shares_location = ${enabled}
-      WHERE id = ${viewerID}::uuid RETURNING shares_location`) as { shares_location: boolean }[];
+        shares_location = ${enabled},
+        admin_consent_at = CASE WHEN ${consent} THEN COALESCE(admin_consent_at, now()) ELSE NULL END
+      WHERE id = ${viewerID}::uuid RETURNING shares_location, admin_consent_at IS NOT NULL AS admin_consent`) as
+      { shares_location: boolean; admin_consent: boolean }[];
     if (!rows.length) return json({ error: "account not found" }, 401);
-    return json({ sharesLocation: rows[0].shares_location === true });
+    return json({ sharesLocation: rows[0].shares_location === true, adminConsent: rows[0].admin_consent === true });
   } catch (error) {
     logDatabaseFailure("update", error);
     return json({ error: "failed to save location sharing" }, 500);

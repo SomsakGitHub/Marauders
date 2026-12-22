@@ -10,4 +10,6 @@ protocol LocationSharingRepository: Sendable {
     func friendLocations() async throws -> FriendLocations
     /// Turns the viewer's sharing on or off; returns what the Worker stored.
     func setSharing(_ enabled: Bool) async throws -> Bool
+    /// Everyone who shares their location and has agreed that admins see it. Only an admin's session gets it.
+    func everyoneLocations() async throws -> EveryoneLocations
 }

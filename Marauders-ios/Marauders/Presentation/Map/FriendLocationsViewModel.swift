@@ -11,6 +11,9 @@ import Observation
 /// share and the viewer's own location is on file. It is off until the viewer turns it on. While on, the viewer's
 /// iPhone sends its location while the app is in use (`ForegroundLocationReporter`) and while it is closed
 /// (`BackgroundLocationMonitor`).
+///
+/// An admin can also switch Everyone on, which adds to the friends' pins everyone who shares and has agreed that admins
+/// see their location. A viewer who shares from before that view is asked once whether admins may see theirs.
 @MainActor
 @Observable
 final class FriendLocationsViewModel {
@@ -25,9 +28,22 @@ final class FriendLocationsViewModel {
     /// The mutual followers who share, with where they were last. Empty while the viewer does not share.
     private(set) var friends: [FriendLocation] = []
     private(set) var isChangingSharing = false
+    /// Whether the viewer is an admin, who may switch Everyone on.
+    private(set) var isAdmin = false
+    private(set) var showsEveryone = false
+    /// The last list of everyone who agreed; empty while Everyone is off.
+    private(set) var everyone: [FriendLocation] = []
+    /// Whether that list left people out, having only the newest reports.
+    private(set) var everyoneTruncated = false
+    private(set) var hasLoadedEveryone = false
+    /// Whether asking for the list has failed and there is none to show.
+    private(set) var everyoneFailed = false
+    /// Whether to ask the viewer, who shares from before the admin view, if admins may see their location.
+    private(set) var needsAdminConsent = false
 
     private let loadFriends: LoadFriendLocationsUseCase
     private let changeSharing: SetLocationSharingUseCase
+    private let loadEveryone: LoadEveryoneLocationsUseCase?
     private let reporter: ForegroundLocationReporter?
     private let backgroundMonitor: BackgroundLocationMonitor?
     private let now: () -> Date
@@ -37,16 +53,21 @@ final class FriendLocationsViewModel {
     /// any of them is older than the change and must not undo it.
     @ObservationIgnored private var sharingRevision = 0
     @ObservationIgnored private var lastLoadedAt: Date?
+    @ObservationIgnored private var everyoneLoadedAt: Date?
+    /// Whether the viewer has answered about admins since the session began.
+    @ObservationIgnored private var askedAdminConsent = false
 
     init(
         loadFriends: LoadFriendLocationsUseCase,
         setSharing: SetLocationSharingUseCase,
+        loadEveryone: LoadEveryoneLocationsUseCase? = nil,
         reporter: ForegroundLocationReporter? = nil,
         backgroundMonitor: BackgroundLocationMonitor? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.loadFriends = loadFriends
         self.changeSharing = setSharing
+        self.loadEveryone = loadEveryone
         self.reporter = reporter
         self.backgroundMonitor = backgroundMonitor
         self.now = now
@@ -70,6 +91,9 @@ final class FriendLocationsViewModel {
             located = result.located
             friends = result.sharing ? result.friends : []
             lastLoadedAt = now()
+            isAdmin = result.isAdmin
+            if !result.isAdmin { hideEveryone() }
+            needsAdminConsent = result.sharing && result.adminConsent == false && !askedAdminConsent
         } catch {
             guard generation == self.generation else { return }
             if let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) > Self.staleAfter { friends = [] }
@@ -86,6 +110,7 @@ final class FriendLocationsViewModel {
         let generation = generation
         sharingRevision += 1
         isChangingSharing = true
+        needsAdminConsent = false
         if !enabled {
             reporter?.reset()
             backgroundMonitor?.setSharing(false)
@@ -109,8 +134,94 @@ final class FriendLocationsViewModel {
             sharingRevision += 1
             isChangingSharing = false
             AppLog.warning("friends", "sharing change failed: \(error.localizedDescription)")
-            return (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't change location sharing")
+            return Self.message(for: error)
         }
+    }
+
+    /// The pins of the map: the friends, and while Everyone is on, those on its list who are not among them.
+    var mapPins: [FriendLocation] {
+        guard showsEveryone else { return friends }
+        let shown = Set(friends.map { UserHandle.normalized($0.handle) })
+        return friends + everyone.filter { !shown.contains(UserHandle.normalized($0.handle)) }
+    }
+
+    /// Switches Everyone on, asking for the list at once, or off, forgetting it. Only an admin can switch it on.
+    func setShowsEveryone(_ shows: Bool) async {
+        guard shows else { return hideEveryone() }
+        guard isAdmin else { return }
+        showsEveryone = true
+        await refreshEveryone()
+    }
+
+    /// Asks for the list again while Everyone is on. A failure keeps what is shown for as long as friends' pins are kept;
+    /// a refusal means the viewer is no longer an admin.
+    func refreshEveryone() async {
+        guard showsEveryone, let loadEveryone else { return }
+        let generation = generation
+        let revision = sharingRevision
+        do {
+            let result = try await loadEveryone.execute()
+            guard generation == self.generation, revision == sharingRevision, showsEveryone else { return }
+            everyone = result.people
+            everyoneTruncated = result.truncated
+            hasLoadedEveryone = true
+            everyoneFailed = false
+            everyoneLoadedAt = now()
+        } catch {
+            guard generation == self.generation, showsEveryone else { return }
+            AppLog.warning("friends", "everyone's locations failed: \(error.localizedDescription)")
+            if error as? LocationSharingError == .serverError(403) {
+                isAdmin = false
+                hideEveryone()
+            } else if let everyoneLoadedAt, now().timeIntervalSince(everyoneLoadedAt) <= Self.staleAfter {
+                return
+            } else {
+                everyone = []
+                everyoneTruncated = false
+                hasLoadedEveryone = false
+                everyoneFailed = true
+            }
+        }
+    }
+
+    private func hideEveryone() {
+        showsEveryone = false
+        everyone = []
+        everyoneTruncated = false
+        hasLoadedEveryone = false
+        everyoneFailed = false
+        everyoneLoadedAt = nil
+    }
+
+    /// The viewer's answer to being asked whether admins may see their location: allowing records it, as turning sharing
+    /// on does, and refusing turns sharing off. They are asked once a session, whether or not the change goes through.
+    /// Returns what went wrong.
+    ///
+    /// The question can have been up for a while, and allowing is sent as turning sharing on. So the Worker is asked
+    /// first: sharing that was switched off since, here or on another phone, stays off.
+    func answerAdminConsent(allow: Bool) async -> String? {
+        askedAdminConsent = true
+        needsAdminConsent = false
+        guard allow else { return await setSharing(false) }
+        let generation = generation
+        do {
+            let current = try await loadFriends.execute()
+            guard generation == self.generation, sharing == true else { return nil }
+            guard current.sharing else {
+                await refresh()
+                return nil
+            }
+        } catch {
+            guard generation == self.generation else { return nil }
+            AppLog.warning("friends", "sharing check failed: \(error.localizedDescription)")
+            return Self.message(for: error)
+        }
+        return await setSharing(true)
+    }
+
+    /// What to tell the viewer about a change of sharing that did not go through.
+    private static func message(for error: any Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't change location sharing")
     }
 
     /// Takes a person's pin off the map at once, as a block or a report of them hides them. The Worker leaves the pair out
@@ -121,6 +232,7 @@ final class FriendLocationsViewModel {
         sharingRevision += 1
         let person = UserHandle.normalized(handle)
         friends.removeAll { UserHandle.normalized($0.handle) == person }
+        everyone.removeAll { UserHandle.normalized($0.handle) == person }
     }
 
     /// Sends the viewer's location if they share it and none went out lately.
@@ -135,7 +247,7 @@ final class FriendLocationsViewModel {
         backgroundMonitor.map { !$0.isAlwaysAuthorized } ?? false
     }
 
-    /// Forgets the ended session's sharing and friends, and drops a location still on its way. A sign-out also stops the
+    /// Forgets the ended session's sharing, friends and admin view, and drops a location still on its way. A sign-out also stops the
     /// location going out while the app is closed. A sign-in leaves that to the refresh that follows: the saved session
     /// coming back at launch is one too, and a launch in the background must keep sending.
     func reset(signedOut: Bool) {
@@ -145,6 +257,10 @@ final class FriendLocationsViewModel {
         friends = []
         isChangingSharing = false
         lastLoadedAt = nil
+        isAdmin = false
+        hideEveryone()
+        needsAdminConsent = false
+        askedAdminConsent = false
         reporter?.reset()
         if signedOut { backgroundMonitor?.setSharing(false) }
     }

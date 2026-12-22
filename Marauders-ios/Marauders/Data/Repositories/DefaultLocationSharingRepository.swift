@@ -19,4 +19,8 @@ struct DefaultLocationSharingRepository: LocationSharingRepository {
     func setSharing(_ enabled: Bool) async throws -> Bool {
         try await apiClient.setSharing(enabled)
     }
+
+    func everyoneLocations() async throws -> EveryoneLocations {
+        try await apiClient.everyoneLocations()
+    }
 }

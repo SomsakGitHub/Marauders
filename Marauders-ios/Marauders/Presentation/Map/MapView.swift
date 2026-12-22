@@ -32,6 +32,8 @@ struct MapView: View {
     /// The locate button asked for a location fix: it centers the map on the viewer alone, where a fix that comes as the tab
     /// opens shows the friends too.
     @State private var isLocatingViewer = false
+    /// Whether the camera has framed this turn of Everyone: its first list moves the camera, later ones do not.
+    @State private var hasFramedEveryone = false
     /// How often the map asks again where mutual followers are while it is on screen.
     private static let friendsRefreshInterval: Duration = .seconds(60)
 
@@ -54,9 +56,10 @@ struct MapView: View {
         MapClipClustering.clusters(from: mapClips, in: visibleRegion)
     }
 
-    /// The friends the map draws and frames: the ones the Worker sent, narrowed to the sex the filter button chose.
-    private var shownFriends: [FriendLocation] {
-        FriendSexFilter.friends(friendLocations?.friends ?? [], matching: viewModel.sexFilter)
+    /// The pins the map draws and frames: the friends, and while an admin has Everyone on, the others on its list,
+    /// narrowed to the sex the filter button chose.
+    private var shownPins: [FriendLocation] {
+        FriendSexFilter.friends(friendLocations?.mapPins ?? [], matching: viewModel.sexFilter)
     }
 
     var body: some View {
@@ -74,7 +77,7 @@ struct MapView: View {
                         }
                     }
                 }
-                ForEach(shownFriends) { friend in
+                ForEach(shownPins) { friend in
                     Annotation("", coordinate: friend.coordinate) {
                         FriendPinView(friend: friend) {
                             onOpenProfile(friend.handle)
@@ -111,6 +114,7 @@ struct MapView: View {
             guard let friendLocations else { return }
             while !Task.isCancelled {
                 await friendLocations.refresh()
+                await friendLocations.refreshEveryone()
                 try? await Task.sleep(for: Self.friendsRefreshInterval)
             }
         }
@@ -121,7 +125,7 @@ struct MapView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "People you follow who follow you back and share their location too will see where you are, also while Marauders is closed, and you'll see where they are. You can turn it off any time."
+                "People you follow who follow you back and share their location too will see where you are, and you'll see where they are. Marauders admins see your location too, to learn which areas users are in for planning the app and marketing. It is sent also while Marauders is closed. You can turn it off any time."
             )
         }
         .alert("Couldn't change location sharing", isPresented: sharingErrorBinding) {
@@ -174,10 +178,20 @@ struct MapView: View {
                 applyOverviewCamera()
             }
         }
-        .onChange(of: shownFriends) { old, new in
+        .onChange(of: shownPins) { old, new in
             // The first friends to show, as the map opens, as the viewer turns sharing on or as the sex filter lets
-            // some through: bring them into view.
-            guard old.isEmpty, !new.isEmpty else { return }
+            // some through: bring them into view. While Everyone is on, only its first list moves the camera.
+            guard friendLocations?.showsEveryone != true, old.isEmpty, !new.isEmpty else { return }
+            applyOverviewCamera()
+        }
+        .onChange(of: friendLocations?.hasLoadedEveryone) { _, hasLoaded in
+            guard hasLoaded == true, !hasFramedEveryone else { return }
+            hasFramedEveryone = true
+            applyOverviewCamera()
+        }
+        .onChange(of: friendLocations?.showsEveryone) { _, showsEveryone in
+            guard showsEveryone == false else { return }
+            hasFramedEveryone = false
             applyOverviewCamera()
         }
         .onChange(of: viewModel.sexFilter) { _, _ in
@@ -208,16 +222,21 @@ struct MapView: View {
                 } else {
                     Spacer()
                 }
-                if friendLocations != nil {
+                if let friendLocations {
                     sharingButton
                     sexFilterMenu
+                    if friendLocations.isAdmin {
+                        everyoneButton(friendLocations)
+                    }
                 }
                 if showsClips {
                     filtersMenu
                 }
             }
 
-            if friendLocations?.sharing == true, friendLocations?.located == false {
+            if let friendLocations, friendLocations.showsEveryone {
+                everyonePill(friendLocations)
+            } else if friendLocations?.sharing == true, friendLocations?.located == false {
                 Text("Finding your location…")
                     .floatingStatusPill()
                     .accessibilityIdentifier("map.findingLocation")
@@ -226,7 +245,7 @@ struct MapView: View {
                     .multilineTextAlignment(.center)
                     .floatingStatusPill()
                     .accessibilityIdentifier("map.friendsEmpty")
-            } else if friendLocations?.sharing == true, shownFriends.isEmpty {
+            } else if friendLocations?.sharing == true, shownPins.isEmpty {
                 // Friends exist (the case above is nobody at all) and the sex filter lets none of them through.
                 Text("No friends match this filter")
                     .multilineTextAlignment(.center)
@@ -329,6 +348,51 @@ struct MapView: View {
         .accessibilityIdentifier("map.sexFilter")
     }
 
+    /// An admin's switch, beside the sex filter: everyone who agreed that admins see their location joins the friends'
+    /// pins. While on, the glyph is filled and the edge is gold.
+    private func everyoneButton(_ friendLocations: FriendLocationsViewModel) -> some View {
+        let isOn = friendLocations.showsEveryone
+        return Button {
+            Task { await friendLocations.setShowsEveryone(!isOn) }
+        } label: {
+            Image(systemName: isOn ? "person.3.fill" : "person.3")
+                .font(.headline)
+                // `Color.primary`, not the hierarchical `.primary`: in a control that one follows the tint.
+                .foregroundStyle(Color.primary)
+                // As on the sex filter beside it, the glyph stops growing before it outgrows its circle.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44)
+                .floatingChrome(
+                    in: Circle(),
+                    edge: isOn ? Color.brandGold : Color.brandGold.opacity(0.35),
+                    edgeWidth: isOn ? 1.5 : 0.5)
+        }
+        .accessibilityLabel("Everyone")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("map.everyone")
+    }
+
+    /// While Everyone is on, the one thing worth saying about the people on the map.
+    private func everyonePill(_ friendLocations: FriendLocationsViewModel) -> some View {
+        Group {
+            if friendLocations.everyoneFailed {
+                Text("Couldn't load locations")
+            } else if !friendLocations.hasLoadedEveryone {
+                ProgressView()
+                    .controlSize(.small)
+            } else if friendLocations.mapPins.isEmpty {
+                Text("No one has agreed yet")
+            } else if friendLocations.everyoneTruncated {
+                Text("Showing the newest \(friendLocations.everyone.count) people")
+            } else {
+                Text("People shown: \(shownPins.count)")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .floatingStatusPill()
+        .accessibilityIdentifier("map.everyoneStatus")
+    }
+
     private var sharingErrorBinding: Binding<Bool> {
         Binding(
             get: { sharingError != nil },
@@ -382,7 +446,7 @@ struct MapView: View {
     /// near-me region.
     private func applyOverviewCamera() {
         guard let user = viewModel.userCoordinate else { return }
-        let friends = shownFriends.map(\.coordinate)
+        let friends = shownPins.map(\.coordinate)
         guard let region = MapOverviewRegion.region(viewer: user, friends: friends) else {
             applyNearMeCamera()
             return

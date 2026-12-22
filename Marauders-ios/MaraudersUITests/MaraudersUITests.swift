@@ -1680,6 +1680,85 @@ final class MaraudersUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["map.friendsEmpty"].exists)
     }
 
+    // MARK: - The admin view of the map
+
+    /// An admin's Everyone adds to the map the people who agreed that admins see their location, here `@stranger`, whom
+    /// the viewer does not follow, and says how many show. Off again, they go.
+    @MainActor
+    func testAnAdminSeesEveryoneWhoAgreedOnTheMap() throws {
+        let app = launchApp(extraArguments: ["UITEST_ADMIN"])
+        let mapTab = app.tabBars.buttons["Map"]
+        XCTAssertTrue(mapTab.waitForExistence(timeout: 15))
+        mapTab.tap()
+        let everyone = app.buttons["map.everyone"]
+        XCTAssertTrue(everyone.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(everyone.label, "Everyone")
+        XCTAssertFalse(everyone.isSelected)
+        let pin = app.descendants(matching: .any)["map.friend"]
+        XCTAssertFalse(pin.exists, "nobody shows before Everyone is on")
+
+        XCTAssertTrue(waitUntilHittable(everyone), app.debugDescription)
+        everyone.tap()
+
+        let status = app.descendants(matching: .any)["map.everyoneStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitUntilLabel(status, is: "People shown: 1"), app.debugDescription)
+        XCTAssertTrue(pin.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(pin.label.contains("@stranger"), pin.label)
+        XCTAssertTrue(everyone.isSelected)
+        attachFeedScreenshot(app, name: "map-everyone")
+
+        everyone.tap()
+        XCTAssertTrue(waitUntilGone(pin), app.debugDescription)
+        XCTAssertTrue(waitUntilGone(status), app.debugDescription)
+        XCTAssertFalse(everyone.isSelected)
+    }
+
+    @MainActor
+    func testAViewerWhoIsNotAnAdminHasNoEveryoneButton() throws {
+        let app = launchApp()
+        let mapTab = app.tabBars.buttons["Map"]
+        XCTAssertTrue(mapTab.waitForExistence(timeout: 15))
+        mapTab.tap()
+        // The switch is enabled once the Worker's stand-in has answered, which is when the button would appear.
+        let share = app.descendants(matching: .any)["map.shareLocation"]
+        XCTAssertTrue(share.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilEnabled(share), app.debugDescription)
+        XCTAssertTrue(app.buttons["map.sexFilter"].exists, app.debugDescription)
+        XCTAssertFalse(app.buttons["map.everyone"].exists, app.debugDescription)
+    }
+
+    /// Someone who turned sharing on before admins could see locations is asked once; allowing keeps sharing on.
+    @MainActor
+    func testASharerIsAskedAboutTheAdminAndCanAllow() throws {
+        let app = launchApp(extraArguments: ["UITEST_ADMIN_CONSENT_NEEDED"])
+        let question = app.alerts["Let Marauders admins see your location too?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20), app.debugDescription)
+        question.buttons["Allow"].tap()
+        XCTAssertTrue(waitUntilGone(question), app.debugDescription)
+
+        openSettings(app)
+        let toggle = app.switches["settings.locationSharing"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilValue(toggle, is: "1"), app.debugDescription)
+        XCTAssertFalse(question.exists, "asked once")
+    }
+
+    @MainActor
+    func testASharerIsAskedAboutTheAdminAndCanStopSharing() throws {
+        let app = launchApp(extraArguments: ["UITEST_ADMIN_CONSENT_NEEDED"])
+        let question = app.alerts["Let Marauders admins see your location too?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20), app.debugDescription)
+        question.buttons["Stop sharing location"].tap()
+        XCTAssertTrue(waitUntilGone(question), app.debugDescription)
+
+        openSettings(app)
+        let toggle = app.switches["settings.locationSharing"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(waitUntilValue(toggle, is: "0"), app.debugDescription)
+        XCTAssertFalse(question.exists, "asked once")
+    }
+
     @MainActor
     func testSettingsShowsTheAppLanguageRowAndOpensIOSSettings() throws {
         let app = launchApp()

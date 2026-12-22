@@ -39,9 +39,9 @@ function script(s: Script = {}): void {
   respondWith((query) => {
     if (/rate_limit_counters/.test(query.text)) return [{ count: s.rateCount ?? 1 }];
     if (s.failWith) throw s.failWith;
-    if (/UPDATE app_users SET/.test(query.text)) return s.updateRows ?? [{ shares_location: true }];
-    if (/SELECT shares_location, latitude IS NOT NULL AS located FROM app_users/.test(query.text)) {
-      return s.viewerRows ?? [{ shares_location: true, located: true }];
+    if (/UPDATE app_users SET/.test(query.text)) return s.updateRows ?? [{ shares_location: true, admin_consent: false }];
+    if (/AS located,/.test(query.text)) {
+      return s.viewerRows ?? [{ shares_location: true, located: true, is_admin: false, admin_consent: false }];
     }
     if (/FROM user_follows mine/.test(query.text)) return s.friendRows ?? [];
     throw new Error(`unexpected statement: ${query.text}`);
@@ -76,7 +76,25 @@ describe("GET /v1/users/me/friend-locations", () => {
         { handle: "@alice", avatarURL: "https://media.test/a.jpg", latitude: 13.75, longitude: 100.5, locationUpdatedAt: "2026-11-01T10:00:00.000Z", sex: "female" },
         { handle: "@bob", avatarURL: null, latitude: -33.86, longitude: 151.2, locationUpdatedAt: null, sex: null },
       ],
+      isAdmin: false,
+      adminConsent: false,
     });
+  });
+
+  it("tells the viewer whether they are an admin and have agreed", async () => {
+    script({ viewerRows: [{ shares_location: true, located: true, is_admin: true, admin_consent: true }] });
+    const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
+    const body = (await res.json()) as { isAdmin: boolean; adminConsent: boolean };
+    assert.equal(body.isAdmin, true);
+    assert.equal(body.adminConsent, true);
+    // A dev-login account is never an admin, whatever its flag says.
+    assert.match(folded(statement(/AS located,/)!.text), /is_admin AND apple_sub NOT LIKE 'dev:%' AS is_admin/);
+  });
+
+  it("says so to a viewer who does not share too", async () => {
+    script({ viewerRows: [{ shares_location: false, located: true, is_admin: true, admin_consent: false }] });
+    const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
+    assert.deepEqual(await res.json(), { sharing: false, located: true, items: [], isAdmin: true, adminConsent: false });
   });
 
   it("rounds coordinates to about 100 m", async () => {
@@ -123,9 +141,9 @@ describe("GET /v1/users/me/friend-locations", () => {
     script({ viewerRows: [{ shares_location: false, located: true }] });
     const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { sharing: false, located: true, items: [] });
+    assert.deepEqual(await res.json(), { sharing: false, located: true, items: [], isAdmin: false, adminConsent: false });
     assert.equal(statement(/FROM user_follows mine/), undefined);
-    assert.deepEqual(statement(/AS located FROM app_users/)?.values, [VIEWER]);
+    assert.deepEqual(statement(/AS located,/)?.values, [VIEWER]);
   });
 
   // Sharing works both ways: a viewer whose own location is not on file yet (or who never sends one) sees nobody.
@@ -133,7 +151,7 @@ describe("GET /v1/users/me/friend-locations", () => {
     script({ viewerRows: [{ shares_location: true, located: false }] });
     const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { sharing: true, located: false, items: [] });
+    assert.deepEqual(await res.json(), { sharing: true, located: false, items: [], isAdmin: false, adminConsent: false });
     assert.equal(statement(/FROM user_follows mine/), undefined);
   });
 
@@ -171,20 +189,52 @@ describe("PUT /v1/users/me/location-sharing", () => {
 
   for (const enabled of [true, false]) {
     it(`turns sharing ${enabled ? "on" : "off"} and answers what was stored`, async () => {
-      script({ updateRows: [{ shares_location: enabled }] });
+      script({ updateRows: [{ shares_location: enabled, admin_consent: false }] });
       const res = await call("PUT", "/v1/users/me/location-sharing", await tokenFor(VIEWER), JSON.stringify({ enabled }));
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), { sharesLocation: enabled });
+      assert.deepEqual(await res.json(), { sharesLocation: enabled, adminConsent: false });
       const update = statement(/UPDATE app_users SET/);
-      assert.deepEqual(update?.values, [enabled, enabled, enabled, enabled, VIEWER]);
+      assert.deepEqual(update?.values, [enabled, enabled, enabled, enabled, false, VIEWER]);
       const text = folded(update!.text);
       // Turning it on forgets a location stored before the viewer agreed; turning it off keeps it, unseen.
       for (const column of ["latitude", "longitude", "location_updated_at"]) {
         assert.match(text, new RegExp(`${column} = CASE WHEN \\? AND NOT shares_location THEN NULL ELSE ${column} END`), column);
       }
-      assert.match(text, /shares_location = \? WHERE id = \?::uuid RETURNING shares_location/);
+      assert.match(
+        text,
+        /shares_location = \?, admin_consent_at = CASE WHEN \? THEN COALESCE\(admin_consent_at, now\(\)\) ELSE NULL END WHERE id = \?::uuid RETURNING shares_location, admin_consent_at IS NOT NULL AS admin_consent\s*$/,
+      );
     });
   }
+
+  // An installed build sends no adminConsent, so turning sharing on with it takes an earlier yes back.
+  it("records the yes only when sharing goes on with it", async () => {
+    const token = await tokenFor(VIEWER);
+    for (const [body, consent] of [
+      ['{"enabled":true,"adminConsent":true}', true],
+      ['{"enabled":true}', false],
+      ['{"enabled":true,"adminConsent":false}', false],
+      ['{"enabled":false,"adminConsent":true}', false],
+    ] as const) {
+      resetFakeNeon();
+      script({ updateRows: [{ shares_location: true, admin_consent: consent }] });
+      const res = await call("PUT", "/v1/users/me/location-sharing", token, body);
+      assert.equal(res.status, 200, body);
+      assert.equal(statement(/UPDATE app_users SET/)?.values[4], consent, body);
+      assert.equal(((await res.json()) as { adminConsent: boolean }).adminConsent, consent, body);
+    }
+  });
+
+  it("refuses an adminConsent that is not a boolean", async () => {
+    script();
+    const token = await tokenFor(VIEWER);
+    for (const value of ['"yes"', "1", "null"]) {
+      const res = await call("PUT", "/v1/users/me/location-sharing", token, `{"enabled":true,"adminConsent":${value}}`);
+      assert.equal(res.status, 400, value);
+      assert.deepEqual(await res.json(), { error: "adminConsent must be true or false" });
+    }
+    assert.equal(statement(/UPDATE app_users/), undefined);
+  });
 
   it("refuses anything but a JSON boolean", async () => {
     script();

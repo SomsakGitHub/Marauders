@@ -41,11 +41,31 @@ struct FriendLocations: Equatable, Sendable {
     /// Whether the viewer's own location is on file; others' come back only once it is.
     let located: Bool
     let friends: [FriendLocation]
+    /// Whether the viewer is an admin, who may see everyone who agreed (`EveryoneLocations`).
+    let isAdmin: Bool
+    /// Whether the viewer has agreed that admins see their location; nil from a Worker that does not say.
+    let adminConsent: Bool?
 
-    nonisolated init(sharing: Bool, located: Bool = true, friends: [FriendLocation]) {
+    nonisolated init(
+        sharing: Bool, located: Bool = true, friends: [FriendLocation], isAdmin: Bool = false, adminConsent: Bool? = nil
+    ) {
         self.sharing = sharing
         self.located = located
         self.friends = friends
+        self.isAdmin = isAdmin
+        self.adminConsent = adminConsent
+    }
+}
+
+/// Everyone who shares their location and has agreed that admins see it: what an admin's map adds to their friends.
+struct EveryoneLocations: Equatable, Sendable {
+    let people: [FriendLocation]
+    /// Whether the Worker left people out, having sent only the newest reports.
+    let truncated: Bool
+
+    nonisolated init(people: [FriendLocation], truncated: Bool) {
+        self.people = people
+        self.truncated = truncated
     }
 }
 

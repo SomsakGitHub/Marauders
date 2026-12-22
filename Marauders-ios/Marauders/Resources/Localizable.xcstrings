@@ -264,6 +264,16 @@
         }
       }
     },
+    "Allow" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อนุญาต"
+          }
+        }
+      }
+    },
     "Allow Always location / Try again" : {
       "localizations" : {
         "th" : {
@@ -956,6 +966,16 @@
         }
       }
     },
+    "Couldn't load locations" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหลดตำแหน่งไม่ได้"
+          }
+        }
+      }
+    },
     "Couldn't load more" : {
       "localizations" : {
         "th" : {
@@ -1486,6 +1506,16 @@
         }
       }
     },
+    "Everyone" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทุกคน"
+          }
+        }
+      }
+    },
     "Everyone who opens your profile can see this." : {
       "localizations" : {
         "th" : {
@@ -1792,6 +1822,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ย่อ"
+          }
+        }
+      }
+    },
+    "Let Marauders admins see your location too?" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ให้ผู้ดูแลระบบเห็นตำแหน่งของคุณด้วยไหม"
           }
         }
       }
@@ -2149,6 +2189,16 @@
         }
       }
     },
+    "No one has agreed yet" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่มีใครยอมรับ"
+          }
+        }
+      }
+    },
     "No places found — try a name, city or address" : {
       "localizations" : {
         "th" : {
@@ -2439,6 +2489,16 @@
         }
       }
     },
+    "People shown: %lld" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดง %lld คน"
+          }
+        }
+      }
+    },
     "People you block can't see your clips, comments or location, and you can't see theirs. They aren't told." : {
       "localizations" : {
         "th" : {
@@ -2449,22 +2509,22 @@
         }
       }
     },
-    "People you follow who follow you back and share their location too will see where you are, also while Marauders is closed, and you'll see where they are. You can turn it off any time." : {
+    "People you follow who follow you back and share their location too will see where you are, and you'll see where they are. Marauders admins see your location too, to learn which areas users are in for planning the app and marketing. It is sent also while Marauders is closed. You can turn it off any time." : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คนที่คุณติดตามและติดตามคุณกลับ ซึ่งเปิดแชร์ตำแหน่งอยู่ด้วย จะเห็นว่าคุณอยู่ที่ไหน แม้ตอนปิด Marauders อยู่ และคุณจะเห็นตำแหน่งของพวกเขา ปิดได้ทุกเมื่อ"
+            "value" : "คนที่คุณติดตามและติดตามคุณกลับซึ่งเปิดแชร์ตำแหน่งอยู่ด้วย จะเห็นว่าคุณอยู่ที่ไหน และคุณจะเห็นตำแหน่งของพวกเขา ผู้ดูแลระบบของ Marauders จะเห็นตำแหน่งของคุณด้วย เพื่อดูว่าผู้ใช้อยู่บริเวณไหนสำหรับวางแผนพัฒนาแอปและการตลาด ตำแหน่งจะถูกส่งแม้ตอนปิด Marauders อยู่ ปิดได้ทุกเมื่อ"
           }
         }
       }
     },
-    "People you follow who follow you back see where you are while you both share, also while Marauders is closed. Turning it off takes you off their maps at once." : {
+    "People you follow who follow you back see where you are while you both share, and so do Marauders admins, also while Marauders is closed. Turning it off takes you off their maps at once." : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหน ขณะที่ทั้งสองฝ่ายเปิดแชร์อยู่ แม้ตอนปิด Marauders อยู่ ปิดแล้วคุณจะหายไปจากแผนที่ของพวกเขาทันที"
+            "value" : "คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหนเมื่อเปิดแชร์ทั้งคู่ และผู้ดูแลระบบของ Marauders ก็เห็นด้วย แม้ตอนปิด Marauders อยู่ ปิดแล้วคุณจะหายจากแผนที่ของพวกเขาทันที"
           }
         }
       }
@@ -2976,12 +3036,12 @@
         }
       }
     },
-    "Share location with mutual followers" : {
+    "Share location with mutual followers and admins" : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "แชร์ตำแหน่งกับคนที่ติดตามกัน"
+            "value" : "แชร์ตำแหน่งกับคนที่ติดตามกันและผู้ดูแลระบบ"
           }
         }
       }
@@ -3073,6 +3133,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ดูคำแปล"
+          }
+        }
+      }
+    },
+    "Showing the newest %lld people" : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดง %lld คนล่าสุด"
           }
         }
       }
@@ -4277,12 +4347,22 @@
         }
       }
     },
-    "You're sharing your last location with mutual followers." : {
+    "You're sharing your last location with mutual followers and Marauders admins." : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คุณกำลังแชร์ตำแหน่งล่าสุดกับคนที่ติดตามกัน"
+            "value" : "คุณกำลังแชร์ตำแหน่งล่าสุดกับคนที่ติดตามกันและผู้ดูแลระบบของ Marauders"
+          }
+        }
+      }
+    },
+    "You're sharing your location. If you allow it, Marauders admins see it too, to learn which areas users are in for planning the app and marketing." : {
+      "localizations" : {
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คุณเปิดแชร์ตำแหน่งอยู่ ถ้าอนุญาต ผู้ดูแลระบบของ Marauders จะเห็นตำแหน่งของคุณด้วย เพื่อดูว่าผู้ใช้อยู่บริเวณไหนสำหรับวางแผนพัฒนาแอปและการตลาด"
           }
         }
       }

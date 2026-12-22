@@ -30,6 +30,8 @@ struct ContentView: View {
     @State private var showingSignIn = false
     @State private var signInDismissalID = 0
     @State private var showingDeleteAccount = false
+    /// What went wrong with the answer to the question about admins, for its alert.
+    @State private var adminConsentError: String?
 
     /// The symbol a tab draws in the tab bar, given which tab is open.
     private func symbol(_ tab: MainTab) -> String {
@@ -232,9 +234,43 @@ struct ContentView: View {
                 onClose: { showingDeleteAccount = false }
             )
         }
+        // A viewer who shared before admins could see locations is asked once whether they may see theirs, when nothing
+        // is in front of the question. Only a button answers it: SwiftUI dismissing the alert by itself changes nothing.
+        .alert("Let Marauders admins see your location too?", isPresented: asksAboutAdmins) {
+            Button("Allow") { answerAboutAdmins(allow: true) }
+            Button("Stop sharing location") { answerAboutAdmins(allow: false) }
+        } message: {
+            Text(
+                "You're sharing your location. If you allow it, Marauders admins see it too, to learn which areas users are in for planning the app and marketing."
+            )
+        }
+        .alert("Couldn't change location sharing", isPresented: showsAdminConsentError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(adminConsentError ?? "")
+        }
         // Outside the sheets, so a profile sheet's Message button has it too: it closes the sheet, selects the Profile
         // tab and opens the conversation on that tab's stack.
         .environment(\.openChat, OpenChatAction(open: { router.openChat(handle: $0) }))
+    }
+
+    private var asksAboutAdmins: Binding<Bool> {
+        Binding(
+            get: {
+                friendLocationsViewModel.needsAdminConsent && !isSplashShowing && !showingSignIn
+                    && !showingDeleteAccount && router.publicProfileRoute == nil
+            },
+            set: { _ in }
+        )
+    }
+
+    private var showsAdminConsentError: Binding<Bool> {
+        Binding(get: { adminConsentError != nil }, set: { if !$0 { adminConsentError = nil } })
+    }
+
+    /// Starts at once, so the view model has taken the question down before SwiftUI looks again.
+    private func answerAboutAdmins(allow: Bool) {
+        Task.immediate { adminConsentError = await friendLocationsViewModel.answerAdminConsent(allow: allow) }
     }
 
     /// A test user of the Simulator's sign in has no Apple ID to confirm a deletion with, so a Simulator build offers

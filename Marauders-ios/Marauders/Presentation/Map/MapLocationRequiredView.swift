@@ -52,7 +52,7 @@ struct MapLocationRequiredView: View {
 
                 if friendLocations?.sharing == true {
                     VStack(spacing: 8) {
-                        Text("You're sharing your last location with mutual followers.")
+                        Text("You're sharing your last location with mutual followers and Marauders admins.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

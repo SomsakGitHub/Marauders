@@ -88,20 +88,82 @@ struct LocationSharingAPIClientTests {
         #expect(result.friends.map(\.sex) == [.female, nil, nil, nil])
     }
 
-    @Test func turningSharingOnSendsAPutWithTheChoice() async throws {
+    /// Every screen that turns sharing on says first that admins see the location too, so turning it on records that yes.
+    @Test(arguments: [(true, ["enabled": true, "adminConsent": true]), (false, ["enabled": false])])
+    func turningSharingOnRecordsTheYesAndOffDoesNot(enabled: Bool, expected: [String: Bool]) async throws {
         var captured: URLRequest?
-        let session = Self.session(body: #"{"sharesLocation":true}"#) { captured = $0 }
+        let session = Self.session(body: #"{"sharesLocation":\#(enabled)}"#) { captured = $0 }
         defer { StubURLSessionFactory.reset(session) }
 
         let stored = try await LocationSharingAPIClient(session: session, authorization: Self.authorization).setSharing(
-            true)
+            enabled)
 
-        #expect(stored)
+        #expect(stored == enabled)
         #expect(captured?.httpMethod == "PUT")
         #expect(captured?.url?.path().hasSuffix("/v1/users/me/location-sharing") == true)
         #expect(captured?.value(forHTTPHeaderField: "Content-Type") == "application/json")
         let sent = try JSONSerialization.jsonObject(with: captured?.readBody() ?? Data()) as? [String: Bool]
-        #expect(sent == ["enabled": true])
+        #expect(sent == expected)
+    }
+
+    @Test func theViewerIsToldWhetherTheyAreAnAdminAndAgreed() async throws {
+        let body = #"{"sharing":true,"items":[],"isAdmin":true,"adminConsent":false}"#
+        let session = Self.session(body: body)
+        defer { StubURLSessionFactory.reset(session) }
+
+        let result = try await LocationSharingAPIClient(session: session, authorization: Self.authorization)
+            .friendLocations()
+
+        #expect(result.isAdmin)
+        #expect(result.adminConsent == false)
+    }
+
+    /// A Worker from before the admin view says neither: nobody is an admin, and nobody is asked.
+    @Test func anOlderWorkerSaysNeither() async throws {
+        let session = Self.session(body: #"{"sharing":true,"items":[]}"#)
+        defer { StubURLSessionFactory.reset(session) }
+
+        let result = try await LocationSharingAPIClient(session: session, authorization: Self.authorization)
+            .friendLocations()
+
+        #expect(!result.isAdmin)
+        #expect(result.adminConsent == nil)
+    }
+
+    @Test func everyoneIsReadFromTheAdminRoute() async throws {
+        let body = """
+            {"items":[
+              {"handle":"@alice","avatarURL":null,"latitude":13.75,"longitude":100.5,"locationUpdatedAt":"2026-12-22T10:00:00.000Z","sex":"female"},
+              {"handle":"@lost","latitude":91,"longitude":100.5,"locationUpdatedAt":null}
+            ],"truncated":true}
+            """
+        var captured: URLRequest?
+        let session = Self.session(body: body) { captured = $0 }
+        defer { StubURLSessionFactory.reset(session) }
+
+        let result = try await LocationSharingAPIClient(session: session, authorization: Self.authorization)
+            .everyoneLocations()
+
+        #expect(captured?.httpMethod == "GET")
+        #expect(captured?.url?.path().hasSuffix("/v1/admin/user-locations") == true)
+        #expect(captured?.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+        #expect(result.people.map(\.handle) == ["@alice"], "a point off the Earth is left out")
+        #expect(result.people.first?.sex == .female)
+        #expect(result.people.first?.updatedAt != nil)
+        #expect(result.truncated)
+    }
+
+    @Test(arguments: [
+        (401, LocationSharingError.signInRequired),
+        (403, LocationSharingError.serverError(403)),
+        (429, LocationSharingError.rateLimited),
+    ])
+    func everyoneFailsLikeTheOtherRequests(statusCode: Int, expected: LocationSharingError) async {
+        let session = Self.session(status: statusCode, body: "")
+        defer { StubURLSessionFactory.reset(session) }
+
+        let client = LocationSharingAPIClient(session: session, authorization: Self.authorization)
+        await #expect(throws: expected) { try await client.everyoneLocations() }
     }
 
     @Test func aGuestNeverSendsARequest() async {
@@ -112,6 +174,7 @@ struct LocationSharingAPIClientTests {
         let client = LocationSharingAPIClient(session: session, authorization: nil)
         await #expect(throws: LocationSharingError.signInRequired) { try await client.friendLocations() }
         await #expect(throws: LocationSharingError.signInRequired) { try await client.setSharing(true) }
+        await #expect(throws: LocationSharingError.signInRequired) { try await client.everyoneLocations() }
         #expect(requestCount == 0)
     }
 

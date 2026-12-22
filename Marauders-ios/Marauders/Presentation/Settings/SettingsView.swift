@@ -81,7 +81,7 @@ struct SettingsView: View {
                 if isSignedIn, let friendLocations {
                     Section {
                         Toggle(isOn: sharingBinding(friendLocations)) {
-                            Label("Share location with mutual followers", systemImage: "location.circle")
+                            Label("Share location with mutual followers and admins", systemImage: "location.circle")
                         }
                         .tint(Color.brandGold)
                         .disabled(friendLocations.sharing == nil || friendLocations.isChangingSharing)
@@ -104,7 +104,7 @@ struct SettingsView: View {
                             )
                         } else {
                             Text(
-                                "People you follow who follow you back see where you are while you both share, also while Marauders is closed. Turning it off takes you off their maps at once."
+                                "People you follow who follow you back see where you are while you both share, and so do Marauders admins, also while Marauders is closed. Turning it off takes you off their maps at once."
                             )
                         }
                     }
@@ -140,7 +140,7 @@ struct SettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    "People you follow who follow you back and share their location too will see where you are, also while Marauders is closed, and you'll see where they are. You can turn it off any time."
+                    "People you follow who follow you back and share their location too will see where you are, and you'll see where they are. Marauders admins see your location too, to learn which areas users are in for planning the app and marketing. It is sent also while Marauders is closed. You can turn it off any time."
                 )
             }
             .alert("Couldn't change location sharing", isPresented: sharingErrorBinding) {

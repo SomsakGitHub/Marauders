@@ -15,7 +15,7 @@ const CURSOR = encodeFollowListCursor({ followedAt: T2, handle: "@carol" });
 // state, as `mine`; the friend pins read `mine` joined to `theirs`.
 const OWNER = /^\s*SELECT (?:u\.)?id FROM app_users\b/;
 const PAGE = /FROM user_follows f\b/;
-const VIEWER_ROW = /AS located FROM app_users/;
+const VIEWER_ROW = /AS located,/;
 const PINS = /FROM user_follows mine\s+JOIN user_follows theirs/;
 const FOLLOW = /INSERT INTO user_follows|DELETE FROM user_follows/;
 
@@ -27,7 +27,9 @@ function script(s: Script = {}): void {
     if (/rate_limit_counters/.test(query.text)) return [{ count: 1 }];
     if (OWNER.test(query.text)) return s.ownerRows ?? [{ id: ALICE }];
     if (PAGE.test(query.text)) return s.pageRows ?? [];
-    if (VIEWER_ROW.test(query.text)) return s.viewerRows ?? [{ shares_location: true, located: true }];
+    if (VIEWER_ROW.test(query.text)) {
+      return s.viewerRows ?? [{ shares_location: true, located: true, is_admin: false, admin_consent: false }];
+    }
     if (PINS.test(query.text)) return s.pinRows ?? [];
     if (FOLLOW.test(query.text)) return s.followRows ?? [{ target_id: ALICE, follower_count: 1, viewer_following_count: 1 }];
     throw new Error(`unexpected statement: ${query.text}`);
@@ -153,7 +155,9 @@ describe("GET /v1/users/me/friend-locations: the hidden rule", () => {
       script({ viewerRows: [viewerRow] });
       const res = await call("GET", "/v1/users/me/friend-locations", await tokenFor(VIEWER));
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), { sharing: viewerRow.shares_location, located: viewerRow.located, items: [] });
+      assert.deepEqual(await res.json(), {
+        sharing: viewerRow.shares_location, located: viewerRow.located, items: [], isAdmin: false, adminConsent: false,
+      });
       assert.equal(queries.length, 1, "the viewer's own row alone");
       assert.equal(statement(PINS), undefined, "the pins must not be read");
       // That statement reads only the viewer's own row, which no block hides from the viewer: it carries no rule.

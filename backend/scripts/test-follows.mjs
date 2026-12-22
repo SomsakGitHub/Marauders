@@ -1,6 +1,7 @@
-// Runs the follows, follower-list and friend-location tests (test/follows.test.ts, test/followLists.test.ts,
-// test/friendLocations.test.ts) with node:test. The tests and the Worker code are bundled with esbuild into the OS
-// temp directory, and @neondatabase/serverless is swapped for a programmable fake so no database connection is ever made.
+// Runs the follows, follower-list, friend-location and admin-location tests (test/follows.test.ts,
+// test/followLists.test.ts, test/friendLocations.test.ts, test/adminLocations.test.ts) with node:test. The tests and the
+// Worker code are bundled with esbuild into the OS temp directory, and @neondatabase/serverless is swapped for a
+// programmable fake so no database connection is ever made.
 //
 // Usage: npm run test:follows
 
@@ -30,6 +31,7 @@ try {
       path.join(root, "test", "follows.test.ts"),
       path.join(root, "test", "followLists.test.ts"),
       path.join(root, "test", "friendLocations.test.ts"),
+      path.join(root, "test", "adminLocations.test.ts"),
     ],
     outdir: outDir,
     outExtension: { ".js": ".mjs" },
@@ -48,6 +50,7 @@ try {
       path.join(outDir, "follows.test.mjs"),
       path.join(outDir, "followLists.test.mjs"),
       path.join(outDir, "friendLocations.test.mjs"),
+      path.join(outDir, "adminLocations.test.mjs"),
     ],
     { stdio: "inherit" },
   );
