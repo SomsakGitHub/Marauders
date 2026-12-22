@@ -29,5 +29,6 @@ Short, durable notes on **why** we chose a design—not only what the code does.
 | [023](023-launch-location-gate.md) | The app asks for location at launch and blocks until it is allowed; the feed leads with the most liked posts near the viewer |
 | [024](024-nearest-first-feed.md) | With a position the feed is nearest first, and the liked posts within 5, 10 and 20 km lead it |
 | [025](025-follow-push-notifications.md) | A push notification tells a person when someone follows them: sent straight to APNs from the Worker, at most once a day per pair |
+| [026](026-admin-map.md) | An admin can see, on the Map, everyone who shares their location and accepted that Marauders admins see it |
 
 System overview: [ARCHITECTURE.md](../../ARCHITECTURE.md)

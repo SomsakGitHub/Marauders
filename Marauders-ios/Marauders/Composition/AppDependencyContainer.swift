@@ -259,7 +259,9 @@ final class AppDependencyContainer {
             resolveLocationSharingRepository = UITestLocationSharingRepository(
                 follows: uiTestFollows,
                 friendIsFarAway: AppRuntimeConfiguration.uiTestFriendIsFarAway,
-                friendIsStale: AppRuntimeConfiguration.uiTestFriendIsStale)
+                friendIsStale: AppRuntimeConfiguration.uiTestFriendIsStale,
+                isAdmin: AppRuntimeConfiguration.uiTestViewerIsAdmin,
+                asksAdminConsent: AppRuntimeConfiguration.uiTestAdminConsentNeeded)
         } else {
             resolveLocationSharingRepository = DefaultLocationSharingRepository(
                 apiClient: LocationSharingAPIClient(client: transport, authorization: apiAuthorization)
@@ -306,6 +308,7 @@ final class AppDependencyContainer {
         friendLocationsViewModel = FriendLocationsViewModel(
             loadFriends: LoadFriendLocationsUseCase(repository: resolveLocationSharingRepository),
             setSharing: SetLocationSharingUseCase(repository: resolveLocationSharingRepository),
+            loadEveryone: LoadEveryoneLocationsUseCase(repository: resolveLocationSharingRepository),
             // UI tests have no location to send; the map there uses a fixed one.
             reporter: AppRuntimeConfiguration.isUITesting
                 ? nil : ForegroundLocationReporter(report: reportUserLocation),

@@ -130,4 +130,39 @@ struct LocalizationCatalogTests {
             #expect(catalog.text(forKey: key, language: "th") != nil, "\(key): no Thai text in Localizable.xcstrings")
         }
     }
+
+    /// Admins see a shared location too (the admin view on the Map), so every text that says who sees it names them, in
+    /// both languages.
+    @Test(.enabled(if: sourcesAreReadable))
+    func theTextsThatSayWhoSeesALocationNameTheAdmins() throws {
+        let usage = try StringCatalogAudit(
+            data: Data(contentsOf: Self.resources.appending(path: "InfoPlist.xcstrings")))
+        for key in ["NSLocationWhenInUseUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription"] {
+            let english = usage.text(forKey: key, language: "en")
+            let thai = usage.text(forKey: key, language: "th")
+            #expect(english?.contains("Marauders admins") == true, "\(key), en: \(english ?? "none")")
+            #expect(thai?.contains("ผู้ดูแลระบบ") == true, "\(key), th: \(thai ?? "none")")
+        }
+
+        let catalog = try StringCatalogAudit(
+            data: Data(contentsOf: Self.resources.appending(path: "Localizable.xcstrings")))
+        let sharingQuestion = """
+            People you follow who follow you back and share their location too will see where you are, and you'll see \
+            where they are. Marauders admins see your location too, to learn which areas users are in for planning the \
+            app and marketing. It is sent also while Marauders is closed. You can turn it off any time.
+            """
+        let settingsFooter = """
+            People you follow who follow you back see where you are while you both share, and so do Marauders admins, \
+            also while Marauders is closed. Turning it off takes you off their maps at once.
+            """
+        for key in [
+            sharingQuestion,
+            settingsFooter,
+            "Share location with mutual followers and admins",
+            "You're sharing your last location with mutual followers and Marauders admins.",
+        ] {
+            let thai = catalog.text(forKey: key, language: "th")
+            #expect(thai?.contains("ผู้ดูแลระบบ") == true, "\(key): \(thai ?? "no such key")")
+        }
+    }
 }

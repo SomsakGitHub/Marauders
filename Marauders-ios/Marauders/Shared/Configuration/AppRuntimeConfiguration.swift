@@ -74,6 +74,18 @@ enum AppRuntimeConfiguration {
         isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_STALE_FRIEND")
     }
 
+    /// Whether the UI-test viewer is an admin, so the Map offers Everyone. Only a UI test that covers the admin view
+    /// launches with `UITEST_ADMIN`.
+    static var uiTestViewerIsAdmin: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_ADMIN")
+    }
+
+    /// Whether the UI-test viewer already shares their location without having agreed that admins see it, so the app asks
+    /// them. Only a UI test that covers the question launches with `UITEST_ADMIN_CONSENT_NEEDED`.
+    static var uiTestAdminConsentNeeded: Bool {
+        isUITesting && ProcessInfo.processInfo.arguments.contains("UITEST_ADMIN_CONSENT_NEEDED")
+    }
+
     /// The handle a UI test taps, as if it had tapped a follow notice: the text after `UITEST_PUSH_TAP=` in a launch
     /// argument, with nothing checked about it here (the app delegate reads it the way it reads a real notice's, so a
     /// handle that is not one opens nothing). A real notice cannot be delivered to a UI test, so this stands in for it.

@@ -121,7 +121,16 @@ enum APIConfiguration {
         return url
     }
 
-    /// The viewer's location sharing switch (PUT `{ enabled }`, Bearer).
+    /// Everyone who agreed that admins see their location (GET, Bearer; an admin's session only).
+    static func adminUserLocationsURL() throws -> URL {
+        let base = try apiBaseURL()
+        guard let url = URL(string: "v1/admin/user-locations", relativeTo: base) else {
+            throw APIConfigurationError.invalidBaseURL
+        }
+        return url
+    }
+
+    /// The viewer's location sharing switch (PUT `{ enabled, adminConsent? }`, Bearer).
     static func locationSharingURL() throws -> URL {
         let base = try apiBaseURL()
         guard let url = URL(string: "v1/users/me/location-sharing", relativeTo: base) else {

@@ -36,13 +36,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders requires Always location permission to identify your country before sign-in. Where you are is shown to others only if you turn on location sharing, and only to people you follow who follow you back. While it is on, Marauders sends your location when you move, also while the app is closed."
+            "value" : "Marauders requires Always location permission to identify your country before sign-in. Where you are is shown to others only if you turn on location sharing, and only to people you follow who follow you back and to Marauders admins, who use it to learn which areas users are in for planning the app and marketing. While it is on, Marauders sends your location when you move, also while the app is closed."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders ต้องได้รับสิทธิ์ตำแหน่งแบบ “เสมอ” เพื่อระบุประเทศของคุณก่อนเข้าสู่ระบบ ตำแหน่งของคุณจะแสดงให้คนอื่นเห็นก็ต่อเมื่อคุณเปิดการแชร์ตำแหน่ง และเฉพาะกับคนที่คุณติดตามและติดตามคุณกลับเท่านั้น ขณะที่เปิดอยู่ Marauders จะส่งตำแหน่งของคุณเมื่อคุณเคลื่อนที่ แม้ตอนปิดแอปอยู่"
+            "value" : "Marauders ต้องได้รับสิทธิ์ตำแหน่งแบบ “เสมอ” เพื่อระบุประเทศของคุณก่อนเข้าสู่ระบบ ตำแหน่งของคุณจะแสดงให้คนอื่นเห็นก็ต่อเมื่อคุณเปิดการแชร์ตำแหน่ง และเฉพาะกับคนที่คุณติดตามและติดตามคุณกลับ กับผู้ดูแลระบบของ Marauders ซึ่งใช้ดูว่าผู้ใช้อยู่บริเวณไหนสำหรับวางแผนพัฒนาแอปและการตลาด ขณะที่เปิดอยู่ Marauders จะส่งตำแหน่งของคุณเมื่อคุณเคลื่อนที่ แม้ตอนปิดแอปอยู่"
           }
         }
       }
@@ -53,13 +53,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders uses your location to show the clips people like most near you, to identify your country before sign-in and to show your position on the map. If you turn on location sharing, people you follow who follow you back see where you are. Sign-in requires Always location permission."
+            "value" : "Marauders uses your location to show the clips people like most near you, to identify your country before sign-in and to show your position on the map. If you turn on location sharing, people you follow who follow you back see where you are, and so do Marauders admins, to learn which areas users are in for planning the app and marketing. Sign-in requires Always location permission."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marauders ใช้ตำแหน่งของคุณเพื่อแสดงคลิปที่คนใกล้คุณชอบมากที่สุด ระบุประเทศของคุณก่อนเข้าสู่ระบบ และแสดงตำแหน่งของคุณบนแผนที่ หากคุณเปิดการแชร์ตำแหน่ง คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหน การเข้าสู่ระบบต้องใช้สิทธิ์ตำแหน่งแบบ “เสมอ”"
+            "value" : "Marauders ใช้ตำแหน่งของคุณเพื่อแสดงคลิปที่คนใกล้คุณชอบมากที่สุด ระบุประเทศของคุณก่อนเข้าสู่ระบบ และแสดงตำแหน่งของคุณบนแผนที่ หากคุณเปิดการแชร์ตำแหน่ง คนที่คุณติดตามและติดตามคุณกลับจะเห็นว่าคุณอยู่ที่ไหน และผู้ดูแลระบบของ Marauders ก็เห็นด้วย เพื่อดูว่าผู้ใช้อยู่บริเวณไหนสำหรับวางแผนพัฒนาแอปและการตลาด การเข้าสู่ระบบต้องใช้สิทธิ์ตำแหน่งแบบ “เสมอ”"
           }
         }
       }

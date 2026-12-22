@@ -28,7 +28,9 @@ struct LocationSharingAPIClient: Sendable {
             return FriendLocations(
                 sharing: decoded.sharing,
                 located: decoded.located ?? true,
-                friends: decoded.items.compactMap(\.location)
+                friends: decoded.items.compactMap(\.location),
+                isAdmin: decoded.isAdmin ?? false,
+                adminConsent: decoded.adminConsent
             )
         } catch {
             AppLog.error("api.friends", "decode failed: \(error.localizedDescription)")
@@ -36,11 +38,27 @@ struct LocationSharingAPIClient: Sendable {
         }
     }
 
-    /// PUT: turns the viewer's sharing on or off; answers what the Worker stored.
+    /// GET: everyone who shares their location and has agreed that admins see it, for an admin.
+    func everyoneLocations() async throws -> EveryoneLocations {
+        let requestURL = try APIConfiguration.adminUserLocationsURL()
+        AppLog.info("api.friends", "GET \(requestURL.host ?? "?")/v1/admin/user-locations")
+        let response = try await send(requestURL, method: "GET", body: nil)
+        do {
+            let decoded = try JSONDecoder().decode(EveryoneLocationsResponse.self, from: response.data)
+            return EveryoneLocations(people: decoded.items.compactMap(\.location), truncated: decoded.truncated)
+        } catch {
+            AppLog.error("api.friends", "decode failed: \(error.localizedDescription)")
+            throw LocationSharingError.invalidResponse
+        }
+    }
+
+    /// PUT: turns the viewer's sharing on or off; answers what the Worker stored. Turning it on also records the yes to
+    /// the admin view, so every screen that turns it on says first that admins see the location too.
     func setSharing(_ enabled: Bool) async throws -> Bool {
         let requestURL = try APIConfiguration.locationSharingURL()
         AppLog.info("api.friends", "PUT \(requestURL.host ?? "?")/v1/users/me/location-sharing")
-        let body = try JSONSerialization.data(withJSONObject: ["enabled": enabled])
+        let choice = enabled ? ["enabled": true, "adminConsent": true] : ["enabled": false]
+        let body = try JSONSerialization.data(withJSONObject: choice)
         let response = try await send(requestURL, method: "PUT", body: body)
         struct SharingResponse: Decodable { let sharesLocation: Bool }
         do {
@@ -78,9 +96,17 @@ struct LocationSharingAPIClient: Sendable {
         }
     }
 
+    /// An item has the shape of a friend pin, so it is decoded as one.
+    private struct EveryoneLocationsResponse: Decodable {
+        let items: [FriendLocationsResponse.Item]
+        let truncated: Bool
+    }
+
     private struct FriendLocationsResponse: Decodable {
         let sharing: Bool
         let located: Bool?
+        let isAdmin: Bool?
+        let adminConsent: Bool?
         let items: [Item]
 
         struct Item: Decodable {

@@ -15,6 +15,7 @@ import { handleDubbedAudio, handleDubbedAudioReport } from "./routes/dubbedAudio
 import { authorRelations, handleFollowChange } from "./routes/follows";
 import { handleFollowList, type FollowListKind } from "./routes/followLists";
 import { handleFriendLocations, handleLocationSharingUpdate } from "./routes/friendLocations";
+import { handleAdminUserLocations } from "./routes/adminLocations";
 import { handleLikeChange, likedVideoIDs } from "./routes/likes";
 import { parseDubbingLanguage } from "./audio/cache";
 import { handleMediaGet } from "./routes/media";
@@ -379,6 +380,16 @@ export default {
       const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
       if (!auth) return withCors(errorResponse(401, "authentication required"), request);
       return withCors(await handleFriendLocations(env, auth.userId), request);
+    }
+
+    // Every consenting user's location, for an admin account: the handler checks that the caller is one.
+    if (url.pathname === "/v1/admin/user-locations" && request.method === "GET") {
+      const auth = await authenticateBearerRequest(request, env.JWT_SIGNING_SECRET ?? "");
+      if (!auth) return withCors(errorResponse(401, "authentication required"), request);
+      const decision = await enforceDatabaseRateLimit(env.DATABASE_URL,
+        { scope: "admin-locations", limit: 30, windowSeconds: 60 }, auth.userId);
+      if (!decision.allowed) return withCors(rateLimitedResponse(decision.retryAfterSeconds), request);
+      return withCors(await handleAdminUserLocations(env, auth.userId), request);
     }
 
     // Before the profile catch-all (every other GET under /v1/users/), which would take "me/blocks" as a handle and answer 400.
